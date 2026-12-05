@@ -1,0 +1,69 @@
+# C002Q: explicit general-search defaults. Loopback-only; C003 ingress remains pending.
+use_default_settings: true
+general:
+  instance_name: "Tethys Search"
+  debug: false
+search:
+  formats:
+    - html
+    - json
+  autocomplete: ""
+  favicon_resolver: ""
+server:
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: POST
+ui:
+  default_theme: simple
+  query_in_title: false
+  center_alignment: true
+  theme_args:
+    simple_style: black
+valkey:
+  url: null
+
+# All other upstream categories remain available; select general engines explicitly.
+engines:
+  - name: bing
+    disabled: false
+    weight: 1.0
+  - name: brave
+    disabled: false
+    weight: 1.0
+  - name: yahoo
+    disabled: false
+    weight: 0.5
+  - name: mwmbl
+    disabled: false
+    weight: 0.35
+  - name: wikipedia
+    engine: mediawiki
+    shortcut: wp
+    categories: [general, wikimedia]
+    base_url: "https://{language}.wikipedia.org/"
+    search_type: text
+    disabled: false
+    inactive: false
+    timeout: 6.0
+    weight: 0.7
+  # Preserve explicit selection, but do not send every general query to failing
+  # providers or unverified third-party custom-search configurations.
+  - name: google
+    disabled: true
+  - name: duckduckgo
+    disabled: true
+  - name: google cse
+    disabled: true
+  - name: qwant
+    disabled: true
+  - name: yep
+    disabled: true
+  - name: currency
+    disabled: true
+  - name: lingva
+    disabled: true
+  - name: dictzone
+    disabled: true
+  - name: mymemory translated
+    disabled: true
