@@ -64,7 +64,7 @@ def inventory_gate():
 def wiki_probe(engine, query, lang):
     start = time.monotonic()
     obj = quality.get_json("/search", {"q": query, "format": "json",
-                          "language": lang, "categories": "general", "engines": engine})
+                          "language": lang, "engines": engine})
     rows = obj.get("results", [])
     boxes = obj.get("infoboxes", [])
     errors = obj.get("unresponsive_engines", [])
@@ -78,10 +78,16 @@ def wiki_probe(engine, query, lang):
     valid_boxes = [b for b in boxes if isinstance(b, dict) and engine in quality.provenance(b)
                    and isinstance(b.get("urls"), list)
                    and any(isinstance(u, dict) and matches(u.get("url")) for u in b["urls"])]
-    # For native Wikipedia, the explicit list display must actually work.
-    ok = bool(valid if engine == "wikipedia" else valid or valid_boxes) and not errors
+    # Explicit engine and categories are additive in pinned upstream webadapter.
+    # Reject foreign provenance/errors instead of mistaking them for engine failure.
+    foreign_errors = sum(not isinstance(e, (list, tuple)) or not e or e[0] != engine
+                         for e in errors)
+    foreign_results = sum(isinstance(r, dict) and bool(quality.provenance(r) - {engine})
+                          for r in rows + boxes)
+    ok = bool(valid if engine == "wikipedia" else valid or valid_boxes) and not errors and not foreign_results
     return {"engine": engine, "language": lang, "results": len(valid),
             "infoboxes": len(valid_boxes), "unresponsive": len(errors),
+            "foreign_errors": foreign_errors, "foreign_results": foreign_results,
             "elapsed_ms": round((time.monotonic()-start)*1000), "status": "ok" if ok else "failed"}
 
 def wiki_gate(report=None):
@@ -91,6 +97,8 @@ def wiki_gate(report=None):
             report.setdefault("queries", []).append(row)
             base.save_receipt(report)
         print(json.dumps(row, sort_keys=True), flush=True)
+        base.require(not row["foreign_errors"] and not row["foreign_results"],
+                     "individual Wikipedia query not isolated: " + lang)
         base.require(row["status"] == "ok", "native Wikipedia query failed: " + lang)
 
 def apply():
