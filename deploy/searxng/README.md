@@ -4,15 +4,25 @@ Source: upstream [container installation](https://docs.searxng.org/admin/install
 
 The first instance is intentionally loopback-only, one core service, 1.5 GiB memory ceiling, bounded local logs, cache volume, no public proxy, limiter or Valkey. This is a private local smoke environment, not the family deployment. Add Valkey, authorization/rate limits, image proxy and external endpoint only at C003. Do not bind to 0.0.0.0. Native private routing and Tor remain C004.
 
-Run from a clean approved repository checkout on the authorized guest:
+## Operator run
+
+Use the exact commit provided for the current checkpoint; never run unreviewed mutable main as root. The C001 checkout is at /opt/tethys-search. The operator fast-forwards to the approved revision and invokes:
+
 ```sh
-sudo bash deploy/searxng/bootstrap.sh
-python3 tests/smoke_searxng.py
-sudo docker compose -f deploy/searxng/compose.yml ps
-sudo docker compose -f deploy/searxng/compose.yml logs --tail=80 core
-sudo docker stats --no-stream
-sudo ss -lnt
+sudo python3 /opt/tethys-search/scripts/c002.py apply
 ```
+
+The one-shot runner checks target and clean checkout, Docker and disk readiness, runs offline regression tests, deploys pinned Compose, validates actual image/port/memory settings, checks HTML/JSON and provider provenance, restarts core, stops the project and confirms port closure, recreates core and checks again. It records counts, latency, resource snapshot, and a bounded log-error-line count (not a definitive diagnosis) in a root-owned mode-0644 sanitized receipt at /var/lib/tethys-search/acceptance/C002.json. It checks local host-address connectivity, not the C004 remote isolation guarantee. The one-shot command leaves the service loopback-only; if a gate fails, it stops further actions and retains state for diagnosis rather than deleting data or hiding failure. No automatic broad sudo grant or modification to Sentinel.
+
+## Independent verification (no sudo)
+
+After the operator completes the pinned command, the agent uses existing scoped Sentinel authority if valid to run:
+
+```sh
+python3 /opt/tethys-search/scripts/c002.py verify
+```
+
+This verifies receipt ownership, checkout revision, required gate evidence and a fresh live search and listener check. A failed receipt is printed in sanitized form. It does not inspect Docker as an unprivileged user or grant access to Docker. If authorization has expired, ask only for a new read-only verification session (or the operator can run the same verify command and provide output).
 
 The bootstrap creates a local random secret and copies the tracked nonsecret template to /etc/tethys-search/standard. It refuses to overwrite different settings. The secret file remains outside Git; never print it or run unredacted docker compose config / docker inspect environment output in a relay. Do not commit logs or raw private query responses. Confirm effective listen mapping, actual pinned image, runtime error logs (redact before publishing), fixed-query engine counts and latency. Verify non-loopback HTTP is unavailable; check independently where authorized. The smoke uses non-sensitive fixed queries and prints counts, not result bodies. A green smoke does not mean all upstream engines are healthy.
 
