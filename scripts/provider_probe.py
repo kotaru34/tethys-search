@@ -121,6 +121,17 @@ for host in hosts:
 print(json.dumps(out,sort_keys=True))
 '''
 
+def strict_selection(original, expected, backend, observed):
+    def select(category, requested):
+        if category != "text" or requested != backend:
+            raise RuntimeError("unexpected backend selection")
+        engines = original(category, requested)
+        if len(engines) != 1 or type(engines[0]) is not expected:
+            raise RuntimeError("unexpected fallback or multiple engines")
+        observed.append(type(engines[0]).__name__)
+        return engines
+    return select
+
 def child():
     # The exact wheel is pinned. Fail if the private selection API changes.
     from ddgs import DDGS
@@ -138,15 +149,7 @@ def child():
     d = DDGS(timeout=8, verify=True)
     original = d._get_engines
     observed = []
-    def strict(category, requested):
-        if category != "text" or requested != backend:
-            raise RuntimeError("unexpected backend selection")
-        engines = original(category, requested)
-        if len(engines) != 1 or type(engines[0]) is not expected:
-            raise RuntimeError("unexpected fallback or multiple engines")
-        observed.append(type(engines[0]).__name__)
-        return engines
-    d._get_engines = strict
+    d._get_engines = strict_selection(original, expected, backend, observed)
     rows = []
     for index, query in enumerate(QUERIES):
         start = time.monotonic()
@@ -178,7 +181,7 @@ def process(args, timeout, *, input=None):
         raise base.GateError(f"{Path(args[0]).name} exit {p.returncode}")
     return p.stdout
 
-def install_and_test():
+def install_and_test(container_pid):
     # No package installation as root, no persistent service or broad sudo.
     # python3-venv is a Debian runtime prerequisite if not already present.
     account = pwd.getpwnam("nobody")
@@ -211,13 +214,24 @@ def install_and_test():
         versions = json.loads(process(pip + ["list", "--format=json"], 30))
         probes = []
         for backend in BACKENDS:
+            command = prefix + [py, str(Path(__file__).resolve()), "ddgs-child", backend]
             try:
-                raw_result = process(prefix + [py, str(Path(__file__).resolve()),
-                                               "ddgs-child", backend], 45)
-                probes.append(json.loads(raw_result))
+                guest = json.loads(process(command, 45))
             except (base.GateError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-                probes.append({"backend": backend, "status": "error",
-                               "error_type": type(exc).__name__})
+                guest = {"backend": backend, "status": "error",
+                         "error_type": type(exc).__name__}
+            entry = {"backend": backend, "guest": guest}
+            # Only compare the same working client on the same standard Docker
+            # network; never repeat a rejected backend via another network.
+            if guest.get("status") == "ok":
+                try:
+                    entry["container_netns"] = json.loads(process(
+                        ["nsenter", "--net=/proc/"+str(container_pid)+"/ns/net", "--"] + command, 45))
+                except (base.GateError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                    entry["container_netns"] = {"status": "error", "error_type": type(exc).__name__}
+            else:
+                entry["container_netns"] = {"status": "not_tested_after_failure"}
+            probes.append(entry)
         return {"version": DDGS_VERSION, "wheel_sha256_verified": True,
                 "dependencies": [{"name": x["name"], "version": x["version"]} for x in versions],
                 "probes": probes}
@@ -253,7 +267,9 @@ def apply():
             process(["apt-get", "-y", "--no-install-recommends", "install", "python3-venv"], 240)
             report["installed_venv_prerequisite"] = True
         stage = "ddgs"
-        report["ddgs"] = install_and_test()
+        pid = int(process(["docker", "inspect", "--format", "{{.State.Pid}}", cid], 15).strip())
+        base.require(pid > 1, "invalid container network namespace")
+        report["ddgs"] = install_and_test(pid)
         base.require(base.fingerprint() == settings_hash, "live configuration changed")
         base.require(base.inspect_core() == cid, "live container changed")
         report["status"] = "diagnosed"
