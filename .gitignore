@@ -1,0 +1,24 @@
+# Local configuration and sensitive runtime state
+.env
+.env.*
+!.env.example
+*.local.yml
+*.local.yaml
+*.local.toml
+*.pem
+*.key
+secrets/
+state/
+data/
+logs/
+attachments/
+artifacts/
+*.sqlite*
+*.db
+*.pcap*
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
