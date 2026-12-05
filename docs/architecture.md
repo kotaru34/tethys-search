@@ -2,7 +2,7 @@
 
 ## Deployment and boundaries
 
-One Debian 13 VM, 4 vCPU, 6 GiB RAM, 24 GB disk, two VirtIO NICs on Proxmox. Host selection is pending measured comparison; memory service placement alone is not decisive. Existing Caddy terminates TLS; use independent authorization for family UI and AI endpoints. External PostgreSQL is optional, not a dependency. No new Caddy or PostgreSQL. Prefer thin provisioning where supported; monitor disk growth. One Compose deployment and shared image layers, separate worker instances only where isolation requires them. Base SearXNG first; no additional LLM, embedding model or GPU.
+One Debian 13 VM, 4 vCPU, 6 GiB RAM, 24 GB disk, two VirtIO NICs on Proxmox. The operator selected the laptop PVE host; deployment readiness remains to be verified. Existing Caddy terminates TLS; use independent authorization for family UI and AI endpoints. External PostgreSQL is optional, not a dependency. No new Caddy or PostgreSQL. Prefer thin provisioning where supported; monitor disk growth. One Compose deployment and shared image layers, separate worker instances only where isolation requires them. Base SearXNG first; no additional LLM, embedding model or GPU.
 
 ```mermaid
 flowchart TD

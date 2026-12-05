@@ -1,6 +1,6 @@
-# C000 — Architecture baseline
+# C001 — Infrastructure preparation
 
-Date: 2026-12-05. Status: documentation initialized; no deployment or runtime tests performed.
+Date: 2026-12-05. Status: C000 complete; operator selected the laptop PVE host. C001 in progress; no deployment or runtime tests performed.
 
 ## Decisions accepted
 
@@ -8,14 +8,14 @@ Single VM, Debian 13 + Docker Compose, 4 vCPU, **6 GiB RAM, 24 GB disk**, Multi-
 
 ## Pending
 
-- Host placement: laptop vs Z420; current headroom, storage, link, uptime/power and private transit capability not measured. Laptop hosting memory is not itself a deciding factor.
+- Selected laptop PVE host: validate current headroom, storage, link, uptime/power and private transit capability. Comparative benchmarking of alternative hosts is no longer required.
 - Addressing, VLAN/bridge, upstream routing and ACL details: operator supplies privately.
 - Exact dependency versions, engine sets, browser/filter implementation, provider automation viability, Open WebUI attachment contract, license.
 - All acceptance tests in roadmap remain unexecuted except documentation baseline.
 
 ## Next action — C001
 
-Run `bash scripts/pve-preflight.sh` as root on both candidate PVE nodes; compare sustained load, RAM committed/available, storage available, network topology and operational reliability. Output is local/private; redact node names, IPs, MACs, VM names and storage identifiers before publishing. Do not commit raw output. Select host after checking 6 GiB RAM headroom plus host reserve, 24 GB storage plus update/snapshot margin, both NIC paths, uptime and existing service contention. Provision baseline VM only after placement; run Debian/Docker/QGA smoke and record sanitized results. Keep second NIC unconfigured until private routing gate.
+Run `bash scripts/pve-preflight.sh` as root on the selected laptop PVE node only, if needed to verify capacity and network readiness. Output is local/private; redact node names, IPs, MACs, VM names and storage identifiers before publishing. Do not commit raw output. Check 6 GiB RAM headroom plus host reserve, 24 GB storage plus update/snapshot margin, NIC paths and existing service contention. Provision baseline Debian 13 VM with 4 vCPU, 6144 MiB RAM, 24 GB disk and standard VirtIO NIC; add/configure the private NIC at the private routing gate. Install Docker Engine/Compose and QGA, run smoke checks, record sanitized results.
 
 ## Resume instructions
 

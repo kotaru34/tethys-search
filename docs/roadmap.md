@@ -1,7 +1,7 @@
 # Roadmap and acceptance gates
 
 - [x] C000: record agreed architecture, scope, tool contracts, research leads and preflight; repository baseline only.
-- [ ] C001: compare PVE hosts; choose placement with operator; create VM, Debian/Docker/QGA; verify resources, DNS, overlay reachability and Docker smoke. No inference or memory reconfiguration.
+- [ ] C001: host selected by operator; verify selected host readiness, create VM, Debian/Docker/QGA; verify resources, DNS, overlay reachability and Docker smoke. No inference or memory reconfiguration.
 - [ ] C002: pin SearXNG image/version, validated base Compose, standard UI and JSON smoke; verify engine health and rollback.
 - [ ] C003: family UI, Caddy ACL/TLS, preferences, image proxy, ranking, browser setup, category quality and AI rate budgets; test independent users.
 - [ ] C004: Multi-NIC namespaces, private egress/DNS, Tor SOCKS and onion capability. Verify packet captures with controlled test traffic, IPv4/IPv6, DNS, tunnel down, route withdrawal, Tor down, reboot/Docker restart; no fallback. Evaluate onion index and circuit isolation; record failures.
