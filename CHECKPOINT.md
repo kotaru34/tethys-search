@@ -1,6 +1,6 @@
 # C002 — standard SearXNG accepted
 
-Date: 2026-12-05. C000–C002 accepted. C002Q search quality repair candidate prepared; C003 waits for C002Q live acceptance. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
+Date: 2026-12-05. C000–C002 accepted. C002P provider comparison required before C002Q. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
 
 ## Current baseline
 
@@ -13,9 +13,11 @@ Debian 13.8 guest, 4 vCPU, 6 GiB allocation, 24 GB disk, standard VirtIO NIC; Do
 - General search succeeded before/after restart and recreate and via independent probe; 302–888 ms measured, not load or throughput benchmark. Core snapshot 120 MiB. Guest available RAM 5189 MiB, disk free 18510 MiB, no swap in use.
 - C002 local address/listener tests do not establish remote isolation. C003 access policy and C004 fail-closed routing not yet implemented.
 
-## Next action — C002Q
+## Next action — C002P
 
-See [search quality diagnosis and repair](docs/search-quality.md). Apply the approved revision using `scripts/search_quality.py apply` as operator, then independent unprivileged `verify` via Sentinel. Four verified search engines enabled explicitly, Wikipedia via MediaWiki, failed engines removed from default queries without falsifying provenance. Seven added regression tests (17 total) run before migration. Candidate and new tests not executed yet. Roll back automatically to the previously known configuration if migration gates fail. Google/DDG origin restrictions remain unresolved; no mandatory paid API or CAPTCHA bypass. Do not mark the candidate accepted until actual live results.
+Operator requires actual working Google and DuckDuckGo in addition to Wikipedia and previously working providers. The previous five-provider-only C002Q candidate is superseded as an acceptance target; do not apply the earlier command. Browser and DDGS success reported by the operator on the same LAN is relevant evidence, not proof of identical egress or backend selection. Run revision-pinned scripts/provider_probe.py apply on the authorized guest. The script compares the native engines, guest/container DNS and TLS reachability, and separately selected Google/DDG in DDGS 9.16.1 with the exact PyPI wheel hash. A working DDGS backend is also compared in the existing standard container network namespace (host filesystem and resolver configuration remain distinct). It never redirects traffic to another exit or solves challenges. It runs temporary Python dependencies unprivileged, installs Debian python3-venv only if absent, does not alter SearXNG settings/container, records a sanitized receipt and removes the temporary environment. Six additional offline tests run before probing. Independently verify the receipt without sudo. A diagnostic completion is not search acceptance.
+
+After evidence, use the working native configuration or a reviewed, provider-specific adapter with pinned dependencies and exact provenance; no automatic substitute engine reported as Google/DDG. A persistent integration requires separate tests, license/terms review and runtime resource/security constraints. Google, DuckDuckGo and Wikipedia must individually return actual matching results on live public test queries before accepting C002Q. If a provider rejects access, report it and keep the acceptance gate open; do not disable it and declare victory. No mandatory paid API or CAPTCHA bypass. Earlier C002 baseline remains functional and untouched.
 
 ## After C002Q — C003
 
