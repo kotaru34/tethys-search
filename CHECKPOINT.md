@@ -10,6 +10,10 @@ One operator-provisioned Debian 13.8 VM on the selected laptop PVE host; 4 vCPU,
 
 Obtain fresh target-scoped authorization for C002 and temporary sudo. The operator confirmed removal of the earlier temporary sudo rule; do not assume remote authorization persists. Synchronize the clean checkout to the approved commit using a fast-forward only. Review [deployment runbook](deploy/searxng/README.md), verify the pinned image and upstream settings, run the bootstrap and smoke tests, inspect service status, engine health, resource consumption, port exposure, restart and rollback. No proxy, private routing or AI integration changes. Record actual test evidence before accepting C002; the deployment candidate has not been run on the VM.
 
+## C002 candidate regression checks
+
+Smoke hardening commits `40f1a15` and `4ba7b26`: reject HTTP redirects, validate JSON object and engine provenance types, bound individual readiness connection timeouts and report readiness failures without a traceback. Local offline regression suite passed 5/5 (`python3 -m unittest discover -s tests -p 'test_smoke_searxng.py' -v`); both tested files matched the committed blob hashes. This is not live SearXNG acceptance. Resume with fresh scoped authorization and the live runbook above.
+
 ## Pending
 
 - Host-level PVE headroom, physical link, backup and power reliability have not been independently audited; operator selected and provisioned host.
