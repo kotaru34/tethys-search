@@ -2,7 +2,7 @@
 
 - [x] C000: record agreed architecture, scope, tool contracts, research leads and preflight; repository baseline only.
 - [x] C001: operator selected and provisioned host/VM; guest Debian/Docker/QGA, resources, DNS, overlay reachability, package health and Docker/Compose smoke verified. [Acceptance](acceptance/C001.md). Host-level capacity, power and backup readiness remain operator-owned; no inference or memory reconfiguration.
-- [ ] C002: pin SearXNG image/version, validated base Compose, standard UI and JSON smoke; verify engine health and rollback.
+- [x] C002: pinned SearXNG, live Compose, HTML/JSON, independent read-only Sentinel smoke, restart and stop/recreate passed. [Acceptance](acceptance/C002.md). Bing/Brave working; Google/DDG/Wikipedia limitations remain for C003.
 - [ ] C003: family UI, Caddy ACL/TLS, preferences, image proxy, ranking, browser setup, category quality and AI rate budgets; test independent users.
 - [ ] C004: Multi-NIC namespaces, private egress/DNS, Tor SOCKS and onion capability. Verify packet captures with controlled test traffic, IPv4/IPv6, DNS, tunnel down, route withdrawal, Tor down, reboot/Docker restart; no fallback. Evaluate onion index and circuit isolation; record failures.
 - [ ] C005: HTTP extraction and browser fallback, adblock enabled, SSRF protections, profile-bound access, limits and queue. Test static docs, JS, ads, redirects, rebinding, subresources, decompression, resource pressure, Tor/onion rendering.
