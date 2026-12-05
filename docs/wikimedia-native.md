@@ -24,3 +24,9 @@ Use the approved revision-pinned scripts/wikimedia_native.py apply. It checks al
 ## Google and DDG
 
 Do not repeatedly issue failing queries or attempt to defeat anti-bot controls. Google headless challenge is a real observation; DDG zero results is inconclusive. An ordinary interactive browser from the same server egress may establish whether a provider offers a human verification flow; SearXNG's upstream documentation describes operator-performed verification (https://docs.searxng.org/admin/answer-captcha.html). This is not a permanent guarantee or automation approach. Use official supported access when available and record remaining provider restrictions. Do not equate aggregate search success with the required Google/DDG acceptance. C002Q remains open; C003 waits.
+
+## C002W2 follow-up: individual query isolation
+
+Operator receipt from e6c44171cbbddf9782573cab713e4e3a7e967ecd: native Wikipedia and Wikidata loaded; Wikipedia English probe yielded one genuine result and one infobox but two unresponsive engines; rollback restored baseline. Offline tests passed. Baseline logs confirmed missing Wikimedia contact markers. Pinned upstream webadapter.py parse_generic explicitly adds category engines to the explicit engines list, so the former request sent both Wikipedia and default general engines. Individual probes now omit categories and separately count foreign result/error provenance. The actual engine names of the two prior errors were not retained, so their identities are unverified. Corrected both Wikimedia and generic quality query builders. Added three regression tests (37 total expected). New tests and isolated live queries not yet executed. Reapply scripts/wikimedia_native.py apply at the new approved revision; independent verify remains required. No Google/DDG repair claimed. C002Q remains open.
+
+Source: https://github.com/searxng/searxng/blob/e734a72f5/searx/webadapter.py
