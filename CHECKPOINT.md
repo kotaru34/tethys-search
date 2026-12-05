@@ -1,6 +1,6 @@
 # C002 — standard SearXNG accepted
 
-Date: 2026-12-05. C000–C002 accepted. C002P operator receipt received; C002W isolated Wikipedia repair and browser comparison prepared. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
+Date: 2026-12-05. C000–C002 accepted. C002P/C002W operator receipts received; C002W2 native Wikimedia setup correction prepared. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
 
 ## Current baseline
 
@@ -13,9 +13,9 @@ Debian 13.8 guest, 4 vCPU, 6 GiB allocation, 24 GB disk, standard VirtIO NIC; Do
 - General search succeeded before/after restart and recreate and via independent probe; 302–888 ms measured, not load or throughput benchmark. Core snapshot 120 MiB. Guest available RAM 5189 MiB, disk free 18510 MiB, no swap in use.
 - C002 local address/listener tests do not establish remote isolation. C003 access policy and C004 fail-closed routing not yet implemented.
 
-## Next action — C002W
+## Next action — C002W2
 
-C002P operator report received: actual DDGS 9.16.1 Google backend unavailable, explicit DuckDuckGo failed, native Google forbidden/DDG CAPTCHA, DDG web no results, Wikipedia not loaded. Guest/container DNS and root HTTPS probes match. See [diagnosis and migration](docs/wikipedia-repair.md). Use approved revision-pinned scripts/wiki_repair.py apply, then independent verify. The script runs offline regressions, applies only the Wikipedia configuration using MediaWiki Action API and descriptive useragent suffix, verifies English/German matching-provenance results and baseline health, rolls back if wiki checks fail, then runs a separate ordinary sandboxed Chromium comparison of Google and DuckDuckGo using fixed public queries. Installs Debian chromium and chromium-sandbox if necessary; no service, proxy, stealth, copied cookies or automated challenge handling. Both providers remain unaccepted; no silent substitution, no earlier five-provider-only C002Q deployment. Browser probe is diagnostic only. Candidate and new tests not executed yet. Existing C002 core remains loopback-only.
+C002W receipt: all offline tests passed; MediaWiki migration failed with RuntimeError and rollback restored baseline; Chromium installed and ordinary headless Google challenge / DDG no recognized results. Exact cause of failed migration is not known because the previous script omitted failure substage. Inspected exact upstream e734a72f5 source: native Wikipedia and Wikidata require general.contact_url in setup, otherwise are not registered. Stock setting is false. Use approved revision-pinned scripts/wikimedia_native.py apply to set public repository issue URL as contact and retain native list+infobox output; no other provider changes. The runner executes all offline tests (34 expected), records bounded redacted startup diagnostics and exact failing stage, verifies native Wikipedia English/German with provenance, checks general health, records separate Wikidata results and rolls back on migration failure. Then independently verify without sudo. See [native Wikimedia repair](docs/wikimedia-native.md). Do not apply earlier C002Q/C002W commands. Google/DDG unresolved, no promise of provider availability; C002Q remains open and C003 waits. No new package, browser or proxy in this step. Candidate not yet applied or tested live.
 
 ## After C002Q — C003
 
