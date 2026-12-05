@@ -88,9 +88,11 @@ def config_gate():
     return sorted(enabled)
 
 def query(query_id, q, language="en", engine=None, domain=None):
-    fields = {"q": q, "format": "json", "language": language, "categories": "general"}
+    fields = {"q": q, "format": "json", "language": language}
     if engine:
         fields["engines"] = engine
+    else:
+        fields["categories"] = "general"
     start = time.monotonic()
     row = analyze(get_json("/search", fields), engine, domain)
     row.update(test=query_id, engine=engine, elapsed_ms=round((time.monotonic()-start)*1000))
