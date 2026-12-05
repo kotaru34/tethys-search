@@ -1,0 +1,38 @@
+# C002W: isolated Wikipedia repair; leave other engine settings unchanged.
+use_default_settings: true
+general:
+  instance_name: "Tethys Search"
+  debug: false
+search:
+  formats:
+    - html
+    - json
+  autocomplete: ""
+  favicon_resolver: ""
+server:
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: POST
+ui:
+  default_theme: simple
+  query_in_title: false
+  center_alignment: true
+  theme_args:
+    simple_style: black
+valkey:
+  url: null
+
+outgoing:
+  useragent_suffix: "TethysSearch/0.1 (https://github.com/kotaru34/tethys-search)"
+engines:
+  - name: wikipedia
+    engine: mediawiki
+    shortcut: wp
+    categories: [general, wikimedia]
+    base_url: "https://{language}.wikipedia.org/"
+    api_path: "w/api.php"
+    search_type: text
+    disabled: false
+    inactive: false
+    timeout: 6.0
