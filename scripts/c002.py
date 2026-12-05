@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """One-shot operator deployment and unprivileged evidence check for C002."""
 import argparse
+import contextlib
+import io
 import hashlib
 import json
 import os
@@ -37,10 +39,21 @@ def run(args, timeout=90):
     return result.stdout.strip()
 
 def check_target():
-    require(Path("/etc/tethys-sentinel/target-id").read_text().strip() == "tethys-search",
-            "wrong Sentinel target")
-    require(run(["git", "-C", str(ROOT), "status", "--porcelain"]) == "", "checkout not clean")
-    return run(["git", "-C", str(ROOT), "rev-parse", "HEAD"])
+    try:
+        target = Path("/etc/tethys-sentinel/target-id").read_text().strip()
+    except PermissionError:
+        require(os.geteuid() != 0, "root cannot read target ID")
+        target = socket.gethostname()
+    require(target == "tethys-search", "wrong Sentinel target")
+    # The C001 checkout is root-owned. Only trust this exact local checkout,
+    # never set a global safe.directory exception.
+    for p in (ROOT, ROOT / ".git"):
+        st = p.lstat()
+        require(stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022,
+                "unsafe checkout ownership")
+    git = ["git", "-c", f"safe.directory={ROOT}", "-C", str(ROOT)]
+    require(run(git + ["status", "--porcelain"]) == "", "checkout not clean")
+    return run(git + ["rev-parse", "HEAD"])
 
 def image_ref():
     refs = [line.strip().split(": ", 1)[1] for line in
@@ -107,9 +120,11 @@ def resources(cid):
         if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
             meminfo[key] = int(val.split()[0]) // 1024
     stats = run(["docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", cid])
+    logs = run(["docker", "logs", "--tail", "100", cid])
+    log_error_lines = sum("error" in line.lower() or "traceback" in line.lower() for line in logs.splitlines())
     # stats contains only memory quantities, no container environment or logs.
     return {"guest_mib": meminfo, "root_free_mib": disk.free // 1024**2,
-            "core_memory": stats}
+            "core_memory": stats, "stdout_log_error_lines_last_100": log_error_lines}
 
 def save_receipt(data):
     parent = RECEIPT.parent
@@ -131,6 +146,17 @@ def save_receipt(data):
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+def query(report, stage, engine=None):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        ok = smoke.search(engine)
+    row = json.loads(out.getvalue())
+    row["stage"] = stage
+    report.setdefault("queries", []).append(row)
+    print(json.dumps(row, sort_keys=True), flush=True)
+    save_receipt(report)
+    return ok
 
 def apply():
     require(os.geteuid() == 0, "apply requires operator sudo")
@@ -154,28 +180,29 @@ def apply():
         require(all(service == "core" for service in existing), "unexpected existing project service")
         listening()
         run(["python3", "-m", "unittest", "discover", "-s", str(ROOT / "tests"),
-             "-p", "test_smoke_searxng.py"], timeout=30)
+             "-p", "test_*.py"], timeout=30)
         passed("preflight_offline_tests")
         stage = "bootstrap"
         run(["bash", str(DEPLOY / "bootstrap.sh")], timeout=600)
         passed("bootstrap")
         stage = "runtime_inspection"
+        smoke.ready()
         cid = inspect_core()
         original = fingerprint()
         passed("pinned_image_memory_ports")
         stage = "full_smoke"
         smoke.ready()
-        require(smoke.search(), "general JSON search failed")
+        require(query(report, "initial"), "general JSON search failed")
         providers = {}
         for engine in ("google", "bing", "duckduckgo", "brave", "wikipedia"):
-            providers[engine] = smoke.search(engine)
+            providers[engine] = query(report, "initial", engine)
         report["providers"] = providers
         require(any(providers.values()), "no individual engine returned results")
         passed("html_json_engine_smoke")
         stage = "restart"
         compose("restart", "core")
         smoke.ready()
-        require(smoke.search(), "general search failed after restart")
+        require(query(report, "restart"), "general search failed after restart")
         inspect_core()
         require(fingerprint() == original, "runtime configuration changed on restart")
         passed("restart")
@@ -185,7 +212,7 @@ def apply():
         passed("stop_port_closed")
         compose("up", "-d", timeout=180)
         smoke.ready()
-        require(smoke.search(), "general search failed after recreate")
+        require(query(report, "recreate"), "general search failed after recreate")
         cid = inspect_core()
         require(fingerprint() == original, "runtime configuration changed after recreate")
         passed("recreate")
@@ -218,7 +245,9 @@ def verify():
     require(report.get("revision") == revision, "receipt revision differs from checkout")
     require(report.get("checkpoint") == "C002" and report.get("image") == image_ref(),
             "receipt metadata differs")
-    require(report.get("status") == "passed", "operator deployment not passed")
+    if report.get("status") != "passed":
+        print(json.dumps(report, sort_keys=True), flush=True)
+        raise GateError("operator deployment not passed")
     expected = {"preflight_offline_tests", "bootstrap", "pinned_image_memory_ports",
                 "html_json_engine_smoke", "restart", "stop_port_closed", "recreate"}
     require(all(report.get("checks", {}).get(k) is True for k in expected), "missing gate evidence")
