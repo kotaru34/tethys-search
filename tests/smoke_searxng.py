@@ -34,11 +34,12 @@ def ready():
 
 def search(engine=None):
     q = "FreeBSD documentation"
+    fields = {"q": q, "format": "json", "language": "en"}
     if engine:
-        q = "!" + engine + " " + q
+        fields["engines"] = engine
     start = time.monotonic()
     try:
-        status, kind, body = request("/search", {"q": q, "format": "json", "language": "en"})
+        status, kind, body = request("/search", fields)
         if status != 200 or kind != "application/json":
             raise ValueError("unexpected status or content type")
         obj = json.loads(body)
@@ -47,6 +48,9 @@ def search(engine=None):
             raise ValueError("missing results array")
         valid = [r for r in results if isinstance(r, dict) and r.get("title") and
                  isinstance(r.get("url"), str) and r["url"].startswith(("https://", "http://"))]
+        if engine:
+            valid = [r for r in valid if r.get("engine") == engine or
+                     engine in (r.get("engines") or [])]
         errors = obj.get("unresponsive_engines", [])
         print(json.dumps({"test": engine or "general", "valid_results": len(valid),
                           "unresponsive_count": len(errors) if isinstance(errors, list) else None,
@@ -62,7 +66,7 @@ def main():
     ready()
     print("HTML_READY", flush=True)
     general = search()
-    outcomes = [search(e) for e in ("google", "bing", "ddg", "brave", "wp")]
+    outcomes = [search(e) for e in ("google", "bing", "duckduckgo", "brave", "wikipedia")]
     # Provider failures are recorded rather than hidden; at least one must work.
     if not general or not any(outcomes):
         return 1
