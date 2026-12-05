@@ -1,6 +1,6 @@
-# C001 — Guest infrastructure accepted
+# C002 — SearXNG deployment candidate
 
-Date: 2026-12-05. Status: C000 and C001 accepted; C002 pending. Evidence: [C001 acceptance](docs/acceptance/C001.md).
+Date: 2026-12-05. Status: C000 and C001 accepted; C002 candidate in Git, live tests pending. Evidence: [C001 acceptance](docs/acceptance/C001.md).
 
 ## Current baseline
 
@@ -8,7 +8,7 @@ One operator-provisioned Debian 13.8 VM on the selected laptop PVE host; 4 vCPU,
 
 ## Next action — C002
 
-Obtain target-scoped authorization for C002. Verify current SearXNG upstream image and configuration against official docs and pinned revision; choose immutable image digest. Create versioned base Compose and sanitized settings with server-side generated secret outside Git. Start only the standard backend, initially loopback-bound; verify HTML and JSON responses, engine availability, timeouts, resource use, bounded logs, restart behavior and rollback. Do not expose public or overlay-wide ports before C003 access policy. No changes to existing proxy, private routing or AI integration during C002. Record exact image digest, runtime tests and limitations before marking gate passed.
+Obtain fresh target-scoped authorization for C002 and temporary sudo. The operator confirmed removal of the earlier temporary sudo rule; do not assume remote authorization persists. Synchronize the clean checkout to the approved commit using a fast-forward only. Review [deployment runbook](deploy/searxng/README.md), verify the pinned image and upstream settings, run the bootstrap and smoke tests, inspect service status, engine health, resource consumption, port exposure, restart and rollback. No proxy, private routing or AI integration changes. Record actual test evidence before accepting C002; the deployment candidate has not been run on the VM.
 
 ## Pending
 
