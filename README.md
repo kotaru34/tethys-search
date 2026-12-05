@@ -1,0 +1,54 @@
+# Tethys Search
+
+Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
+
+**Status:** C000 — architecture baseline; implementation and deployment not started. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
+
+## Goals
+
+- SearXNG personal/family search: quality engines, explicit selection, domain ranking, deduplication, images/video/news, dark/black UI, browser integration, image proxy.
+- Three model-facing tools: `search_web`, `fetch_url`, `quick_lookup`. Semantic categories instead of provider names; real reverse image search is required.
+- HTTP-first fetch, algorithmic Markdown extraction, sandboxed Chromium fallback, default ad/tracker blocking.
+- Quick lookup: 1–3 sourced sentences, structured sources and extractive ranking, uncertainty, bounded TTL cache; no additional LLM or mandatory paid API.
+- Standard, private VPS, and Tor profiles, including onion search/fetch and experimental JS support; no cross-profile fallback.
+- Reproducible, bounded-resource, maintainable deployment with tests, backup/restore and documented handoff.
+
+## Deployment baseline
+
+One Debian 13 amd64 QEMU/KVM VM on Proxmox VE; 4 vCPU (host), **6 GiB RAM, 24 GB disk**, two VirtIO NICs, Docker Compose, QEMU guest agent. Host placement (laptop vs Z420) awaits measured preflight. Existing Caddy reverse proxy and optional external PostgreSQL are reused; no new Caddy or PostgreSQL instance.
+
+Family users share the standard UI with access control; AI API is independently authorized. All outbound work is bound to the selected profile. Tor rides the private transport. Identical images and source are shared, isolated runtime state is not.
+
+## Repository layout (planned)
+
+```text
+README.md
+CHECKPOINT.md
+AGENTS.md
+docs/
+  architecture.md
+  roadmap.md
+  tool-contracts.md
+  research.md
+deploy/                 # Compose, pinned images, example config
+  searxng/
+  network/              # namespaces, firewall, DNS, Tor
+  caddy/                # snippets for existing proxy only
+src/tethys_search/
+  gateway/              # MCP + HTTP, policy and routing
+  search/               # engine groups and result normalization
+  reverse_image/        # real image-input retrieval
+  fetch/                # SSRF-safe HTTP and rendering
+  lookup/               # deterministic extractive lookup
+  policy/               # profile binding, limits, authorization
+tests/                  # unit, integration, privacy and resource tests
+scripts/                # preflight, deploy, backup, smoke tests
+```
+
+Directories for runtime code are intentionally not scaffolded until the corresponding stage. Documentation describes intended interfaces, not existing services.
+
+## Engineering rules
+
+No upstream core fork unless unavoidable. No credentials, private host addresses, private queries, raw attachments, logs, or operational topology in this public repository. Live configuration belongs outside Git; use sanitized examples. Verify upstream configuration against pinned versions. Never claim a privacy guarantee or deployment success without acceptance evidence. See [roadmap](docs/roadmap.md) and [tool contracts](docs/tool-contracts.md).
+
+License selection is pending; upstream components retain their own licenses.
