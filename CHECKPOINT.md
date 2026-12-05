@@ -1,6 +1,6 @@
 # C002 — standard SearXNG accepted
 
-Date: 2026-12-05. C000–C002 accepted. C002P/C002W operator receipts received; C002W2 native Wikimedia setup correction prepared. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
+Date: 2026-12-05. C000–C002 accepted. C002W2 native Wikimedia registration and English result observed; isolated probe correction prepared, live acceptance pending. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
 
 ## Current baseline
 
@@ -16,6 +16,13 @@ Debian 13.8 guest, 4 vCPU, 6 GiB allocation, 24 GB disk, standard VirtIO NIC; Do
 ## Next action — C002W2
 
 C002W receipt: all offline tests passed; MediaWiki migration failed with RuntimeError and rollback restored baseline; Chromium installed and ordinary headless Google challenge / DDG no recognized results. Exact cause of failed migration is not known because the previous script omitted failure substage. Inspected exact upstream e734a72f5 source: native Wikipedia and Wikidata require general.contact_url in setup, otherwise are not registered. Stock setting is false. Use approved revision-pinned scripts/wikimedia_native.py apply to set public repository issue URL as contact and retain native list+infobox output; no other provider changes. The runner executes all offline tests (34 expected), records bounded redacted startup diagnostics and exact failing stage, verifies native Wikipedia English/German with provenance, checks general health, records separate Wikidata results and rolls back on migration failure. Then independently verify without sudo. See [native Wikimedia repair](docs/wikimedia-native.md). Do not apply earlier C002Q/C002W commands. Google/DDG unresolved, no promise of provider availability; C002Q remains open and C003 waits. No new package, browser or proxy in this step. Candidate not yet applied or tested live.
+
+
+## C002W2 follow-up: individual query isolation
+
+Operator receipt from e6c44171cbbddf9782573cab713e4e3a7e967ecd: native Wikipedia and Wikidata loaded; Wikipedia English probe yielded one genuine result and one infobox but two unresponsive engines; rollback restored baseline. Offline tests passed. Baseline logs confirmed missing Wikimedia contact markers. Pinned upstream webadapter.py parse_generic explicitly adds category engines to the explicit engines list, so the former request sent both Wikipedia and default general engines. Individual probes now omit categories and separately count foreign result/error provenance. The actual engine names of the two prior errors were not retained, so their identities are unverified. Corrected both Wikimedia and generic quality query builders. Added three regression tests (37 total expected). New tests and isolated live queries not yet executed. Reapply scripts/wikimedia_native.py apply at the new approved revision; independent verify remains required. No Google/DDG repair claimed. C002Q remains open.
+
+Source: https://github.com/searxng/searxng/blob/e734a72f5/searx/webadapter.py
 
 ## After C002Q — C003
 
