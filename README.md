@@ -47,6 +47,10 @@ scripts/                # preflight, deploy, backup, smoke tests
 
 Directories for runtime code are intentionally not scaffolded until the corresponding stage. Documentation describes intended interfaces, not existing services.
 
+## Operator workflow
+
+Prepare and review changes in Git, then run one revision-pinned operator command for each live checkpoint. The command applies the stage, runs acceptance gates and writes a root-owned sanitized receipt. The agent independently verifies via scoped read-only Sentinel; no standing agent sudo or Docker group membership. See [C002 runbook](deploy/searxng/README.md).
+
 ## Engineering rules
 
 No upstream core fork unless unavoidable. No credentials, private host addresses, private queries, raw attachments, logs, or operational topology in this public repository. Live configuration belongs outside Git; use sanitized examples. Verify upstream configuration against pinned versions. Never claim a privacy guarantee or deployment success without acceptance evidence. See [roadmap](docs/roadmap.md) and [tool contracts](docs/tool-contracts.md).
