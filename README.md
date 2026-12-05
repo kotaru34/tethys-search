@@ -2,7 +2,7 @@
 
 Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
 
-**Status:** C002 — base SearXNG deployment candidate prepared; live deployment and acceptance pending. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
+**Status:** C002 — base SearXNG accepted on the live guest; C003 family access and engine quality preparation next. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
 
 ## Goals
 
