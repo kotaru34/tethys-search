@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 import c002 as base
 
-base.RECEIPT = Path("/var/lib/tethys-search/acceptance/C002Q.json")
+RECEIPT = Path("/var/lib/tethys-search/acceptance/C002Q.json")
 SETTINGS = base.STATE / "core-config/settings.yml"
 BASELINE = base.DEPLOY / "settings.yml.example"
 CANDIDATE = base.DEPLOY / "settings.quality.yml.example"
@@ -126,6 +126,7 @@ def replace_settings(data, owner):
             os.unlink(tmp)
 
 def apply():
+    base.RECEIPT = RECEIPT
     require(os.geteuid() == 0, "operator sudo required")
     revision = base.check_target()
     report = {"checkpoint": "C002Q", "revision": revision, "image": base.image_ref(),
@@ -218,6 +219,7 @@ def apply():
         return 1
 
 def verify():
+    base.RECEIPT = RECEIPT
     revision = base.check_target()
     st = base.RECEIPT.lstat()
     require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022,
