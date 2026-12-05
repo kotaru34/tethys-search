@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """C002 provider comparison: fixed public queries, no live configuration changes."""
 import argparse
-import hashlib
 import importlib.metadata
-import ipaddress
 import json
 import logging
 import os
@@ -244,6 +242,9 @@ def apply():
     base.save_receipt(report)
     stage = "preflight"
     try:
+        base.run(["/usr/bin/python3", "-m", "unittest", "discover", "-s",
+                  str(base.ROOT / "tests"), "-p", "test_*.py"], timeout=45)
+        report["offline_tests"] = "passed"
         base.smoke.ready()
         cid = base.inspect_core()
         settings_hash = base.fingerprint()
