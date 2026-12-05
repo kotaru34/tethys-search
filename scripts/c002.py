@@ -51,7 +51,7 @@ def check_target():
         st = p.lstat()
         require(stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022,
                 "unsafe checkout ownership")
-    git = ["git", "-c", f"safe.directory={ROOT}", "-C", str(ROOT)]
+    git = ["git", "--no-optional-locks", "-c", f"safe.directory={ROOT}", "-C", str(ROOT)]
     require(run(git + ["status", "--porcelain"]) == "", "checkout not clean")
     return run(git + ["rev-parse", "HEAD"])
 
@@ -120,11 +120,15 @@ def resources(cid):
         if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
             meminfo[key] = int(val.split()[0]) // 1024
     stats = run(["docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", cid])
-    logs = run(["docker", "logs", "--tail", "100", cid])
-    log_error_lines = sum("error" in line.lower() or "traceback" in line.lower() for line in logs.splitlines())
+    logs = subprocess.run(["docker", "logs", "--tail", "100", cid],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, timeout=30)
+    require(logs.returncode == 0, "bounded log inspection failed")
+    log_error_lines = sum("error" in line.lower() or "traceback" in line.lower()
+                          for line in logs.stdout.splitlines())
     # stats contains only memory quantities, no container environment or logs.
     return {"guest_mib": meminfo, "root_free_mib": disk.free // 1024**2,
-            "core_memory": stats, "stdout_log_error_lines_last_100": log_error_lines}
+            "core_memory": stats, "log_error_lines_last_100": log_error_lines}
 
 def save_receipt(data):
     parent = RECEIPT.parent
@@ -223,7 +227,7 @@ def apply():
         save_receipt(report)
         print(json.dumps(report, sort_keys=True), flush=True)
         return 0
-    except (GateError, OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (GateError, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
         report["status"] = "failed"
         report["failed_stage"] = stage
         report["error_type"] = type(exc).__name__
@@ -264,7 +268,7 @@ def main():
     args = parser.parse_args()
     try:
         return apply() if args.action == "apply" else verify()
-    except (GateError, OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (GateError, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
         print("C002_FAILED", str(exc) if isinstance(exc, GateError) else type(exc).__name__, flush=True)
         return 1
 
