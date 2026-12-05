@@ -63,6 +63,8 @@ def analyze(obj, engine=None, domain=None):
         names = provenance(row)
         if engine is not None and engine not in names:
             continue
+        if engine is None and not names.intersection(ENGINES):
+            continue
         if engine == "wikipedia" and not host_matches(url, "wikipedia.org"):
             continue
         valid.append((url, names))
@@ -226,7 +228,8 @@ def verify():
             "untrusted receipt")
     require(st.st_size <= 16384, "receipt exceeds limit")
     report = json.loads(base.RECEIPT.read_text())
-    require(report.get("revision") == revision and report.get("checkpoint") == "C002Q",
+    require(report.get("revision") == revision and report.get("checkpoint") == "C002Q"
+            and report.get("image") == base.image_ref(),
             "receipt metadata differs")
     print(json.dumps(report, sort_keys=True), flush=True)
     require(report.get("status") == "passed", "operator deployment failed")
