@@ -48,5 +48,29 @@ class NativeWikimediaTests(unittest.TestCase):
                "engine":"wikidata"}], "infoboxes":[], "unresponsive_engines":[]}
         with patch.object(w.quality, "get_json", return_value=obj):
             self.assertEqual(w.wiki_probe("wikidata", "FreeBSD", "en")["status"], "ok")
+    def test_explicit_engine_omits_categories(self):
+        obj = {"results": [{"title":"FreeBSD", "url":"https://en.wikipedia.org/wiki/FreeBSD", "engine":"wikipedia"}],
+               "infoboxes": [], "unresponsive_engines": []}
+        with patch.object(w.quality, "get_json", return_value=obj) as request:
+            self.assertEqual(w.wiki_probe("wikipedia", "FreeBSD", "en")["status"], "ok")
+            request.assert_called_once_with("/search", {"q":"FreeBSD","format":"json",
+                                                       "language":"en","engines":"wikipedia"})
+
+    def test_foreign_engine_error_is_isolation_failure(self):
+        obj = {"results": [{"title":"FreeBSD", "url":"https://en.wikipedia.org/wiki/FreeBSD", "engine":"wikipedia"}],
+               "infoboxes": [], "unresponsive_engines": [["duckduckgo", "CAPTCHA"]]}
+        with patch.object(w.quality, "get_json", return_value=obj):
+            row = w.wiki_probe("wikipedia", "FreeBSD", "en")
+            self.assertEqual(row["foreign_errors"], 1)
+            self.assertEqual(row["results"], 1)
+            self.assertEqual(row["status"], "failed")
+
+    def test_general_category_not_added_to_individual_quality_query(self):
+        obj = {"results": [], "unresponsive_engines": []}
+        with patch.object(w.quality, "get_json", return_value=obj) as request:
+            w.quality.query("individual", "FreeBSD", engine="wikipedia")
+            request.assert_called_once_with("/search", {"q":"FreeBSD", "format":"json",
+                                                        "language":"en", "engines":"wikipedia"})
+
 if __name__ == "__main__":
     unittest.main()
