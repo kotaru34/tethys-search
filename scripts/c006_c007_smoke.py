@@ -83,7 +83,7 @@ def main():
     def record(name,row,predicate,timeout=300):
         r,ms=invoke(row,timeout)
         probe={k:r[k] for k in ("status","error","http_status","provider","search_sources","fetched_documents",
-                                "unresponsive_engines","evidence_chars","page_count","attributed_matches") if k in r}
+                                "unresponsive_engines","evidence_chars","page_count","attributed_matches","provider_error_classes") if k in r}
         if isinstance(r.get("matches"),list):
             probe["matches"]=len(r["matches"])
             scores=[x["similarity"] for x in r["matches"] if isinstance(x,dict) and type(x.get("similarity")) in (float,int)]
