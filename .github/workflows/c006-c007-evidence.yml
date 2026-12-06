@@ -1,0 +1,30 @@
+name: C006-C007 evidence candidate
+on:
+  push:
+    branches: [c006-c007-evidence]
+    paths:
+      - 'src/tethys_evidence/**'
+      - 'tests/evidence/**'
+      - '.github/workflows/c006-c007-evidence.yml'
+  pull_request:
+    paths:
+      - 'src/tethys_evidence/**'
+      - 'tests/evidence/**'
+      - '.github/workflows/c006-c007-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install candidate parser dependencies (CI only)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil python3-pypdf
+      - name: Run offline candidate tests
+        run: PYTHONPATH=src /usr/bin/python3 -m unittest discover -s tests/evidence -p 'test_*.py' -v
+      - name: Compile candidate
+        run: /usr/bin/python3 -m compileall -q src/tethys_evidence tests/evidence
