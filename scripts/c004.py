@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""C004 operator transaction. No router/PVE/standard core mutation."""
+import argparse
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import pwd
+import secrets
+import shutil
+import stat
+import subprocess as sp
+import sys
+import time
+import urllib.parse
+
+import c002 as base
+import c003_config
+import c004_config as cfg
+import c004_runtime as rt
+
+RECEIPT=Path("/var/lib/tethys-search/acceptance/C004.json")
+C003=RECEIPT.with_name("C003.json")
+C003_REV="1acb787cfb11ac8b511f9a1824ae82b2192ec932"
+LIB=Path("/usr/local/lib/tethys-search-c004")
+UNIT=Path("/etc/systemd/system/tethys-search-c004.service")
+SERVICE=UNIT.name
+UNIT_TEXT="""[Unit]
+Description=Tethys Search C004 private IPv4 and Tor profiles
+After=network-online.target docker.service nftables.service
+Wants=network-online.target
+BindsTo=docker.service
+PartOf=docker.service
+[Service]
+Type=notify
+NotifyAccess=all
+RuntimeDirectory=tethys-search-c004
+RuntimeDirectoryMode=0755
+ExecStart=/usr/bin/python3 /usr/local/lib/tethys-search-c004/c004_runtime.py
+TimeoutStartSec=720
+TimeoutStopSec=150
+KillMode=mixed
+Restart=no
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=128
+[Install]
+WantedBy=multi-user.target docker.service
+"""
+ERRORS=(base.GateError,rt.Gate,OSError,ValueError,KeyError,TypeError,RuntimeError,sp.TimeoutExpired)
+
+def require(ok,msg):
+    base.require(ok,msg)
+
+def safe_json(p,root=True):
+    st=p.lstat()
+    require(stat.S_ISREG(st.st_mode) and not st.st_mode & 0o022 and st.st_size<=65536
+            and (not root or st.st_uid==0),"untrusted configuration/receipt")
+    return json.loads(p.read_text())
+
+def ask():
+    require(sys.stdin.isatty(),"interactive input or --config required")
+    print("C004: dedicated unmanaged/down NIC; existing private transit router must be fail-closed.")
+    print("Only IPv4 supported. No remote router, PVE or standard changes are made.")
+    print("Available interface names (no addresses):")
+    for p in sorted(Path("/sys/class/net").iterdir()):
+        if p.name!="lo":
+            print("  "+p.name)
+    raw={}
+    for key,label in (("nic","Dedicated second NIC"),("address","Private transit IPv4/prefix"),
+                      ("gateway","Private transit gateway IPv4"),("dns","Public IPv4 DNS via VPS"),
+                      ("expected_exit","Expected public VPS exit IPv4")):
+        raw[key]=input(label+": ").strip()
+    raw["blocked_public"]=[p.strip() for p in input("Extra protected public IPv4 CIDRs (comma separated, optional): ").split(",") if p.strip()]
+    raw["router_fail_closed_confirmed"]=input("Router private transit is fail-closed on tunnel loss (type YES): ")=="YES"
+    return cfg.validate(raw)
+
+def standard_state():
+    cid=base.inspect_core()
+    require(rt.out("systemctl","is-active","tethys-search-ingress.service")=="active","C003 ingress inactive")
+    current=base.STATE/"core-config/settings.yml"
+    expected=c003_config.settings_candidate((base.DEPLOY/"settings.wikidata.yml.example").read_text())
+    require(current.read_text()==expected,"standard settings differ from accepted C003")
+    networks=json.loads(rt.out("docker","inspect","--format","{{json .NetworkSettings.Networks}}",cid))
+    require(len(networks)==1,"standard network inventory changed")
+    n=next(iter(networks))
+    info=json.loads(rt.out("docker","network","inspect",n))[0]
+    require(info.get("Driver")=="bridge" and info.get("EnableIPv6") is False,"standard network must be IPv4-only bridge")
+    bridge=info.get("Options",{}).get("com.docker.network.bridge.name") or ("docker0" if n=="bridge" else "br-"+info["Id"][:12])
+    require(cfg.IFACE.fullmatch(bridge) and Path("/sys/class/net",bridge).exists(),"standard bridge not found")
+    return cid,bridge,base.fingerprint()
+
+def preflight(v):
+    require(os.geteuid()==0,"operator sudo required")
+    revision=base.check_target()
+    prior=safe_json(C003)
+    require(prior.get("revision")==C003_REV and prior.get("status")=="edge_checked"
+            and prior.get("image")==base.image_ref()
+            and prior.get("ingress",{}).get("cross_role_denied") is True
+            and prior.get("edge",{}).get("cross_role_denied") is True,"C003 VM/edge evidence missing")
+    require(not any(p.exists() or p.is_symlink() for p in (rt.STATE,rt.DATA,rt.RUN,LIB,UNIT,RECEIPT)),
+            "C004 state exists; use verify/rollback, no automatic overwrite")
+    for name in ("ip","nft","docker","curl","setpriv","systemd-notify","sysctl"):
+        require(shutil.which(name),"required command missing: "+name)
+    require(shutil.disk_usage("/").free>=3*1024**3,"less than 3 GiB disk free")
+    mem={}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        k,_,val=line.partition(":")
+        if k in ("MemTotal","MemAvailable"):
+            mem[k]=int(val.split()[0])//1024
+    require(mem.get("MemTotal",0)>=5500 and mem.get("MemAvailable",0)>=2600,
+            "insufficient guest RAM/headroom for two 1 GiB workers")
+    rt.clean_start(v)
+    cid,bridge,fingerprint=standard_state()
+    require(v["nic"]!=bridge,"selected NIC is standard Docker bridge")
+    require(rt.call("systemctl","is-active","--quiet",SERVICE,check=False).returncode!=0,"C004 service already active")
+    image=base.image_ref()
+    entry=json.loads(rt.out("docker","image","inspect","--format","{{json .Config}}",image))
+    argv=(entry.get("Entrypoint") or [])+(entry.get("Cmd") or [])
+    require(bool(argv) and all(isinstance(s,str) and s for s in argv),"pinned image entrypoint not usable")
+    tests=json.loads(base.run([sys.executable,str(base.ROOT/"scripts/offline_check.py")],timeout=90))
+    require(tests["status"]=="passed","offline suite failed")
+    return revision,cid,bridge,fingerprint,argv,tests
+
+def tor_install():
+    # Avoid starting the distribution's unisolated Tor instance. Never stop an existing Tor.
+    require(rt.call("pgrep","-x","tor",check=False).returncode==1,"existing Tor process or pgrep failure")
+    if not Path("/usr/bin/tor").exists():
+        for unit in ("tor.service","tor@default.service"):
+            rt.call("systemctl","mask",unit)
+        rt.call("apt-get","update",timeout=180)
+        rt.call("apt-get","install","-y","--no-install-recommends","tor",timeout=300)
+    for unit in ("tor.service","tor@default.service"):
+        require(rt.call("systemctl","is-active","--quiet",unit,check=False).returncode!=0,
+                "distribution Tor service active")
+        enabled=rt.call("systemctl","is-enabled",unit,check=False).stdout.decode().strip()
+        require(enabled in ("masked","disabled","static","not-found",""),"distribution Tor service enabled")
+    require(rt.call("pgrep","-x","tor",check=False).returncode==1,"unexpected Tor process after install")
+    account=pwd.getpwnam("debian-tor")
+    return account,rt.out("dpkg-query","-W","-f=${Version}","tor")
+
+def prepare(v,bridge,entry,account):
+    rt.STATE.mkdir(mode=0o700)
+    LIB.mkdir(mode=0o755)
+    LIB.chmod(0o755)
+    rt.DATA.mkdir(mode=0o755)
+    rt.DATA.chmod(0o755)
+    d=rt.DATA/"tor"
+    d.mkdir(mode=0o700)
+    os.chown(d,account.pw_uid,account.pw_gid)
+    for filename in ("c004_config.py","c004_runtime.py"):
+        rt.settings_file(LIB/filename,(base.ROOT/"scripts"/filename).read_text(),0o644)
+    meta={"config":v,"image":base.image_ref(),"standard_bridge":bridge,"entry":entry}
+    rt.settings_file(rt.STATE/"runtime.json",json.dumps(meta,sort_keys=True)+"\n")
+    baseline=(base.STATE/"core-config/settings.yml").read_text()
+    for role in cfg.HOST:
+        p=rt.STATE/role
+        p.mkdir(mode=0o700)
+        (p/"settings").mkdir(mode=0o755)
+        (p/"settings").chmod(0o755)
+        rt.settings_file(p/"settings/settings.yml",cfg.settings(baseline,role),0o644)
+        rt.settings_file(p/"secret.env","SEARXNG_SECRET="+secrets.token_hex(32)+"\n")
+    rt.settings_file(UNIT,UNIT_TEXT,0o644)
+    rt.call("systemctl","daemon-reload")
+
+def profile_get(role,path):
+    w=cfg.HOST[role][2]
+    p=rt.call("curl","-q","--silent","--show-error","--fail","--noproxy","*","--proxy","",
+              "--max-time","40","--max-filesize","4194304","http://"+w+":8080"+path,timeout=45,check=False)
+    require(p.returncode==0,role+" local core HTTP probe failed")
+    return json.loads(p.stdout)
+
+def profile_search(role,engine,query):
+    p="/search?"+urllib.parse.urlencode({"q":query,"engines":engine,"format":"json","language":"en"})
+    row=profile_get(role,p)
+    rows=row.get("results",[])
+    accepted=sum(isinstance(r,dict) and (r.get("engine")==engine or engine in r.get("engines",[])) for r in rows)
+    return {"engine":engine,"results":len(rows),"attributed":accepted,
+            "unresponsive":len(row.get("unresponsive_engines",[])),"ok":accepted>0}
+
+def route_absent(ns,addr):
+    return rt.call("ip","-n",ns,"-4","route","get",addr,check=False).returncode!=0
+
+def namespace_gates(v):
+    checks={}
+    u=cfg.NS["uplink"]
+    p=cfg.NS["private"]
+    t=cfg.NS["tor"]
+    for role in cfg.HOST:
+        ns=cfg.NS[role]
+        links=json.loads(rt.out("ip","-n",ns,"-j","link","show"))
+        require({x["ifname"] for x in links}=={"lo","host","transit"},role+" unexpected network interfaces")
+        require(not json.loads(rt.out("ip","-n",ns,"-j","-6","addr","show")),role+" IPv6 address exists")
+        require(rt.out("docker","inspect","--format","{{.HostConfig.NetworkMode}}",rt.NAMES[role])=="none",
+                role+" Docker network mode changed")
+    require(route_absent(t,"1.1.1.1"),"Tor worker has direct IPv4 route")
+    require(route_absent(t,v["dns"]),"Tor worker can route to direct DNS")
+    checks["tor_no_default_or_direct_dns"]=True
+    # Block test reaches a real namespace boundary, not a local mock HTTP response.
+    for role in cfg.HOST:
+        g=cfg.HOST[role][1]
+        r=rt.curl_ns(role,"http://"+g+":8080",3)
+        require(r.returncode!=0,role+" can initiate host connections")
+    checks["worker_host_initiation_denied"]=True
+    rt.private_exit(v)
+    require(rt.tor_probe(),"Tor exit verification failed")
+    checks["private_exit_expected"]=True
+    checks["tor_exit_verified"]=True
+    # Test local route withdrawal. This does NOT simulate the external router tunnel failure.
+    rt.nip(u,"route","del","default","via",v["gateway"],"dev",v["nic"])
+    try:
+        require(route_absent(u,"1.1.1.1") and route_absent(u,v["dns"]),"uplink still has Internet/DNS route")
+        require(rt.curl_ns("private","https://1.1.1.1",4).returncode!=0,"private route withdrawal leaked")
+        proxy="socks5h://"+cfg.TRANSIT["tor"][1]+":9050"
+        require(rt.curl_ns("tor","https://check.torproject.org/api/ip",5,proxy).returncode!=0,
+                "Tor route withdrawal unexpectedly connected")
+        checks["local_route_withdrawal_fail_closed"]=True
+    finally:
+        rt.nip(u,"route","add","default","via",v["gateway"],"dev",v["nic"])
+    # Simulate unreachable SOCKS while private route remains intact.
+    g=cfg.TRANSIT["tor"][1]
+    rt.nex(t,"nft","insert","rule","inet","tethys_worker","output","ip","daddr",g,"tcp","dport","9050","counter","reject","comment","c004-socks-test")
+    try:
+        require(rt.curl_ns("tor","https://check.torproject.org/api/ip",5,"socks5h://"+g+":9050").returncode!=0,
+                "Tor SOCKS unavailable test failed")
+        require(route_absent(t,"1.1.1.1"),"Tor direct fallback route exists")
+        checks["socks_unavailable_no_direct_fallback"]=True
+    finally:
+        data=json.loads(rt.nex(t,"nft","-a","-j","list","chain","inet","tethys_worker","output").stdout)
+        handles=[r["rule"]["handle"] for r in data["nftables"] if "rule" in r and r["rule"].get("comment")=="c004-socks-test"]
+        require(len(handles)==1,"cannot safely remove temporary SOCKS probe rule")
+        rt.nex(t,"nft","delete","rule","inet","tethys_worker","output","handle",str(handles[0]))
+    rt.private_exit(v)
+    # Tor circuits may have been discarded on route withdrawal; bounded recovery probe.
+    deadline=time.monotonic()+120
+    while time.monotonic()<deadline:
+        if rt.tor_probe():
+            checks["tor_recovered"]=True
+            break
+        time.sleep(3)
+    require(checks.get("tor_recovered") is True,"Tor did not recover")
+    return checks
+
+def check_standard(cid,fingerprint):
+    after,_,f=standard_state()
+    require(after==cid and f==fingerprint,"standard container identity/config changed")
+    base.smoke.ready()
+
+def report_save(report):
+    base.RECEIPT=RECEIPT
+    base.save_receipt(report)
+
+def apply(args):
+    v=cfg.validate(safe_json(args.config)) if args.config else ask()
+    revision,cid,bridge,fingerprint,argv,tests=preflight(v)
+    report={"checkpoint":"C004","revision":revision,"image":base.image_ref(),
+            "status":"in_progress","offline_tests":tests,"checks":{}}
+    report_save(report)
+    stage="tor_package"
+    prepared=False
+    try:
+        account,version=tor_install()
+        report["tor_package"]=version
+        stage="prepare"
+        prepare(v,bridge,argv,account)
+        prepared=True
+        stage="start"
+        rt.call("systemctl","start",SERVICE,timeout=750)
+        require(rt.out("systemctl","is-active",SERVICE)=="active","C004 service inactive")
+        stage="network"
+        report["checks"]=namespace_gates(v)
+        stage="search"
+        report["search"]={}
+        allowed={"bing","brave","duckduckgo","wikipedia","wikidata","github","arxiv",
+                 "bing images","bing news","hackernews","ahmia"}
+        for role in cfg.HOST:
+            names={e["name"] for e in profile_get(role,"/config")["engines"]}
+            require(names and names<=allowed and "wikipedia" in names,role+" engine inventory changed")
+            require(("ahmia" in names)==(role=="tor"),role+" onion engine inventory differs")
+            probes=[profile_search(role,"wikipedia","FreeBSD"),profile_search(role,"bing","FreeBSD documentation")]
+            if role=="tor":
+                # One fixed benign onion-index query. Zero results remains a documented limitation.
+                probes.append(profile_search(role,"ahmia","privacy"))
+            report["search"][role]=probes
+            require(any(r["ok"] for r in probes[:2]),role+" no tested clearnet engine returned results")
+        stage="standard"
+        check_standard(cid,fingerprint)
+        report["checks"]["standard_unchanged"]=True
+        stage="enable"
+        rt.call("systemctl","enable",SERVICE)
+        report["status"]="local_ready_external_router_test_pending"
+        report["completed_utc"]=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())
+        report["not_verified"]=["external_router_tunnel_loss","packet_capture","reboot_docker_restart",
+                                "future_gateway_auth_and_profile_binding","arbitrary_url_and_browser_ssrf",
+                                "full_onion_coverage"]
+        report_save(report)
+        print(json.dumps(report,sort_keys=True),flush=True)
+        return 0
+    except ERRORS as exc:
+        report.update(status="failed",failed_stage=stage,error_type=type(exc).__name__)
+        if isinstance(exc,(base.GateError,rt.Gate)):
+            report["reason"]=str(exc)
+        if prepared:
+            p=rt.call("systemctl","disable","--now",SERVICE,timeout=180,check=False)
+            report["service_stopped"]=p.returncode==0
+        try:
+            check_standard(cid,fingerprint)
+            report["standard_unchanged"]=True
+        except ERRORS:
+            report["standard_unchanged"]=False
+        report_save(report)
+        print(json.dumps(report,sort_keys=True),flush=True)
+        return 1
+
+def verify():
+    report=safe_json(RECEIPT)
+    require(report.get("revision")==base.check_target() and report.get("status")=="local_ready_external_router_test_pending",
+            "C004 receipt not accepted or revision differs")
+    base.smoke.ready()
+    print(json.dumps(report,sort_keys=True))
+    return 0
+
+def rollback():
+    require(os.geteuid()==0,"operator sudo required")
+    base.check_target()
+    report=safe_json(RECEIPT)
+    require(UNIT.is_file() and rt.STATE.is_dir(),"C004 managed state missing")
+    rt.call("systemctl","disable","--now",SERVICE,timeout=180)
+    require(not set(cfg.NS.values()).intersection(rt.namespaces()) and
+            not any(rt.docker_id(n) for n in rt.NAMES.values()),"C004 runtime cleanup incomplete")
+    require(rt.call("nft","list","table","inet",rt.HOST_TABLE,check=False).returncode!=0,"C004 firewall cleanup incomplete")
+    v=cfg.validate(safe_json(rt.STATE/"runtime.json")["config"])
+    rt.clean_start(v)
+    standard_state()
+    report["status"]="rolled_back"
+    report_save(report)
+    print(json.dumps(report,sort_keys=True))
+    return 0
+
+def main():
+    parser=argparse.ArgumentParser()
+    sub=parser.add_subparsers(dest="action",required=True)
+    a=sub.add_parser("apply")
+    a.add_argument("--config",type=Path)
+    sub.add_parser("verify")
+    sub.add_parser("rollback")
+    args=parser.parse_args()
+    os.umask(0o077)
+    try:
+        return {"apply":lambda:apply(args),"verify":verify,"rollback":rollback}[args.action]()
+    except ERRORS as exc:
+        print("C004_FAILED",type(exc).__name__,str(exc) if isinstance(exc,(base.GateError,rt.Gate)) else "",flush=True)
+        return 1
+
+if __name__=="__main__":
+    sys.exit(main())
