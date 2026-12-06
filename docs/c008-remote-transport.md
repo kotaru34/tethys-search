@@ -78,6 +78,70 @@ Presence of the nft table is not proof of exact live ACL semantics; the
 external source-denial gate remains open. This script makes no changes
 to running services, config, account or firewall.
 
+## Guest preflight receipt
+
+Operator receipt at 4abe8e5a074e70b05d7f00f3a57d55285e108976:
+remote_preflight_ready, all eight checks true. Baseline SHA256
+baa7879b12b528a6ac866279f02beded8e40fc848cce3e4d946d7d019cdd0755,
+candidate SHA256
+59300e7f24e916d9700aaff88042616df846c0b41df9f229fe79ed40fd00e5c1.
+Both accepted local runtime revisions verified, C005 verified, local
+installation manifest matched, exact C003 config matched, C003 nft
+table present and remote paths unused. Previous TLS CI run 47709516484
+passed. This is a read-only receipt, not activation or remote host acceptance.
+
+## Activation candidate
+
+scripts/c006_c007_remote_install.py apply --revision <reviewed commit>
+requires the exact receipt hashes above, all original preflight gates,
+root-owned non-writable checkout, and no existing remote installation.
+It uses a root-only installation lock, creates only new remote service
+files, two independent locally generated passwords and bcrypt files,
+a root-only original nginx config backup and manifest of unit/config
+hashes. The new sockets run as the existing local model/consent service
+users. The existing dedicated nginx master receives HUP only after
+syntax checks and compare-before-replace; no restart of C005, gateway
+or core. Local TLS probes use loopback source, respect the existing
+12/min ingress budget, test auth/role/profile boundaries, generated PDF,
+cross-chat access, search transport, service isolation, TCP listeners,
+C003 nft snapshot and C005. Successful local acceptance enables sockets.
+Search transport success is not a provider-quality claim.
+
+Passwords are retained as separate root:root 0600 files:
+- /etc/tethys-c008-remote/model.secret
+- /etc/tethys-c008-remote/consent.secret
+
+Never print these in terminal transcripts, chat, logs, Git, environment
+variables or command arguments. Transfer only required files over
+operator-authenticated SSH or another existing protected channel.
+The CA is public /etc/tethys-search/ingress/ca.pem; never transfer CA/server
+private keys. Bcrypt files are root:www-data 0640 under a root-owned 0750
+directory. Do not copy passwords into Open WebUI or any account readable
+by model shell. A trusted operator-only client smoke may hold both
+credentials temporarily; real bridge processes must remain separate.
+
+Verify/rollback use the same installed commit and manifest. Rollback
+refuses unrelated config edits; restores original config, HUPs nginx,
+and requires a real TLS request to the removed route to return 404
+before removing bridge units. On uncertain rollback retain state.
+Explicit successful rollback keeps protected backup and credentials
+for review; no blind reapply. Failed apply attempts rollback of its own
+new files only. No account creation in this layer. Remote services
+remain independent of both pinned accepted runtime checkouts.
+
+## AI host acceptance candidate
+
+scripts/c006_c007_remote_client_smoke.py is a dependency-light trusted
+operator tool. Run from the actual C003-authorized AI network namespace,
+not from the Search VM. Pass explicit Search VM RFC1918 IPv4 and CA path,
+plus separate owner-only 0600 credential file paths. It verifies
+cross-role password rejection, profile denial, fixed public search,
+generated one-page PDF attachment/ownership/removal and TLS through
+the actual source ACL. No image upload. It prints only statuses, counts
+and timings; no passwords or result content. This does not authenticate
+the end user or integrate the model executor. No credential transfer
+or AI host changes have been performed by this repository work.
+
 ## Tests and remaining gates
 
 Pure unit tests cover HTTP framing, role boundaries, exact AI server
@@ -88,11 +152,7 @@ The CI fixture does not install production bridge units, exercise the
 real AI host, or verify the actual remote ingress ACL. It uses disposable
 fake credentials, not repository/VM credentials.
 
-Next: validate live read-only preflight, implement reviewed atomic
-activation/rollback of the separate bridge units and narrowly modified
-nginx config, generate credentials outside Git and transfer securely,
-then actual AI-side TLS/auth and trusted application binding. Do not copy
-or enable the review-only unit templates yet. No public remote listener.
+Next: require the actual remote installation lifecycle CI to pass for the exact revision, then activate on the guest using the guarded installer. Transfer credentials securely only after local acceptance; actual AI-side TLS/auth and trusted application binding remain open. No public remote listener.
 Private/Tor remain denied pending C004 external gates. Restart/reboot,
 concurrency and resource tests remain C009. No extra VM, paid API, DB,
 or additional LLM.
