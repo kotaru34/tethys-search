@@ -1,0 +1,26 @@
+name: C004 namespace and Docker fixture
+on:
+  push:
+    branches: [main, c004-ipv4-profiles]
+    paths:
+      - 'scripts/c004*.py'
+      - 'tests/test_c004*.py'
+      - '.github/workflows/c004-netns.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline suite
+        run: python3 scripts/offline_check.py
+      - name: Install fixture tools without starting Tor
+        run: |
+          sudo systemctl mask tor.service tor@default.service
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nftables iproute2 tcpdump tor busybox-static curl
+      - name: Real isolated namespaces, Docker and packet capture
+        run: sudo python3 scripts/c004_netns_fixture.py
