@@ -206,6 +206,10 @@ def main():
             result=upload(request,transport)
     except FetchError as exc:
         result={"status":"unavailable","error":exc.code}
+        if hasattr(exc,"visual_trace"):
+            result["http_trace"]=exc.visual_trace
+            if exc.visual_trace:
+                result["http_status"]=exc.visual_trace[-1]["http_status"]
     except (ValueError,TypeError,KeyError,RecursionError,ssl.SSLError,OSError,http.client.HTTPException):
         result={"status":"unavailable","error":"provider_failed"}
     except Exception:
