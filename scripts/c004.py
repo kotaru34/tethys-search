@@ -72,6 +72,7 @@ def ask():
                       ("gateway","Private transit gateway IPv4"),("dns","Public IPv4 DNS via VPS"),
                       ("expected_exit","Expected public VPS exit IPv4")):
         raw[key]=input(label+": ").strip()
+    raw["mtu"]=int(input("Private path MTU [1400]: ").strip() or "1400")
     raw["blocked_public"]=[p.strip() for p in input("Extra protected public IPv4 CIDRs (comma separated, optional): ").split(",") if p.strip()]
     raw["router_fail_closed_confirmed"]=input("Router private transit is fail-closed on tunnel loss (type YES): ")=="YES"
     return cfg.validate(raw)
@@ -141,6 +142,9 @@ def tor_install():
         enabled=rt.call("systemctl","is-enabled",unit,check=False).stdout.decode().strip()
         require(enabled in ("masked","disabled","static","not-found",""),"distribution Tor service enabled")
     require(rt.call("pgrep","-x","tor",check=False).returncode==1,"unexpected Tor process after install")
+    if not shutil.which("arping"):
+        rt.call("apt-get","install","-y","--no-install-recommends","iputils-arping",timeout=180)
+    require("iputils" in rt.out("arping","-V").lower(),"iputils arping required for duplicate address detection")
     account=pwd.getpwnam("debian-tor")
     return account,rt.out("dpkg-query","-W","-f=${Version}","tor")
 
@@ -195,10 +199,14 @@ def namespace_gates(v):
         ns=cfg.NS[role]
         links=json.loads(rt.out("ip","-n",ns,"-j","link","show"))
         require({x["ifname"] for x in links}=={"lo","host","transit"},role+" unexpected network interfaces")
+        require(all(x["mtu"]==v["mtu"] for x in links if x["ifname"]!="lo"),role+" path MTU differs")
         ipv6=json.loads(rt.out("ip","-n",ns,"-j","-6","addr","show"))
         require(not any(x.get("addr_info") for x in ipv6),role+" IPv6 address exists")
         require(rt.out("docker","inspect","--format","{{.HostConfig.NetworkMode}}",rt.NAMES[role])=="none",
                 role+" Docker network mode changed")
+    routes=json.loads(rt.out("ip","-n",u,"-j","-4","route","show","default"))
+    require(len(routes)==1 and routes[0].get("metrics",{}).get("mtu",routes[0].get("mtu"))==v["mtu"],"uplink default route MTU differs")
+    checks["path_mtu"]=v["mtu"]
     require(route_absent(t,"1.1.1.1"),"Tor worker has direct IPv4 route")
     require(route_absent(t,v["dns"]),"Tor worker can route to direct DNS")
     checks["tor_no_default_or_direct_dns"]=True
@@ -222,7 +230,7 @@ def namespace_gates(v):
                 "Tor route withdrawal unexpectedly connected")
         checks["local_route_withdrawal_fail_closed"]=True
     finally:
-        rt.nip(u,"route","add","default","via",v["gateway"],"dev",v["nic"])
+        rt.uplink_default(v)
     # Simulate unreachable SOCKS while private route remains intact.
     g=cfg.TRANSIT["tor"][1]
     rt.nex(t,"nft","insert","rule","inet","tethys_worker","output","ip","daddr",g,"tcp","dport","9050","counter","reject","comment","c004-socks-test")
