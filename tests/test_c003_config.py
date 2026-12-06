@@ -1,0 +1,90 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+import c003_config as cfg
+import c003_edge as edge
+
+VALUES = ("192.168.254.2","192.168.254.3","family.example.test","api.example.test")
+HASHES = {n:"$2y$10$"+"A"*53 for n in ("family1","family2","yuki")}
+
+class C003ConfigTests(unittest.TestCase):
+    def test_explicit_private_ipv4(self):
+        for addr in ("0.0.0.0","127.0.0.1","1.1.1.1","::1","10.0.0.1/24","10.0.0.1; drop"):
+            with self.subTest(addr=addr),self.assertRaises(ValueError):
+                cfg.private_ipv4(addr)
+        self.assertEqual(cfg.private_ipv4("10.0.0.2"),"10.0.0.2")
+
+    def test_dns_and_injection_rejected(self):
+        for host in ("https://example.test","example.test:443","example.test\nrespond 200","a..test","*.test","-a.test"):
+            with self.subTest(host=host),self.assertRaises(ValueError):
+                cfg.hostname(host)
+        self.assertEqual(cfg.hostname("SEARCH.Example.Test."),"search.example.test")
+
+    def test_distinct_roles(self):
+        with self.assertRaises(ValueError):
+            cfg.inputs(VALUES[0],VALUES[0],*VALUES[2:])
+        with self.assertRaises(ValueError):
+            cfg.inputs(*VALUES[:2],VALUES[2],VALUES[2])
+
+    def test_firewall_scoped(self):
+        text = cfg.nft_rules(*VALUES[:2])
+        self.assertIn("destroy table inet tethys_c003",text)
+        self.assertIn("ip daddr 192.168.254.2 ip saddr 192.168.254.3",text)
+        self.assertIn("tcp dport { 18443, 18444 } drop",text)
+        self.assertNotIn("flush ruleset",text)
+
+    def test_nginx_roles_and_limits(self):
+        text=cfg.nginx_config(*VALUES)
+        self.assertNotIn("0.0.0.0:",text)
+        self.assertIn("allow 192.168.254.3;",text)
+        self.assertIn("deny all;",text)
+        self.assertEqual(text.count("auth_basic_user_file"),2)
+        self.assertIn("family.htpasswd",text)
+        self.assertIn("ai.htpasswd",text)
+        self.assertIn("limit_conn family_conn 4;",text)
+        self.assertIn("limit_conn ai_conn 2;",text)
+        self.assertIn("limit_req_status 429;",text)
+        self.assertIn("proxy_set_header Authorization \"\";",text)
+        self.assertIn("proxy_pass_request_headers off;",text)
+        self.assertIn("image_proxy|favicon_proxy|stats|metrics",text)
+        self.assertIn("access_log off;",text)
+
+    def test_caddy_role_credentials(self):
+        text=cfg.caddy_sites(*VALUES,HASHES)
+        first,second=text.split("\n\n",1)
+        self.assertIn("family1 ",first)
+        self.assertIn("family2 ",first)
+        self.assertNotIn("yuki ",first)
+        self.assertIn("yuki ",second)
+        self.assertNotIn("family1 ",second)
+        self.assertEqual(text.count("tls_trust_pool file"),2)
+        self.assertEqual(text.count("output discard"),2)
+        self.assertNotIn("tls_insecure_skip_verify",text)
+
+    def test_caddy_rejects_hash_injection(self):
+        hashes=dict(HASHES, yuki="bad\nrespond 200")
+        with self.assertRaises(ValueError):
+            cfg.caddy_sites(*VALUES,hashes)
+
+    def test_settings_google_deferral_and_privacy(self):
+        root=Path(__file__).resolve().parents[1]
+        old=(root/"deploy/searxng/settings.wikidata.yml.example").read_text()
+        new=cfg.settings_candidate(old)
+        self.assertEqual(len(cfg.DEFERRED_GOOGLE),9)
+        for engine in cfg.DEFERRED_GOOGLE:
+            self.assertIn("      - "+engine+"\n",new)
+        for line in ("  image_proxy: false","  limiter: false","    simple_style: black","  contact_url:","  - name: wikipedia","  - name: wikidata","    timeout: 8.0"):
+            self.assertIn(line,new)
+        self.assertIn("preferences:\n  lock:\n    - image_proxy\n",new)
+        with self.assertRaises(ValueError):
+            cfg.settings_candidate(old.replace("image_proxy: false","image_proxy: true"))
+
+    def test_edge_import_idempotence_gate(self):
+        old=b"example.test {\n    respond 200\n}\n"
+        new=edge.render_candidate(old)
+        self.assertTrue(new.startswith(old))
+        self.assertEqual(new.count(edge.IMPORT.encode()),1)
+        with self.assertRaises(edge.Gate):
+            edge.render_candidate(new)
