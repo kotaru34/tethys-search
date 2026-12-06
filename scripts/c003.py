@@ -115,7 +115,10 @@ def preflight(args):
     selected = routes[0].get("prefsrc")
     bind = args.bind_ip or selected
     require(bind == selected, "bind address must be the current route source toward Caddy")
-    values = cfg.inputs(bind, edge, args.family_host, args.api_host)
+    values = cfg.inputs(bind, edge, args.family_host, args.ai_source_ip)
+    ai_routes = json.loads(run(["ip", "-j", "-4", "route", "get", values[3]]))
+    require(len(ai_routes) == 1 and ai_routes[0].get("prefsrc") == bind,
+            "AI route does not use selected VM address")
     require(shutil.which("nft") and shutil.which("openssl"), "nftables/openssl unavailable")
     for p in cfg.PORTS:
         require(not run(["ss", "-H", "-ltn", "sport", "=", ":" + str(p)]).strip(),
@@ -145,7 +148,7 @@ def install_nginx():
     if not shutil.which("htpasswd"):
         run(["apt-get", "install", "-y", "--no-install-recommends", "apache2-utils"], timeout=180)
 
-def certificate():
+def certificate(bind):
     # Local private CA with one backend leaf; only the CA certificate is exported.
     run(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-sha256",
          "-days", "1095", "-subj", "/CN=Tethys Search C003 local CA",
@@ -157,7 +160,7 @@ def certificate():
          "-keyout", str(STATE/"server.key"), "-out", str(STATE/"server.csr")])
     atomic(STATE/"server.ext", "basicConstraints=critical,CA:FALSE\n"
            "keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
-           "subjectAltName=DNS:" + cfg.BACKEND_NAME + ",IP:127.0.0.1\n")
+           "subjectAltName=DNS:" + cfg.BACKEND_NAME + ",IP:127.0.0.1,IP:" + bind + "\n")
     run(["openssl", "x509", "-req", "-in", str(STATE/"server.csr"), "-CA", str(STATE/"ca.pem"),
          "-CAkey", str(STATE/"ca.key"), "-CAcreateserial", "-out", str(STATE/"server.pem"),
          "-days", "365", "-sha256", "-extfile", str(STATE/"server.ext")])
@@ -188,12 +191,12 @@ def make_files(values):
             lines.append(line)
         atomic(STATE/(role+".htpasswd"), "\n".join(lines)+"\n", 0o640, gid=www)
     atomic(STATE/"initial-credentials.json", json.dumps(passwords, indent=2)+"\n")
-    atomic(STATE/"operator.json", json.dumps(dict(zip(("bind", "edge", "family", "api"), values)))+"\n")
-    certificate()
+    atomic(STATE/"operator.json", json.dumps(dict(zip(("bind", "edge", "family", "ai_source"), values)))+"\n")
+    certificate(values[0])
     atomic(STATE/"nginx.conf", cfg.nginx_config(*values))
-    atomic(STATE/"ingress.nft", cfg.nft_rules(values[0], values[1]))
+    atomic(STATE/"ingress.nft", cfg.nft_rules(values[0], values[1], values[3]))
     atomic(EXPORT/"ca.pem", (STATE/"ca.pem").read_bytes(), 0o600)
-    atomic(EXPORT/"sites.caddy", cfg.caddy_sites(*values, hashes), 0o600)
+    atomic(EXPORT/"sites.caddy", cfg.caddy_sites(*values, {n:hashes[n] for n in NAMES[:2]}), 0o600)
     atomic(EXPORT/"SHA256SUMS", "".join(digest(EXPORT/n)+"  "+n+"\n" for n in ("ca.pem", "sites.caddy")), 0o600)
     atomic(UNIT, UNIT_TEXT, 0o644)
     return passwords
@@ -217,7 +220,7 @@ def request(port, host, path, auth=None, method="GET", body=None, edge=False, ca
         conn.close()
 
 def ingress_smoke(values, passwords, edge=False, ca=None, rate=True):
-    family, api = values[2:]
+    api, _, family, _ = values
     f1, f2, ai = [(n, passwords[n]) for n in NAMES]
     def get(port, host, path, auth=None):
         return request(port, host, path, auth, edge=edge, ca=ca)
@@ -231,6 +234,9 @@ def ingress_smoke(values, passwords, edge=False, ca=None, rate=True):
     s, kind, html = get(cfg.PORTS[0], family, "/preferences", f2)
     require(s == 200 and "text/html" in kind, "preferences endpoint unavailable")
     require(get(cfg.PORTS[0], family, "/image_proxy", f1)[0] == 404, "image proxy prematurely exposed")
+    if edge:
+        return {"family_accounts":2, "anonymous_denied":True, "cross_role_denied":True,
+                "preferences_html":True, "image_proxy_blocked":True}
     require(get(cfg.PORTS[1], api, "/preferences", ai)[0] == 404, "AI path isolation failed")
     require(get(cfg.PORTS[1], api, query)[0] == 401, "anonymous AI search not denied")
     require(get(cfg.PORTS[1], api, query, f1)[0] == 401, "family credentials accepted by AI API")
@@ -330,7 +336,8 @@ def apply(args):
         report["completed_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())
         base.save_receipt(report)
         print(json.dumps(report,sort_keys=True),flush=True)
-        print("Private edge bundle (bcrypt hashes; transfer securely): /var/lib/tethys-search/ingress-export")
+        print("Private family edge bundle (bcrypt hashes; transfer securely): /var/lib/tethys-search/ingress-export")
+        print("AI trust anchor: copy only ca.pem to the approved AI host; keep TLS verification enabled.")
         print("Initial passwords (root-only; never paste into chat): /etc/tethys-search/ingress/initial-credentials.json")
         return 0
     except EXCEPTIONS as exc:
@@ -365,7 +372,7 @@ def verify_edge(args):
     require(report["revision"] == base.check_target() and report["status"] in
             ("vm_ready_edge_pending","edge_checked"), "VM stage not accepted")
     p = json.loads((STATE/"operator.json").read_text())
-    values = cfg.inputs(p["bind"],p["edge"],p["family"],p["api"])
+    values = cfg.inputs(p["bind"],p["edge"],p["family"],p["ai_source"])
     passwords = json.loads((STATE/"initial-credentials.json").read_text())
     report["edge"] = ingress_smoke(values,passwords,edge=True,ca=args.edge_ca,rate=False)
     report["status"] = "edge_checked"
@@ -400,7 +407,7 @@ def main():
     a.add_argument("--caddy-ip",required=True)
     a.add_argument("--bind-ip")
     a.add_argument("--family-host",required=True)
-    a.add_argument("--api-host",required=True)
+    a.add_argument("--ai-source-ip",required=True)
     sub.add_parser("verify")
     e = sub.add_parser("verify-edge")
     e.add_argument("--edge-ca",type=Path)
