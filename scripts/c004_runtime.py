@@ -167,10 +167,17 @@ def curl_ns(role,url,timeout=20,proxy=None):
          "--noproxy","" if proxy else "*","--proxy",proxy or "",url]
     return nex(cfg.NS[role],*cmd,timeout=timeout+5,check=False)
 
+def container_exit(name):
+    interpreter=out("docker","exec",name,"/bin/sh","-c","command -v python3 || command -v python")
+    require(interpreter.startswith("/"),"worker probe Python unavailable")
+    script='import urllib.request; o=urllib.request.build_opener(urllib.request.ProxyHandler({})); print(o.open("https://api.ipify.org",timeout=12).read(128).decode().strip())'
+    p=call("docker","exec",name,interpreter,"-c",script,timeout=20,check=False)
+    require(p.returncode==0,"worker egress/DNS probe failed")
+    return cfg.public(p.stdout.decode().strip())
+
 def private_exit(v):
-    p=curl_ns("private","https://api.ipify.org",20)
-    require(p.returncode==0,"private egress/DNS probe failed")
-    require(cfg.public(p.stdout.decode().strip())==v["expected_exit"],"private exit IPv4 mismatch")
+    # Use container's own resolver/mount namespace; never the host NSS socket.
+    require(container_exit(NAMES["private"])==v["expected_exit"],"private exit IPv4 mismatch")
 
 def tor_probe():
     proxy="socks5h://"+cfg.TRANSIT["tor"][1]+":9050"
