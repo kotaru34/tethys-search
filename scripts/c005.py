@@ -84,6 +84,7 @@ def lock():
     require(os.geteuid()==0,"operator sudo required")
     RUN.mkdir(mode=0o755,exist_ok=True)
     trusted(RUN,True)
+    RUN.chmod(0o755)
     p=RUN/"operator.lock"
     fd=os.open(p,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     try:
@@ -151,8 +152,7 @@ def install():
     require(sys.version_info[:2]==(3,13) and os.uname().machine=="x86_64","locked dependencies require CPython 3.13 amd64")
     require(shutil.disk_usage("/").free>=3*1024**3,"less than 3 GiB disk free")
     require(mem_available()>=1200,"insufficient RAM headroom")
-    STATE.mkdir(mode=0o755)
-    STATE.chmod(0o755)
+    STATE.mkdir(mode=0o700)
     LIB.mkdir(mode=0o755)
     LIB.chmod(0o755)
     write_json(STATE/"owner.json",{"checkpoint":"C005","revision":base.check_target()})
@@ -169,21 +169,25 @@ def install():
         call("apt-get","update",timeout=180)
         call("apt-get","install","-y","--no-install-recommends","python3-venv","chromium","chromium-sandbox",
              "ca-certificates","fonts-liberation","tcpdump",timeout=600)
-        call(sys.executable,"-m","venv",str(LIB/"venv"),timeout=90)
-        python=LIB/"venv/bin/python"
-        call(str(python),"-m","pip","install","--disable-pip-version-check","--no-input",
-             "--only-binary=:all:","--require-hashes","-r",str(ROOT/"deploy/fetch/requirements.lock"),timeout=300)
+        old_umask=os.umask(0o022)
+        try:
+            call(sys.executable,"-m","venv",str(LIB/"venv"),timeout=90)
+            python=LIB/"venv/bin/python"
+            call(str(python),"-m","pip","install","--disable-pip-version-check","--no-input",
+                 "--only-binary=:all:","--require-hashes","-r",str(ROOT/"deploy/fetch/requirements.lock"),timeout=300)
+        finally:
+            os.umask(old_umask)
         shutil.copytree(ROOT/"src/tethys_search",LIB/"src/tethys_search",ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
         for d in (LIB/"src",LIB/"src/tethys_search"):
             d.chmod(0o755)
         for p in (LIB/"src/tethys_search").glob("*.py"):
             p.chmod(0o644)
         snapshot=download_snapshot()
-        write_json(STATE/"filter-domains.json",snapshot,0o644)
+        write_json(LIB/"filter-domains.json",snapshot,0o644)
         manifest={"revision":report["revision"],"files":{p.name:hashlib.sha256(p.read_bytes()).hexdigest()
                     for p in (LIB/"src/tethys_search").glob("*.py")},
                   "lock_sha256":hashlib.sha256((ROOT/"deploy/fetch/requirements.lock").read_bytes()).hexdigest(),
-                  "snapshot_sha256":hashlib.sha256((STATE/"filter-domains.json").read_bytes()).hexdigest()}
+                  "snapshot_sha256":hashlib.sha256((LIB/"filter-domains.json").read_bytes()).hexdigest()}
         write_json(STATE/"manifest.json",manifest)
         report["packages"]={k:out("dpkg-query","-W","-f=${Version}",k) for k in ("chromium","chromium-sandbox","python3-venv")}
         report["filter_domains"]=len(snapshot["domains"])
@@ -215,7 +219,7 @@ def installed():
         trusted(p)
         require(hashlib.sha256(p.read_bytes()).hexdigest()==digest,"installed C005 code differs")
     require(set(manifest["files"])=={p.name for p in (LIB/"src/tethys_search").glob("*.py")},"unexpected installed module")
-    require(hashlib.sha256((STATE/"filter-domains.json").read_bytes()).hexdigest()==manifest["snapshot_sha256"],
+    require(hashlib.sha256((LIB/"filter-domains.json").read_bytes()).hexdigest()==manifest["snapshot_sha256"],
             "filter snapshot changed")
     require(hashlib.sha256((ROOT/"deploy/fetch/requirements.lock").read_bytes()).hexdigest()==manifest["lock_sha256"],
             "dependency lock changed")
@@ -238,9 +242,10 @@ def account_processes(uid):
         if not p.name.isdigit():
             continue
         try:
-            if p.stat().st_uid==uid:
+            line=next(l for l in (p/"status").read_text().splitlines() if l.startswith("Uid:"))
+            if uid in map(int,line.split()[1:]):
                 result.append(p.name)
-        except (FileNotFoundError,ProcessLookupError,PermissionError):
+        except (FileNotFoundError,ProcessLookupError,PermissionError,StopIteration):
             pass
     return result
 
@@ -257,8 +262,9 @@ def add_guard(uid,nic,dns,extra):
 def stop_unit(unit):
     # --collect can unload a completed transient unit before stop.
     p=call("systemctl","stop",unit,timeout=25,check=False)
-    state=out("systemctl","show",unit,"-p","ActiveState","--value")
-    require(state in ("inactive","failed",""),"C005 unit did not stop")
+    state=call("systemctl","show",unit,"-p","LoadState","-p","ActiveState",check=False)
+    fields=dict(line.split("=",1) for line in state.stdout.decode().splitlines() if "=" in line)
+    require(fields.get("LoadState")=="not-found" or fields.get("ActiveState") in ("inactive","failed"),"C005 unit did not stop")
 
 def unit_args(unit,properties):
     args=["systemd-run","--quiet","--collect","--unit="+unit,"--service-type=exec",
@@ -290,7 +296,7 @@ def job_run(row,allow=(),smoke=False):
     extra=tuple(ipaddress.collapse_addresses((*extra,ipaddress.IPv4Interface(v["address"]).network)))
     dns=v["dns"]
     public_ipv4(dns,extra)
-    allowed=validate_allow(list(allow))
+    allowed=validate_allow(list(allow) if isinstance(allow,tuple) else allow)
     tor_proxy=[c4cfg.TRANSIT["tor"][1],9050] if role=="tor" else None
     write_json(config_path,{"profile":role,"dns":dns,"extra":[str(n) for n in extra],
                             "tor_proxy":tor_proxy,"allow":list(allowed),"adblock":True},0o640,a["gid"])
@@ -325,7 +331,8 @@ def job_run(row,allow=(),smoke=False):
                       "RuntimeDirectory="+jobdir,"RuntimeDirectoryMode=0700",
                       "MemoryMax=768M","TasksMax=192","CPUQuota=150%","RuntimeMaxSec=95",
                       "RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK",
-                      "StandardError=null","InaccessiblePaths=-/run/netns"]
+                      "StandardError=null"]
+        jprops=[x+" -/run/netns" if x.startswith("InaccessiblePaths=") else x for x in jprops]
         jargs=unit_args(job,jprops)+["--wait","--pipe",
               "--setenv=HOME=/run/"+jobdir,"--setenv=XDG_CACHE_HOME=/run/"+jobdir+"/cache",
               "--setenv=PLAYWRIGHT_BROWSERS_PATH=0"]
@@ -385,6 +392,7 @@ def smoke(report):
         result=fixed("standard","https://docs.python.org/3/library/ipaddress.html","documentation")
         report["probes"]["documentation"]=summary(result)
         report["checks"]["documentation"]=result.get("status")=="ok" and len(result.get("markdown",""))>=1000
+        require(report["checks"]["documentation"],"structured documentation extraction failed")
         result=fixed("standard","https://www.google-analytics.com/analytics.js","full")
         report["probes"]["adblock"]=summary(result)
         require(result.get("status")=="blocked" and result.get("error")=="tracker_domain","default tracker filter failed")
