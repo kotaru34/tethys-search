@@ -50,3 +50,7 @@ Three tools with explicit profiles and typed requests, opaque profile-bound resu
 ## C004 implementation
 
 See [IPv4-only profile runbook](c004-ipv4-profiles.md) for the actual candidate: separate Docker network-none workers, dedicated uplink namespace, Tor SOCKS-only worker, root-only local admission until C008, and the external router fail-closed trust boundary. Existing standard C003 ingress remains unchanged.
+
+## C005 implementation
+
+See [fetch runbook](c005-fetch.md). Each fetch starts a bounded profile-specific unprivileged HTTP broker and offline extraction job; the latter has no Internet interface and uses a group-restricted Unix socket. Chromium runs sandboxed with intercepted resources fulfilled by the broker. DNS A records and each redirect are checked before pinned IPv4 connection; Tor uses SOCKS remote resolution. Standard egress is constrained by a temporary UID-specific nftables table. Default domain-only ad/tracker rules are content-pinned. One job globally, 128 MiB broker and 768 MiB offline worker ceilings; no new public listener or LLM. Fixed public profile smoke only for private/Tor until external and gateway acceptance. C005 CI passed; target application not yet verified.
