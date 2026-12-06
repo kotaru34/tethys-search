@@ -13,6 +13,7 @@ import time
 from tethys_search.fetch_policy import FetchError,target
 from .attachments import MAX_INPUT
 from .visual_normalize import MODES
+from .search_policy import MARKETS
 
 CATEGORIES=("standard","wiki","git","tech","image","video")
 PROFILES=("standard","private","tor")
@@ -170,12 +171,15 @@ def plan(row,principal,vault):
     op=row["operation"]
     base={"operation","profile"}
     if op in ("search","quick_lookup"):
-        fields(row,base|{"query"},{"category","max_results","max_chars","fetch_top"} if op=="quick_lookup" else {"category","max_results"})
+        fields(row,base|{"query"},{"category","max_results","max_chars","fetch_top"} if op=="quick_lookup" else {"category","max_results","market"})
         category=row.get("category","standard")
         require(category in CATEGORIES,"invalid_category")
         query=string(row["query"],500,"invalid_query")
         count=integer(row.get("max_results",10),1,20,"invalid_limit")
         result={"operation":op,"profile":profile,"category":category,"query":query,"max_results":count}
+        if op=="search" and "market" in row:
+            require(category=="standard" and isinstance(row["market"],str) and row["market"] in MARKETS,"invalid_market")
+            result["market"]=row["market"]
         if op=="quick_lookup":
             require(category in ("standard","wiki","git","tech"),"invalid_category")
             result["max_chars"]=integer(row.get("max_chars",2400),300,6000,"invalid_limit")
