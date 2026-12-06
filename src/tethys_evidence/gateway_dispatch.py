@@ -21,7 +21,7 @@ STATUS=("ok","partial","no_results","insufficient","ambiguous","conflicting","bl
 # The public-facing projection excludes HTTP traces, credentials, raw
 # provider payloads, byte fields and operator details.
 PUBLIC_FIELDS={
-    "search_live":("results","category","foreign_rows","unresponsive_engines"),
+    "search_live":("results","category","foreign_rows","unresponsive_engines","market","outside_market_rows","result_kind","availability_verified","identity_verified"),
     "quick_lookup_live":("evidence","evidence_chars","possible_numeric_disagreement","search_sources","fetched_documents","unresponsive_engines"),
     "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","warnings","redirects"),
     "pdf_text":("pages","page_count","truncated","text_chars"),
@@ -41,7 +41,7 @@ def envelope(status,profile="standard",error=None):
 def backend_request(p):
     op=p["operation"]
     if op in ("search","quick_lookup"):
-        search_fields(p["query"],p["category"])
+        search_fields(p["query"],p["category"],p.get("market"))
         return dict(p,operation="search_live" if op=="search" else "quick_lookup_live")
     if op=="fetch":
         return dict(p,operation="fetch_live")
@@ -92,6 +92,22 @@ def public_response(op,result,limit=None):
         for k in ("results","matches","image_hints","source_evidence"):
             if isinstance(out.get(k),list):
                 out[k]=out[k][:limit]
+    if op=="visual_search":
+        # Provider match labels are not commerce verification. Even a direct
+        # product row is only evidence of a candidate from the provider.
+        out.update({"result_kind":"visual_references","availability_verified":False,
+                    "identity_verified":False,"market_search_required":True})
+        for key in ("matches","source_evidence","image_hints"):
+            for item in out.get(key,[]) if isinstance(out.get(key),list) else []:
+                if isinstance(item,dict):
+                    item["availability_verified"]=False
+                    item["identity_verified"]=False
+    if op=="search_live" and "market" in out:
+        out.update({"result_kind":"market_references","availability_verified":False,"identity_verified":False})
+        for item in out.get("results",[]) if isinstance(out.get("results"),list) else []:
+            if isinstance(item,dict):
+                item["availability_verified"]=False
+                item["identity_verified"]=False
     if status not in ("ok","partial","no_results","insufficient","ambiguous","conflicting"):
         # Never pass free-form backend errors from untrusted providers.
         out["error"]="backend_"+status
