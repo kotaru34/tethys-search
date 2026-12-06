@@ -1,6 +1,6 @@
-# C002Q — standard search quality: Google remains open
+# C003 — authenticated standard ingress prepared; operator apply pending
 
-Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. C002Q still open for Google; C003 family ingress remains gated.
+Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. No live C003 acceptance yet.
 
 ## Active baseline
 
@@ -27,15 +27,19 @@ Operator ran the approved revision a364057dc6a93512390afbcab4970cbe13d19efc on 2
 
 All four probes used English; zero foreign results/errors. Native Google source blob afa863a4f9a7e5ae680a0e76e39df228a24d1a56 verified. Second Google query not run after first failed. DDGS Google disabled; Whoogle retired; Googler, googlesearch-python and OpenSERP evaluated separately in parser CI, not as live VM fixes. Startpage, Ecosia, CSE and partner access not live-tested. See [Google recovery matrix](docs/google-ten-route-audit.md). The ten-route investigation is not ten live fixes.
 
-## Next decision — C002Q remains open
+## C003 — prepared implementation (operator apply pending)
 
-Preserve accepted production image/config; no repeat of the rejected native query at the same baseline. Review a genuinely applicable upstream fix or supported provider access before another targeted Google test. Alternatively, operator may explicitly defer Google and authorize C003 with the accepted providers; current C003 gate is not changed by this evidence update. No inferred IP-block diagnosis, provider substitution, or aggregate latency guarantee.
+Google remains in backlog; do not retry rejected native access at same baseline. The operator approved moving on. C003 candidate removes the nine Google engine names from the exact pinned upstream settings, preserves the existing image/cache/secret and loopback core. [C003 runbook](docs/c003-ingress.md) describes the one-shot VM transaction, dedicated TLS nginx admission layer, Caddy double authentication/CA validation, separate family/AI limits, scoped nftables, edge preflight, rollback and sanitized receipt. No new Caddy or Valkey. The actual Caddy TCP source IPv4, family/API DNS names and existing TLS policy are operator inputs; no guesses/private topology in Git.
+
+CI fixture at 24d580e599639580a2936e007cdf55ea3accf6ab: 67/67 offline tests and real nginx TLS/role/auth/source/credential/rate tests on a mock core passed ([run 47650096774](https://github.com/kotaru34/tethys-search/actions/runs/47650096774)). Later edge-to-VM TLS preflight is added to the same candidate; run the exact reviewed revision and the full suite before applying. No VM/Caddy/nftables production tests executed by agent. C003 still open until operator VM gate, actual edge reload, external source denial, browser/TLS and category review. Native image proxy remains blocked until egress SSRF gate; domain priority lists not selected; no private/Tor claim.
+
+Next operator action: fast-forward to the reviewed revision, confirm exact HEAD, then sudo python3 scripts/c003.py apply --caddy-ip <source> --family-host <DNS> --api-host <DNS>. The script stops at failed gates, never changes Caddy automatically. Transfer protected edge bundle over authorized transport, use c003_edge.py apply on existing Caddy, then verify-edge; no secrets in output. See runbook for recovery.
 
 Historical C002U apply is retired once canonicalized; verify its receipt at the applied revision using scoped read-only Sentinel or operator output. Do not rerun earlier bootstrap/migrations. Previous image retained in compose.rollback-c002.yml for explicit rollback only. See deployment runbook. Do not use old settings template against current service.
 
 ## Remaining stages
 
-C003 family UI: authenticated restricted existing Caddy ingress and separately authorized AI ingress; operator-selected DNS and Caddy source/address required before exposing backend. C004 fail-closed routing; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
+C003 family UI: implementation prepared, VM and edge acceptance pending; operator-selected DNS and actual Caddy source/address required. C004 fail-closed routing; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
 
 ## History
 
