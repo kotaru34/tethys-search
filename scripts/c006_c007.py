@@ -57,6 +57,8 @@ def preflight():
     sys.path.insert(0,str(C005_ROOT/"scripts"))
     import c005
     c=c005
+    if str(ROOT/"src") not in sys.path:
+        sys.path.append(str(ROOT/"src"))
     manifest=c.installed()
     receipt=c.read_json(c.RECEIPT)
     require(receipt.get("status")=="local_fetch_ready_external_gates_pending" and
