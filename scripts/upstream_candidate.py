@@ -115,6 +115,11 @@ def apply():
         base.smoke.ready()
         production = base.inspect_core()
         original = base.fingerprint()
+        live = json.loads(base.run(["docker", "inspect", production]))[0]
+        network_names = list(live.get("NetworkSettings", {}).get("Networks", {}))
+        base.require(network_names == [base.PROJECT + "_default"],
+                     "unexpected production network; refusing candidate")
+        network = network_names[0]
         st = WD_RECEIPT.lstat()
         base.require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022
                      and st.st_size <= 16384, "invalid C002WD receipt")
@@ -141,7 +146,7 @@ def apply():
             env.chmod(0o600)
             try:
                 candidate_id = base.run(["docker","create","--platform","linux/amd64",
-                    "--memory","1536m","--network","bridge",
+                    "--memory","1536m","--network",network,
                     "--publish","127.0.0.1::8080","--env-file",str(env),
                     "--mount",f"type=bind,src={config},dst=/etc/searxng",
                     "--volume","/var/cache/searxng",
@@ -150,6 +155,8 @@ def apply():
                 base.require(re.fullmatch(r"[0-9a-f]{64}", candidate_id), "invalid canary id")
                 base.run(["docker","start",candidate_id], timeout=60)
                 obj = json.loads(base.run(["docker","inspect",candidate_id]))[0]
+                base.require(list(obj.get("NetworkSettings", {}).get("Networks", {})) == [network],
+                             "candidate network mismatch")
                 base.require(obj.get("Image") == report["candidate"]["image_id"],
                              "canary image mismatch")
                 base.require(obj.get("HostConfig",{}).get("Memory") == 1536*1024**2,
