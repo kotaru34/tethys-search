@@ -2,7 +2,7 @@
 
 Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
 
-**Status:** C002Q — native Wikimedia and DuckDuckGo accepted by operator; official maintenance image deployed; Google recovery remains open before C003. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
+**Status:** C003 — authenticated family/AI standard ingress prepared; operator apply and edge acceptance pending. Native Google remains unresolved and explicitly deferred. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
 
 ## Goals
 
