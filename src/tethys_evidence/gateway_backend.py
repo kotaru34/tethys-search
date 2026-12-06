@@ -90,13 +90,21 @@ class OperatorBackend:
         self.fault.unlink()
 
     def check_revision(self):
-        require(os.geteuid()==0)
-        for p in (ROOT,ROOT/".git",ROOT/"scripts"):
-            trusted(p,True)
-        trusted(OPERATOR)
-        rev=sp.check_output(["/usr/bin/git","-C",str(ROOT),"rev-parse","HEAD"],
-                            env=ENV,cwd="/",timeout=10,text=True).strip()
-        require(rev==self.revision)
+        if os.geteuid()!=0:
+            raise ValueError("backend_uid_denied")
+        for p,code in ((ROOT,"checkout_root_denied"),(ROOT/".git","git_dir_denied"),
+                       (ROOT/"scripts","scripts_dir_denied"),(OPERATOR,"operator_file_denied")):
+            try:
+                trusted(p,p!=OPERATOR)
+            except (OSError,ValueError):
+                raise ValueError(code) from None
+        try:
+            rev=sp.check_output(["/usr/bin/git","-C",str(ROOT),"rev-parse","HEAD"],
+                                env=ENV,cwd="/",timeout=10,text=True,stderr=sp.DEVNULL).strip()
+        except (OSError,sp.SubprocessError):
+            raise ValueError("git_revision_unavailable") from None
+        if rev!=self.revision:
+            raise ValueError("git_revision_mismatch")
 
     def __call__(self,row):
         try:
