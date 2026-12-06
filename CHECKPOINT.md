@@ -1,6 +1,6 @@
 # C002 — standard SearXNG accepted
 
-Date: 2026-12-06. C000–C002 accepted. C002W2 and C002WD Wikimedia operator tests passed; C002A operator audit passed; guest and laptop public IPv4 match; provider access recovery pending. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
+Date: 2026-12-06. C000–C002 accepted. C002W2 and C002WD Wikimedia operator tests passed; C002A operator audit passed; matching IPv4 egress confirmed; C002U official upstream maintenance rollout candidate prepared. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
 
 ## Current baseline
 
@@ -50,6 +50,10 @@ Operator audit passed: 45/45 offline tests, working Wikimedia settings verified,
 ## Standard IPv4 comparison
 
 Operator confirmed identical public IPv4 from guest curl and laptop browser via the same IP-check endpoint. Address intentionally omitted. No evidence that standard IPv4 routing needs repair. Provider-specific request/session differences remain; exact upstream risk criterion unverified. Next diagnostic lead is the exact previously successful DDGS CLI invocation, version and backend (not auto success alone). See updated recovery plan for supported provider access references. No new deployment command or runtime change. C002Q remains open.
+
+## C002U next action — verified official upstream image
+
+New upstream PR #7027 merged 2026-12-06 10:44 UTC, closes DDG #6986/#6779 by correcting language-header handling. Upstream integration passed; exact official linux/amd64 image independently resolved and pinned to sha256:14f88ab9eea04b0ac5466d9b55bb6d8bb0cc513b016e24cc126fc095636ed583 (source 8db8dcca1d56edcc537a5094384b6d32fa264ae4). DDGS 9.16.1 explicitly disabled Google upstream, confirmed commit 92ab081. No proven Google recovery. Use scripts/upstream_candidate.py apply after CI passes. Test disposable canary on same standard network, separate secret/cache, loopback random port, verify Wikimedia/Bing/Brave and isolated DDG (second only after first succeeds), then conditionally promote exact image with regression checks and rollback. No new Google request, no alternate exit or challenge automation. Production original compose remains canonical until successful operator receipt is reviewed and Git pin canonicalized. [Details](docs/upstream-maintenance-20261206.md). Seven new offline tests expected, 52 total. No live rollout executed yet. C002Q remains open and C003 gated.
 
 ## After C002Q — C003
 
