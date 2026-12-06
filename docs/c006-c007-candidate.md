@@ -159,13 +159,17 @@ The operator confirmed the local photographed object is a bottle, but rejected t
 
 C008 candidate ordinary text search (category standard) now accepts one optional market ID: aliexpress, amazon_de, ebay_de, ebay_com, kleinanzeigen. These are explicit regional scopes chosen for the operator's use case, not a universal domain block or automatic inferred locale. The request uses the existing general web engine pool subset (DDG/Brave/Bing), a fixed site: prefix and post-search exact-domain/subdomain checks. No extra image upload, marketplace scraping connector, account, direct commerce API or automatic cross-market fan-out. Other sources remain accessible via normal search. Market hits are market_references, not verified offers, and both identity/availability flags are false. Query and hostname validation are offline-tested, live market search quality remains unverified. A model can describe visible text/shape from its existing vision input and issue a distinct text search; do not silently export OCR/private descriptors to a provider. Exact identification and live offer availability require independent corroboration through bounded fetch and/or explicit manual review. HTTP 200 alone does not establish stock or listing validity. The current patch does not implement a stock detector, product-specific parser, additional OCR or automatic query generation, nor change C005.
 
+## C008 local IPC candidate
+
+See [C008 local gateway runbook](c008-local-gateway.md). The code now includes bounded Linux Unix-socket framing, actual peer UID admission, separate model and consent service roles, a restricted root operator broker with in-flight fault marker, a single model-facing tool adapter with hidden consent capabilities, and review-only socket-activation templates. CI exercises real Unix IPC across distinct process UIDs with a mocked backend. Guest fixture uses fixed public probes and a generated PDF through the accepted operator; no additional real photo upload. The C005 checkout and existing ingress are unchanged. Actual persistent service deployment, remote authenticated model/consent transport, and Yuki/Open WebUI binding remain open.
+
 ## Remaining production gates
 
 1. Hash-lock parser wheels for Debian 13 CPython 3.13 amd64 and test resource-limited offline systemd worker against malformed and expansion-bomb fixtures.
 2. Safe attachment ID ownership, lifecycle, profile binding, no payload logs, no public staging.
 3. Verify free general attachment reverse and visual/product similarity; paid TinEye is disabled at live boundaries. Verify timeout/rate limits, no redirects and fail-closed paths on guest.
 4. Standard core smoke passed; structured source provenance and evaluation on heterogeneous sources remain open.
-5. C008 internal contract and consent vault implemented; actual authenticated gateway/backend dispatch and Yuki integration remain outstanding.
+5. C008 contract, consent vault, dispatch, local peer-authenticated IPC and tool adapter implemented; guest local acceptance, persistent deployment, remote authentication and Yuki integration remain outstanding.
 6. Separate-checkout coexistence passed before/after C005 verify; production install/rollback/verify and revision migration remain open.
 
 Candidate CI and guest smoke use distribution parser packages; this is not a production dependency lock.
