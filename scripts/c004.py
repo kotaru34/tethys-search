@@ -92,10 +92,7 @@ def standard_state():
     return cid,bridge,base.fingerprint()
 
 def standard_exit(cid):
-    interpreter=rt.out("docker","exec",cid,"/bin/sh","-c","command -v python3 || command -v python")
-    require(interpreter.startswith("/"),"standard probe Python unavailable")
-    script="import urllib.request; o=urllib.request.build_opener(urllib.request.ProxyHandler({})); print(o.open(\"https://api.ipify.org\",timeout=12).read(128).decode().strip())"
-    return cfg.public(rt.out("docker","exec",cid,interpreter,"-c",script,timeout=20))
+    return rt.container_exit(cid)
 
 def preflight(v):
     require(os.geteuid()==0,"operator sudo required")
@@ -311,6 +308,8 @@ def apply(args):
         if isinstance(exc,(base.GateError,rt.Gate)):
             report["reason"]=str(exc)
         if prepared:
+            if (rt.STATE/"last-runtime.json").is_file():
+                report["runtime"]=safe_json(rt.STATE/"last-runtime.json")
             p=rt.call("systemctl","disable","--now",SERVICE,timeout=180,check=False)
             report["service_stopped"]=p.returncode==0
         try:
