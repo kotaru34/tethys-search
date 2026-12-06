@@ -3,6 +3,8 @@ import ipaddress
 import re
 
 PORTS = (18443, 18444)
+DEFERRED_GOOGLE = ("google", "google images", "google news", "google videos", "google cse",
+                   "google cse images", "google scholar", "google play apps", "google play movies")
 BACKEND_NAME = "tethys-search-backend.invalid"
 STATE = "/etc/tethys-search/ingress"
 RFC1918 = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
@@ -171,7 +173,8 @@ def settings_candidate(baseline):
     marker = "use_default_settings: true\n"
     if baseline.count(marker) != 1:
         raise ValueError("unexpected baseline defaults")
-    out = baseline.replace(marker, "use_default_settings:\n  engines:\n    remove:\n      - google\n      - google cse\n", 1)
+    out = baseline.replace(marker, "use_default_settings:\n  engines:\n    remove:\n" +
+                           "".join("      - " + name + "\n" for name in DEFERRED_GOOGLE), 1)
     # No image proxy until outbound SSRF/network gate. No query autocomplete.
     if "  image_proxy: false\n" not in out or "  limiter: false\n" not in out:
         raise ValueError("unexpected baseline security settings")
