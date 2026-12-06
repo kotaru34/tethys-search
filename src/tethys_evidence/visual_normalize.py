@@ -10,6 +10,18 @@ MODES=("duplicate","visual_similarity","product")
 PROVIDERS=("bing_visual","yandex_cbir","google_lens")
 MAX_HTML=4*1024*1024
 MAX_PER_SECTION=60
+# Fixed public schema vocabulary. Never expose raw page text, keys, URLs,
+# tokens, OCR content or state values in diagnostics.
+SCHEMA_SECTIONS={"cbirPreview":("imageWidth","imageHeight","imageExpired"),
+                 "cbirNavigation":("menuItems",),
+                 "cbirSites":("sites",),"cbirSitesList":("sites",),
+                 "cbirSimilar":("thumbs","similarPageUrl"),
+                 "cbirMarketProducts":("products","relatedProducts","moreButtonUrl"),
+                 "cbirTags":("tags",),"cbirOcr":("plainText","hasText"),
+                 "cbirBarcode":("barcodeDataList",),"cbirOtherSizes":("items",)}
+SCHEMA_ROW_KEYS=("url","pageUrl","siteUrl","hostPageUrl","source","title","name","description","thumb","originalImage","link","product","image","domain")
+SCHEMA_COUNTS=("body_bytes","state_attributes","state_objects","state_parse_errors","state_without_initial","scripts","forms","images_app_roots")
+SCHEMA_FLAGS=("challenge","login","consent","preview_expired","preview_zero_width","preview_present")
 TRACKING={"fbclid","gclid","yclid","msclkid"}
 
 def clean_text(raw,limit=300):
@@ -60,8 +72,21 @@ class StateParser(HTMLParser):
         self.in_title=False
         self.challenge=False
         self.login=False
+        self.consent=False
+        self.state_attributes=0
+        self.state_parse_errors=0
+        self.state_without_initial=0
+        self.scripts=0
+        self.forms=0
+        self.images_app_roots=0
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
+        if tag=="script":
+            self.scripts+=1
+        if tag=="form":
+            self.forms+=1
+        if isinstance(a.get("id"),str) and a["id"].startswith("ImagesApp-"):
+            self.images_app_roots+=1
         if tag=="title":
             self.in_title=True
         if tag in ("form","iframe"):
@@ -70,15 +95,21 @@ class StateParser(HTMLParser):
                 self.challenge=True
             if "/login" in loc or "passport.yandex" in loc or "login.live.com" in loc:
                 self.login=True
-        if "data-state" in a and len(self.states)<8:
+            if "/consent" in loc or "consent." in loc:
+                self.consent=True
+        if "data-state" in a:
+            self.state_attributes+=1
+        if "data-state" in a and self.state_attributes<=16 and len(self.states)<8:
             value=a["data-state"]
             if isinstance(value,str) and len(value)<=MAX_HTML:
                 try:
                     state=json.loads(value)
                     if isinstance(state,dict) and isinstance(state.get("initialState"),dict):
                         self.states.append(state["initialState"])
+                    else:
+                        self.state_without_initial+=1
                 except (ValueError,RecursionError):
-                    pass
+                    self.state_parse_errors+=1
     def handle_endtag(self,tag):
         if tag=="title":
             self.in_title=False
@@ -86,20 +117,86 @@ class StateParser(HTMLParser):
         if self.in_title and len(self.title_parts)<8:
             self.title_parts.append(data[:300])
 
-def page_state(body):
+def schema_summary(parser,body_bytes):
+    info={"body_bytes":body_bytes,"state_attributes":parser.state_attributes,"state_objects":len(parser.states),
+          "state_parse_errors":parser.state_parse_errors,"state_without_initial":parser.state_without_initial,
+          "scripts":parser.scripts,"forms":parser.forms,"images_app_roots":parser.images_app_roots,
+          "challenge":parser.challenge,"login":parser.login,"consent":parser.consent}
+    sections={}
+    for state in parser.states:
+        preview=state.get("cbirPreview")
+        if isinstance(preview,dict):
+            info["preview_present"]=True
+            if preview.get("imageExpired") is True:
+                info["preview_expired"]=True
+            if preview.get("imageWidth")==0:
+                info["preview_zero_width"]=True
+        for key,fields in SCHEMA_SECTIONS.items():
+            obj=state.get(key)
+            if not isinstance(obj,dict):
+                continue
+            dst=sections.setdefault(key,{})
+            for field in fields:
+                if field not in obj:
+                    continue
+                value=obj[field]
+                if isinstance(value,list):
+                    d={"kind":"list","count":min(len(value),100000),"row_fields":[k for k in SCHEMA_ROW_KEYS if any(isinstance(row,dict) and k in row for row in value[:5])]}
+                elif isinstance(value,dict):
+                    d={"kind":"object"}
+                else:
+                    d={"kind":"scalar"}
+                dst[field]=d
+    info["sections"]=sections
+    return info
+
+def safe_schema(info):
+    if not isinstance(info,dict):
+        return {}
+    out={k:info[k] for k in SCHEMA_COUNTS if type(info.get(k)) is int and 0<=info[k]<=MAX_HTML}
+    out.update({k:info[k] for k in SCHEMA_FLAGS if type(info.get(k)) is bool})
+    sections=info.get("sections")
+    if isinstance(sections,dict):
+        out["sections"]={}
+        for key,fields in SCHEMA_SECTIONS.items():
+            obj=sections.get(key)
+            if not isinstance(obj,dict):
+                continue
+            dst={}
+            for field in fields:
+                d=obj.get(field)
+                if not isinstance(d,dict) or d.get("kind") not in ("list","object","scalar"):
+                    continue
+                row={"kind":d["kind"]}
+                if type(d.get("count")) is int and 0<=d["count"]<=100000:
+                    row["count"]=d["count"]
+                if isinstance(d.get("row_fields"),list):
+                    row["row_fields"]=[k for k in SCHEMA_ROW_KEYS if k in d["row_fields"]]
+                dst[field]=row
+            out["sections"][key]=dst
+    return out
+
+def page_state(body,diagnostic=None):
     if type(body) is not bytes or len(body)>MAX_HTML:
         raise FetchError("visual_body_budget")
     parser=StateParser()
     parser.feed(body.decode("utf-8","replace"))
     title=" ".join(parser.title_parts).casefold()
-    if parser.challenge or any(x in title for x in ("captcha","are you not a robot","verify you are human","unusual traffic","подтвердите, что вы не робот")):
+    parser.challenge=parser.challenge or any(x in title for x in ("captcha","are you not a robot","verify you are human","unusual traffic","подтвердите, что вы не робот"))
+    parser.login=parser.login or title in ("sign in","log in","login","вход")
+    parser.consent=parser.consent or title in ("consent","before you continue","cookie consent")
+    if diagnostic is not None:
+        diagnostic.update(schema_summary(parser,len(body)))
+    if parser.challenge:
         raise FetchError("provider_challenge")
-    if parser.login or title in ("sign in","log in","login","вход"):
+    if parser.login:
         raise FetchError("provider_login_required")
+    if parser.consent:
+        raise FetchError("provider_consent_required")
     return parser.states
 
-def yandex_results(body,mode):
-    states=page_state(body)
+def yandex_results(body,mode,diagnostic=None):
+    states=page_state(body,diagnostic)
     if not states:
         raise FetchError("visual_schema_changed")
     matches=[]
@@ -211,6 +308,10 @@ def merge_visual(results,mode,hint="",max_results=10):
                     event["redirect_origin"]=e["redirect_origin"]
                 if e.get("redirect_path") in ("challenge","login","consent","images_search","images_detail_search","knowledge","root","other","missing","invalid","ambiguous_location"):
                     event["redirect_path"]=e["redirect_path"]
+                if isinstance(e.get("page_schema"),dict):
+                    event["page_schema"]=safe_schema(e["page_schema"])
+                if e.get("search_redirect_kind") in ("visual_search_text","text_query","no_query","invalid_query"):
+                    event["search_redirect_kind"]=e["search_redirect_kind"]
                 if isinstance(e.get("content_types"),list):
                     event["content_types"]=[x if x in ("text/html","application/xhtml+xml","application/json","text/plain","application/octet-stream") else "other" for x in e["content_types"][:8]]
                 if e.get("content_type_normalized") is True:
