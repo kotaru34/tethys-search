@@ -1,7 +1,7 @@
 name: C004 namespace and Docker fixture
 on:
   push:
-    branches: [main, c004-ipv4-profiles, c004-transit-mtu]
+    branches: [main, c004-ipv4-profiles, c004-transit-mtu, c004-http-recovery]
     paths:
       - 'scripts/c004*.py'
       - 'tests/test_c004*.py'
