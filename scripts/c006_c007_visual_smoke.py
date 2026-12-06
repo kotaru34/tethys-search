@@ -81,6 +81,12 @@ def main():
         names=[str(x.get("title","")).casefold() for x in sample]
         report["checks"]["visual_candidates"]=r.get("status") in ("ok","partial") and bool(sample)
         report["checks"]["direct_product_candidates"]=any(x.get("match_type")=="product" for x in sample)
+        report["checks"]["correlated_visual_candidates"]=any(
+            e.get("link_basis") in ("image_url_exact","title_exact","image_url_and_title_exact")
+            for x in sample for e in x.get("evidence",[]) if isinstance(e,dict))
+        report["checks"]["direct_visual_page_candidates"]=any(
+            x.get("match_type")=="visual_similarity" and any(e.get("match_type")=="visual_similarity" and "link_basis" not in e
+                for e in x.get("evidence",[]) if isinstance(e,dict)) for x in sample)
         report["checks"]["source_evidence"]=bool(sources)
         report["checks"]["unlinked_visual_hints"]=bool(hints)
         report["checks"]["known_brand_title_signal"]=any("nalgene" in x for x in names)
