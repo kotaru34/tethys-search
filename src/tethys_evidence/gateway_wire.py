@@ -93,7 +93,7 @@ def serve_connection(conn,roles,handler,*,request_limit=MAX_REQUEST,reply_limit=
         row=receive(conn,request_limit,10)
         result=handler(role,row)
         send(conn,result,reply_limit,5)
-    except (OSError,ValueError,TypeError,RecursionError):
+    except Exception:
         # No raw exception, request, token or traceback in the response/log.
         try:
             send(conn,{"status":"invalid_request","error":"ipc_request_failed"},reply_limit,2)
