@@ -5,13 +5,13 @@ on:
     paths:
       - 'src/tethys_evidence/**'
       - 'tests/evidence/**'
-      - 'scripts/c006_c007_fixture.py'
+      - 'scripts/c006_c007*.py'
       - '.github/workflows/c006-c007-evidence.yml'
   pull_request:
     paths:
       - 'src/tethys_evidence/**'
       - 'tests/evidence/**'
-      - 'scripts/c006_c007_fixture.py'
+      - 'scripts/c006_c007*.py'
       - '.github/workflows/c006-c007-evidence.yml'
   workflow_dispatch:
 permissions:
@@ -31,4 +31,4 @@ jobs:
       - name: Real isolated systemd worker
         run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 scripts/c006_c007_fixture.py
       - name: Compile candidate
-        run: /usr/bin/python3 -m compileall -q src/tethys_evidence tests/evidence
+        run: /usr/bin/python3 -m compileall -q src/tethys_evidence tests/evidence scripts/c006_c007.py scripts/c006_c007_smoke.py scripts/c006_c007_fixture.py
