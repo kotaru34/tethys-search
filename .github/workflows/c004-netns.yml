@@ -1,7 +1,7 @@
 name: C004 namespace and Docker fixture
 on:
   push:
-    branches: [main, c004-ipv4-profiles]
+    branches: [main, c004-ipv4-profiles, c004-transit-mtu]
     paths:
       - 'scripts/c004*.py'
       - 'tests/test_c004*.py'
@@ -21,6 +21,6 @@ jobs:
         run: |
           sudo systemctl mask tor.service tor@default.service
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nftables iproute2 tcpdump tor busybox-static curl
+          sudo apt-get install -y --no-install-recommends nftables iproute2 tcpdump tor busybox-static curl iputils-arping
       - name: Real isolated namespaces, Docker and packet capture
         run: sudo python3 scripts/c004_netns_fixture.py
