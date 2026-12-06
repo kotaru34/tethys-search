@@ -151,8 +151,8 @@ def reverse(row):
 def visual_search(row):
     # Explicit destinations and consent for every provider; no implicit upload.
     required={"operation","profile","providers","consent","mode"}
-    require(required<=set(row) and set(row)<=required|{"data_b64","url","hint","max_results","crop"}
-            and ("data_b64" in row)!=("url" in row) and row["profile"]=="standard"
+    require(required<=set(row) and set(row)<=required|{"data_b64","url","fixture","hint","max_results","crop"}
+            and sum(k in row for k in ("data_b64","url","fixture"))==1 and row["profile"]=="standard"
             and row["consent"] is True,"explicit_standard_provider_consent_required")
     providers=row["providers"]
     mode=row["mode"]
@@ -162,23 +162,42 @@ def visual_search(row):
             all(isinstance(p,str) and p in ("bing_visual","yandex_cbir") for p in providers)
             and len(set(providers))==len(providers) and mode in ("duplicate","visual_similarity","product")
             and isinstance(hint,str) and len(hint)<=500 and type(count) is int and 1<=count<=20,"visual_limits")
-    if "url" in row:
+    acquisition=[]
+    if "fixture" in row:
+        require(row["fixture"]=="nalgene_public","invalid_visual_fixture")
+        # Same licensed photograph, two independent public source locations.
+        # Only input retrieval may fall back. Each visual provider gets at
+        # most one upload, and only after offline normalization succeeds.
+        locations=(
+            ("wikimedia","https://upload.wikimedia.org/wikipedia/commons/4/47/Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg"),
+            ("flickr_original","https://live.staticflickr.com/65535/49126638208_54b49566d0_o.jpg"),
+        )
+        for name,url in locations:
+            fetched=network({"operation":"fetch_public_image","url":url})
+            acquisition.append({"source":name,**{k:fetched[k] for k in ("status","error","http_status","mime","bytes") if k in fetched}})
+            if fetched.get("status")=="ok":
+                break
+        else:
+            return {"status":"unavailable","error":"visual_fixture_unavailable","acquisition":acquisition,"providers":[]}
+        data=fetched["data_b64"]
+    elif "url" in row:
         fetched=network({"operation":"fetch_public_image","url":row["url"]})
         if fetched.get("status")!="ok":
-            return fetched
+            return fetched|{"stage":"image_acquisition"}
         data=fetched["data_b64"]
     else:
         data=row["data_b64"]
     image=offline({"operation":"sanitize_image","data_b64":data,"crop":row.get("crop")})
     if image.get("status")!="ok":
-        return image
+        return image|{"stage":"image_normalization","acquisition":acquisition}
     results=[]
     for provider in providers:
         result=network({"operation":"visual_upload","provider":provider,"profile":"standard","consent":True,
                         "image_b64":image["data_b64"],"sha256":image["sha256"],"mode":mode})
         # Errors contain only bounded internal codes; don't expose response tokens.
         results.append(result|{"provider":provider})
-    return offline({"operation":"merge_visual","results":results,"mode":mode,"hint":hint,"max_results":count})
+    merged=offline({"operation":"merge_visual","results":results,"mode":mode,"hint":hint,"max_results":count})
+    return merged|{"acquisition":acquisition,"stage":"visual_providers"}
 
 def lookup_live(row):
     require(set(row)<={"operation","profile","query","max_chars","fetch_top"} and
@@ -278,7 +297,7 @@ def main():
               "worker_runtime_failed","worker_schema","network_preflight","standard_uid_busy",
               "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
               "explicit_standard_provider_consent_required","provider_key_required","paid_provider_disabled","provider_credentials_disabled","standard_only",
-              "visual_limits","lookup_limits","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
+              "visual_limits","invalid_visual_fixture","lookup_limits","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
         code=str(exc)
         print(json.dumps({"status":"unavailable","error":code if code in safe else "operator_failed",
                           "error_type":type(exc).__name__}),flush=True)
