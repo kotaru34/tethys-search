@@ -198,6 +198,31 @@ def lookup_live(row):
     return result|{"search_sources":len(seen),"fetched_documents":fetch_count,
                    "unresponsive_engines":len(errors) if isinstance(errors,list) else None}
 
+def tineye_public_probe(row):
+    # Fixed public fixture only. No user image, no arbitrary URL, no logging
+    # or config change on our side. Existing SearXNG engine may be disabled
+    # or upstream may reject requests; no fallback or fake success.
+    require(set(row)=={"operation"},"invalid_request")
+    code,mime,raw=c.base.smoke.request("/search",{
+        "q":"https://tineye.com/images/meloncat.jpg","engines":"tineye","format":"json"},timeout=25)
+    require(code==200 and mime=="application/json","search_response")
+    payload=json.loads(raw)
+    require(isinstance(payload,dict) and isinstance(payload.get("results"),list),"search_schema")
+    from tethys_search.fetch_policy import target,FetchError
+    seen=set()
+    for hit in payload["results"][:100]:
+        if not isinstance(hit,dict):
+            continue
+        if hit.get("engine")!="tineye" and not (isinstance(hit.get("engines"),list) and "tineye" in hit["engines"]):
+            continue
+        try:
+            seen.add(target(hit.get("url"),"standard").url)
+        except (FetchError,ValueError,TypeError):
+            pass
+    errors=payload.get("unresponsive_engines")
+    return {"status":"ok" if seen else "insufficient","provider":"tineye_searxng",
+            "attributed_matches":len(seen),"unresponsive_engines":len(errors) if isinstance(errors,list) else None}
+
 def main():
     os.umask(0o077)
     try:
@@ -216,6 +241,8 @@ def main():
                 result=reverse(row)
             elif op=="quick_lookup_live":
                 result=lookup_live(row)
+            elif op=="tineye_public_probe":
+                result=tineye_public_probe(row)
             else:
                 raise RuntimeError("invalid_operation")
         print(json.dumps(result,ensure_ascii=True,separators=(",",":")),flush=True)
