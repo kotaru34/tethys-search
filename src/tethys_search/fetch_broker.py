@@ -97,7 +97,7 @@ def main():
         config=config_load(sys.argv[1])
         path=Path(sys.argv[2])
         os.umask(0o007)
-        domains=DOMAINS|load_snapshot("/etc/tethys-search/c005/filter-domains.json")
+        domains=DOMAINS|load_snapshot("/usr/local/lib/tethys-search-c005/filter-domains.json")
         transport=Transport(config["profile"],config["dns"],config["extra"],config["tor_proxy"],domains=domains)
         with Broker(path,transport,config["allow"],config["adblock"]) as server:
             path.chmod(0o660)
