@@ -411,36 +411,62 @@ def summary(result):
 def fixed(role,url,mode="auto"):
     return job_run({"url":url,"profile":role,"mode":mode},smoke=True)
 
-def html_evidence(result,role,rendered=False):
+def html_checks(result,role,rendered=False):
+    import re
+    # The RFC Editor legacy HTML may use a short <title> (or none).
+    # Verify the stable document identity in the extracted content instead.
     title=" ".join(result.get("title","").split()).casefold()
     markdown=" ".join(result.get("markdown","").split()).casefold()
     method=result.get("method","")
-    return (result.get("status")=="ok" and result.get("profile")==role
-            and result.get("http_status")==200 and result.get("content_type") in ("text/html","application/xhtml+xml")
-            and "reserved top level dns names" in title and "example.net" in markdown
-            and (method.startswith("chromium+") if rendered else method=="dom_markdown"))
+    return {
+        "status_ok":result.get("status")=="ok",
+        "profile_matches":result.get("profile")==role,
+        "http_200":result.get("http_status")==200,
+        "html_mime":result.get("content_type") in ("text/html","application/xhtml+xml"),
+        "rfc_number":bool(re.search(r"\b(?:rfc|request for comments:)\s*2606\b",title+" "+markdown)),
+        "rfc_heading":"reserved top level dns names" in markdown,
+        "rfc_domains":all(domain in markdown for domain in ("example.com","example.net","example.org")),
+        "body_complete":result.get("truncated") is False and len(markdown)>=1000,
+        "method_matches":method.startswith("chromium+") if rendered else method=="dom_markdown",
+    }
+
+def html_evidence(result,role,rendered=False):
+    return all(html_checks(result,role,rendered).values())
+
+def chromium_checks(result,role):
+    checks=html_checks(result,role,True)
+    sandbox=result.get("render",{}).get("sandbox",{})
+    checks.update({"sandbox_"+key:sandbox.get(key) is True for key in
+            ("seccomp","namespace_or_suid","pid_namespace","network_namespace")})
+    checks["browser_served_document"]=result.get("render",{}).get("served",0)>=1
+    return checks
 
 def chromium_evidence(result,role):
-    sandbox=result.get("render",{}).get("sandbox",{})
-    return html_evidence(result,role,True) and all(sandbox.get(key) is True for key in
-            ("seccomp","namespace_or_suid","pid_namespace","network_namespace"))
+    return all(chromium_checks(result,role).values())
 
 def acceptance_fixture():
-    # The title need not be repeated in the extracted body. A successful
-    # status or title alone must not accept an unrelated HTML page.
+    # RFC 2606's legacy preformatted document carries identity in its body.
+    # A missing or generic HTML title must not cause a false rejection.
+    body=("Request for Comments: 2606\n\nReserved Top Level DNS Names\n"
+          + "DNS documentation examples. "*50 + "\nexample.com\nexample.net\nexample.org")
     good={"status":"ok","profile":"standard","http_status":200,"content_type":"text/html",
-          "title":"RFC 2606 - Reserved Top Level DNS Names",
-          "markdown":"example.com\nexample.net\nexample.org","method":"dom_markdown"}
-    require(html_evidence(good,"standard"),"HTML gate regression fixture failed")
-    for bad in ({"markdown":"unrelated page"},{"title":"unrelated page"},{"http_status":403},
-                {"profile":"tor"},{"status":"partial"},{"content_type":"application/json"}):
+          "title":"RFC 2606","markdown":body,"method":"dom_markdown","truncated":False}
+    for title in ("RFC 2606","RFC 2606 - Reserved Top Level DNS Names",""):
+        require(html_evidence(good|{"title":title},"standard"),"HTML gate regression fixture failed")
+    for bad in ({"markdown":"unrelated page"},{"markdown":body.replace("example.net","unrelated")},
+                {"markdown":body.replace("Reserved Top Level DNS Names","unrelated")},
+                {"markdown":body.replace("2606","2607"),"title":"RFC 2607"},
+                {"http_status":403},{"profile":"tor"},{"status":"partial"},
+                {"content_type":"application/json"},{"truncated":True},{"method":"json"}):
         require(not html_evidence(good|bad,"standard"),"HTML gate negative fixture failed")
-    browser=good|{"method":"chromium+dom_markdown","render":{"sandbox":{
+    browser=good|{"method":"chromium+dom_markdown","render":{"served":1,"sandbox":{
         k:True for k in ("seccomp","namespace_or_suid","pid_namespace","network_namespace")}}}
     require(chromium_evidence(browser,"standard"),"Chromium gate regression fixture failed")
     for key in browser["render"]["sandbox"]:
-        bad=browser|{"render":{"sandbox":browser["render"]["sandbox"]|{key:False}}}
+        bad=browser|{"render":browser["render"]|{"sandbox":browser["render"]["sandbox"]|{key:False}}}
         require(not chromium_evidence(bad,"standard"),"Chromium sandbox negative fixture failed")
+    require(not chromium_evidence(browser|{"render":browser["render"]|{"served":0}},"standard"),
+            "Chromium empty render fixture failed")
 
 def smoke(report):
     acceptance_fixture()
@@ -448,6 +474,8 @@ def smoke(report):
     report["acceptance_revision"]=base.check_target()
     report["html_probe_url"]=HTML_PROBE_URL
     report["status"]="smoke_running"
+    for key in ("error_type","reason","completed_utc","not_verified"):
+        report.pop(key,None)
     report["checks"]={}
     report["probes"]={}
     save(report)
@@ -467,8 +495,9 @@ def smoke(report):
                     role+" fetch exit policy mismatch")
             report["checks"][role+"_exit"]=True
             result=fixed(role,HTML_PROBE_URL,"documentation")
-            report["probes"][role+"_html"]=summary(result)
-            report["checks"][role+"_html"]=html_evidence(result,role)
+            evidence=html_checks(result,role)
+            report["probes"][role+"_html"]=summary(result)|{"gate":evidence,"title":result.get("title","")[:300],"content_type":result.get("content_type")}
+            report["checks"][role+"_html"]=all(evidence.values())
             save(report)
         if report["checks"].get("standard_exit"):
             result=fixed("standard","https://docs.python.org/3/library/ipaddress.html","documentation")
@@ -482,8 +511,9 @@ def smoke(report):
             if not report["checks"].get(role+"_exit"):
                 continue
             result=fixed(role,HTML_PROBE_URL,"rendered")
-            report["probes"][role+"_chromium"]=summary(result)
-            report["checks"][role+"_chromium"]=chromium_evidence(result,role)
+            evidence=chromium_checks(result,role)
+            report["probes"][role+"_chromium"]=summary(result)|{"gate":evidence,"title":result.get("title","")[:300],"content_type":result.get("content_type")}
+            report["checks"][role+"_chromium"]=all(evidence.values())
             save(report)
         expected={r+"_"+g for r in PROFILES for g in ("exit","html","chromium")}|{"documentation","adblock"}
         require(all(report["checks"].get(k) is True for k in expected),"one or more C005 acceptance gates failed")
