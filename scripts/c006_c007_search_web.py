@@ -35,7 +35,10 @@ def main():
         for key in ("ca","model_secret","consent_secret"):
             if key in config:
                 config[key]=str(args.config.parent/Path(config[key]))
-        request=json.loads(sys.stdin.buffer.read(65537))
+        raw=sys.stdin.buffer.read(65537)
+        if len(raw)>65536:
+            raise ValueError("input_size")
+        request=json.loads(raw)
         if not isinstance(request,dict):
             raise ValueError("invalid_request")
         client=SearchWeb.from_files(**config)
