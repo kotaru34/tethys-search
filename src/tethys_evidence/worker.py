@@ -35,6 +35,11 @@ def handle(row):
         return {"status":"ok","mime":image.mime,"width":image.width,"height":image.height,
                 "sha256":image.sha256,"dhash":image.dhash,
                 "data_b64":base64.b64encode(image.content).decode("ascii")}
+    if op=="merge_visual":
+        if set(row)!={"operation","results","mode","hint","max_results"}:
+            raise ValueError("invalid_visual_request")
+        from .visual_normalize import merge_visual
+        return merge_visual(row["results"],row["mode"],row["hint"],row["max_results"])
     if op=="quick_lookup":
         if set(row)-{"operation","query","sources","profile","max_chars"} or not {"query","sources","profile"}<=set(row):
             raise ValueError("invalid_lookup_request")
@@ -60,7 +65,7 @@ def main():
               "request_budget","reply_budget","image_format_or_animation","image_pixels",
               "image_output_budget","invalid_image","invalid_pdf","pdf_encrypted","pdf_page_budget",
               "pdf_output_budget","pdf_parse_failed","invalid_query","invalid_budget","invalid_sources",
-              "empty_query_terms","source_profile_mismatch","invalid_source_text","invalid_source_kind"}
+              "empty_query_terms","invalid_visual_request","visual_limits","visual_provider","source_profile_mismatch","invalid_source_text","invalid_source_kind"}
         encoded=json.dumps({"status":"rejected","error":code if code in safe else "invalid_payload"}).encode()
     except Exception:
         encoded=b'{"status":"unavailable","error":"worker_failed"}'
