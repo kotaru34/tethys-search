@@ -39,3 +39,7 @@ Return status, entity, 1–3 sourced sentences, source URLs, retrieved_at and me
 ## Common response
 
 Include schema version, status (ok, partial, ambiguous, insufficient, conflicting, blocked, unavailable, unsupported, rate_limited, invalid_request), profile, retrieval time, results/evidence, warnings and bounded provider errors. Result references are server-issued, authorized, expiring and profile-bound; never rely solely on model-provided profile ID. No private payload in logs. No automatic fallback across profile. Do not load private result thumbnails in the client or send links to an uncontrolled fetcher automatically.
+
+## C005 local prototype (operator-only)
+
+The local fetch command accepts JSON on stdin with `url`, `profile`, `mode`, `max_chars` and optional `adblock_allow` (exact host exceptions only). It emits structured JSON with status, retrieval metadata, bounded Markdown and truncation information. This is not a remote API or a model-facing tool. Arbitrary URL fetch currently admits standard only after local acceptance; fixed public smoke exercises all three profiles. Opaque result IDs, attachment authorization, authenticated gateway binding, image retrieval and Quick Lookup remain subsequent gates. See [C005 runbook](c005-fetch.md).
