@@ -41,10 +41,12 @@ def download_snapshot():
         if actual!=blob:
             raise RuntimeError("pinned filter Git blob hash differs")
         found=domains(p.stdout)
-        if len(found)<100:
-            raise RuntimeError("pinned filter snapshot unexpectedly empty")
+        if not found:
+            raise RuntimeError("pinned filter source has no plain domain rules")
         all_domains.update(found)
         evidence.append({"path":path,"blob":blob,"sha256":hashlib.sha256(p.stdout).hexdigest(),"domains":len(found)})
+    if len(all_domains)<1000:
+        raise RuntimeError("pinned combined filter snapshot unexpectedly small")
     return {"revision":REVISION,"sources":evidence,"domains":sorted(all_domains)}
 
 def load_snapshot(path):
