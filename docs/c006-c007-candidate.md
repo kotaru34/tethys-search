@@ -41,13 +41,26 @@ Keep /opt/tethys-search exactly at the accepted C005 revision above. Clone this 
 
 Sources: https://github.com/soruly/trace.moe/blob/master/README.md ; https://github.com/TinEye/pytineye/blob/main/pytineye/api.py ; https://help.tineye.com/article/182-using-the-tineye-api-to-determine-if-an-image-is-a-stock-photo
 
+## Live candidate receipt (operator evidence, 2026-12-06)
+
+Revision 5eed6c35545732a669e36b87eb98050090a31ca8; status candidate_core_ready_provider_gates_pending.
+All ten required gates passed; 11 of 12 total checks true. C005 verified before and after.
+Debian python3-pil 11.1.0-5+deb13u4, python3-pypdf 5.4.0-1. These are observed package versions, not a production lock.
+Generated image and PDF passed in 1026/1027 ms. Invalid image, profile mismatch, absent upload consent and private reverse admission all correctly denied.
+Offline lookup returned 40 evidence chars in 935 ms. Live lookup returned 341 evidence chars from 12 snippets and one fetched document in 6572 ms, no unresponsive engines. This proves integration, not relevance or answer quality across topics.
+Trace.moe live fixed public upload: HTTP 200, 10 normalized matches, best similarity 0.99223, 3820 ms. No paid provider used.
+TinEye via SearXNG: zero attributed matches, one unresponsive engine, 9776 ms. Failure is not a successful no-match search. No direct reason in old receipt; timeout is plausible but unconfirmed. Updated classifier exposes bounded reason classes only, no raw error string. Run just the public probe to diagnose; do not loop or bypass challenges.
+Official SearXNG docs: https://docs.searxng.org/dev/engines/online_url_search/tineye.html . This engine uses an unofficial URL-search endpoint; do not treat it as an available general attachment search provider.
+Optional supported general provider candidate: Cloud Vision WEB_DETECTION (1000 monthly units free at published pricing, then $3.50/1000; account/billing and explicit consent required, not enabled or implemented). https://cloud.google.com/vision/pricing ; https://docs.cloud.google.com/vision/docs/detecting-web . Do not require Google Images/Lens or paid service for core functionality.
+No additional private attachments or provider calls were made when recording this receipt.
+
 ## Remaining production gates
 
 1. Hash-lock parser wheels for Debian 13 CPython 3.13 amd64 and test resource-limited offline systemd worker against malformed and expansion-bomb fixtures.
 2. Safe attachment ID ownership, lifecycle, profile binding, no payload logs, no public staging.
 3. Verify genuine live provider results and general free attachment reverse; paid TinEye remains optional, no automatic charge. Verify timeout/rate limits, no redirects and fail-closed paths on guest.
-4. Live Standard candidate acceptance, structured source provenance and evaluation on heterogeneous sources.
+4. Standard core smoke passed; structured source provenance and evaluation on heterogeneous sources remain open.
 5. One JSON search_web interface in C008, explicit profile identifiers; no standalone extra model or public root interface.
-6. Guest acceptance of separate-checkout coexistence; production install/rollback/verify and revision migration remain open.
+6. Separate-checkout coexistence passed before/after C005 verify; production install/rollback/verify and revision migration remain open.
 
 Candidate CI and guest smoke use distribution parser packages; this is not a production dependency lock.
