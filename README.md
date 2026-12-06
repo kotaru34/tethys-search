@@ -2,7 +2,7 @@
 
 Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
 
-**Status:** C003 standard family/AI ingress operational per operator evidence; C004 IPv4-only private/Tor candidate prepared and synthetic integration tested. Native Google remains unresolved and explicitly deferred. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
+**Status:** C003 standard family/AI ingress operational per operator evidence; C004 IPv4-only private/Tor local recovery and search passed on the guest; external acceptance pending. C005 bounded HTTP fetch and offline Chromium candidate passed CI; operator deployment pending. See [C005 runbook](docs/c005-fetch.md). Native Google remains unresolved and explicitly deferred. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
 
 ## Goals
 
