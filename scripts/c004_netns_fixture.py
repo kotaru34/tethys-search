@@ -124,7 +124,7 @@ def main():
             processes.append(http(cfg.NS["uplink"],cfg.TRANSIT["tor"][1],9050))
             processes.append(spawn(UP,sys.executable,"-c",SERVER))
             pcap=str(Path(directory)/"fixture.pcap")
-            cap=spawn(UP,"tcpdump","-U","-i","fixturepeer","-s","96","-w",pcap,
+            cap=spawn(UP,"tcpdump","--immediate-mode","-U","-i","fixturepeer","-s","96","-w",pcap,
                       "host","93.184.216.34","or","host","9.9.9.9")
             time.sleep(1)
             require(all(p.poll() is None for p in processes) and cap.poll() is None,"fixture server/capture failed")
@@ -144,12 +144,13 @@ def main():
             require(rt.curl_ns("private",sock,3).returncode!=0,"private to Tor proxy isolation")
             require(rt.curl_ns("tor","http://93.184.216.34/",3).returncode!=0,"Tor worker direct Internet denied")
             require(rt.call("ip","-n",cfg.NS["tor"],"-4","route","get",V["dns"],check=False).returncode!=0,"Tor direct DNS denied")
+            time.sleep(1)
             cap.send_signal(signal.SIGINT)
             cap.wait(timeout=10)
             cap=None
             summary=rt.out("tcpdump","-nn","-r",pcap)
             require("192.0.2.2." in summary and "93.184.216.34.80" in summary and "9.9.9.9.53" in summary,
-                    "private NAT/DNS not observed on synthetic uplink")
+                    "private NAT/DNS not observed on synthetic uplink: "+summary[:3000])
             rt.nip(cfg.NS["uplink"],"route","del","default")
             require(rt.curl_ns("private","http://93.184.216.34/",3).returncode!=0,"private route loss fallback")
             require(rt.curl_ns("tor","http://93.184.216.34/",3).returncode!=0,"Tor route loss fallback")
