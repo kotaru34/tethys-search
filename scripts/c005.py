@@ -33,6 +33,9 @@ RECEIPT=Path("/var/lib/tethys-search/acceptance/C005.json")
 C004=RECEIPT.with_name("C004.json")
 C004_REV="7b9269868cd7599ee8e89b17f715536b8818ba27"
 C004_SERVICE="tethys-search-c004.service"
+# One narrowly scoped operator-only acceptance correction; installed runtime remains pinned.
+C005_INITIAL_REV="fcb82627d9c18f6148771dce758a2b0b600c06a5"
+HTML_PROBE_URL="https://www.rfc-editor.org/rfc/rfc2606.html"
 ACCOUNT={r:"tsfetch-"+r for r in PROFILES}
 TABLE="tethys_c005"
 ERRORS=(base.GateError,c4rt.Gate,FetchError,OSError,ValueError,TypeError,KeyError,RuntimeError,sp.TimeoutExpired)
@@ -231,8 +234,14 @@ def install():
 def installed():
     owner=read_json(STATE/"owner.json")
     manifest=read_json(STATE/"manifest.json")
-    require(owner.get("checkpoint")=="C005" and owner.get("revision")==manifest.get("revision")==base.check_target(),
+    current=base.check_target()
+    installed_rev=manifest.get("revision")
+    require(owner.get("checkpoint")=="C005" and owner.get("revision")==installed_rev,
             "installed C005 revision differs")
+    if installed_rev!=current:
+        require(installed_rev==C005_INITIAL_REV,"unrecognized C005 runtime revision")
+        changed=out("git","-C",str(ROOT),"diff","--name-only",installed_rev,current).splitlines()
+        require(changed==["scripts/c005.py"],"C005 compatibility requires operator-only change")
     trusted(LIB,True)
     trusted(LIB/"src/tethys_search",True)
     for name,digest in manifest["files"].items():
@@ -241,6 +250,10 @@ def installed():
         trusted(p)
         require(hashlib.sha256(p.read_bytes()).hexdigest()==digest,"installed C005 code differs")
     require(set(manifest["files"])=={p.name for p in (LIB/"src/tethys_search").glob("*.py")},"unexpected installed module")
+    source=ROOT/"src/tethys_search"
+    require(set(manifest["files"])=={p.name for p in source.glob("*.py")},"checkout module inventory differs")
+    for name,digest in manifest["files"].items():
+        require(hashlib.sha256((source/name).read_bytes()).hexdigest()==digest,"checkout runtime differs")
     require(hashlib.sha256((LIB/"filter-domains.json").read_bytes()).hexdigest()==manifest["snapshot_sha256"],
             "filter snapshot changed")
     require(hashlib.sha256((ROOT/"deploy/fetch/requirements.lock").read_bytes()).hexdigest()==manifest["lock_sha256"],
@@ -398,8 +411,42 @@ def summary(result):
 def fixed(role,url,mode="auto"):
     return job_run({"url":url,"profile":role,"mode":mode},smoke=True)
 
+def html_evidence(result,role,rendered=False):
+    title=" ".join(result.get("title","").split()).casefold()
+    markdown=" ".join(result.get("markdown","").split()).casefold()
+    method=result.get("method","")
+    return (result.get("status")=="ok" and result.get("profile")==role
+            and result.get("http_status")==200 and result.get("content_type") in ("text/html","application/xhtml+xml")
+            and "reserved top level dns names" in title and "example.net" in markdown
+            and (method.startswith("chromium+") if rendered else method=="dom_markdown"))
+
+def chromium_evidence(result,role):
+    sandbox=result.get("render",{}).get("sandbox",{})
+    return html_evidence(result,role,True) and all(sandbox.get(key) is True for key in
+            ("seccomp","namespace_or_suid","pid_namespace","network_namespace"))
+
+def acceptance_fixture():
+    # The title need not be repeated in the extracted body. A successful
+    # status or title alone must not accept an unrelated HTML page.
+    good={"status":"ok","profile":"standard","http_status":200,"content_type":"text/html",
+          "title":"RFC 2606 - Reserved Top Level DNS Names",
+          "markdown":"example.com\nexample.net\nexample.org","method":"dom_markdown"}
+    require(html_evidence(good,"standard"),"HTML gate regression fixture failed")
+    for bad in ({"markdown":"unrelated page"},{"title":"unrelated page"},{"http_status":403},
+                {"profile":"tor"},{"status":"partial"},{"content_type":"application/json"}):
+        require(not html_evidence(good|bad,"standard"),"HTML gate negative fixture failed")
+    browser=good|{"method":"chromium+dom_markdown","render":{"sandbox":{
+        k:True for k in ("seccomp","namespace_or_suid","pid_namespace","network_namespace")}}}
+    require(chromium_evidence(browser,"standard"),"Chromium gate regression fixture failed")
+    for key in browser["render"]["sandbox"]:
+        bad=browser|{"render":{"sandbox":browser["render"]["sandbox"]|{key:False}}}
+        require(not chromium_evidence(bad,"standard"),"Chromium sandbox negative fixture failed")
+
 def smoke(report):
+    acceptance_fixture()
     v,cid,fingerprint=c004_state()
+    report["acceptance_revision"]=base.check_target()
+    report["html_probe_url"]=HTML_PROBE_URL
     report["status"]="smoke_running"
     report["checks"]={}
     report["probes"]={}
@@ -419,9 +466,9 @@ def smoke(report):
                     (observed==v["expected_exit"] if role=="private" else observed!=v["expected_exit"]),
                     role+" fetch exit policy mismatch")
             report["checks"][role+"_exit"]=True
-            result=fixed(role,"https://example.com/","documentation")
+            result=fixed(role,HTML_PROBE_URL,"documentation")
             report["probes"][role+"_html"]=summary(result)
-            report["checks"][role+"_html"]=result.get("status")=="ok" and "Example Domain" in result.get("markdown","")
+            report["checks"][role+"_html"]=html_evidence(result,role)
             save(report)
         if report["checks"].get("standard_exit"):
             result=fixed("standard","https://docs.python.org/3/library/ipaddress.html","documentation")
@@ -432,11 +479,11 @@ def smoke(report):
             report["checks"]["adblock"]=result.get("status")=="blocked" and result.get("error")=="tracker_domain"
             save(report)
         for role in PROFILES:
-            if not report["checks"].get(role+"_html"):
+            if not report["checks"].get(role+"_exit"):
                 continue
-            result=fixed(role,"https://example.com/","rendered")
+            result=fixed(role,HTML_PROBE_URL,"rendered")
             report["probes"][role+"_chromium"]=summary(result)
-            report["checks"][role+"_chromium"]=result.get("status")=="ok" and result.get("render",{}).get("sandbox",{}).get("seccomp") is True and result.get("render",{}).get("sandbox",{}).get("namespace_or_suid") is True
+            report["checks"][role+"_chromium"]=chromium_evidence(result,role)
             save(report)
         expected={r+"_"+g for r in PROFILES for g in ("exit","html","chromium")}|{"documentation","adblock"}
         require(all(report["checks"].get(k) is True for k in expected),"one or more C005 acceptance gates failed")
@@ -464,14 +511,17 @@ def apply():
     return smoke(report) if report else 1
 
 def retry():
-    installed()
+    manifest=installed()
     report=read_json(RECEIPT)
+    require(report.get("revision")==manifest["revision"],"C005 receipt runtime revision differs")
     require(report.get("status") in ("smoke_failed","installed_smoke_pending"),"C005 retry not applicable")
     return smoke(report)
 
 def fetch():
-    installed()
+    manifest=installed()
     report=read_json(RECEIPT)
+    require(report.get("revision")==manifest["revision"] and report.get("acceptance_revision")==base.check_target(),
+            "C005 acceptance revision differs")
     require(report.get("status")=="local_fetch_ready_external_gates_pending","C005 smoke not accepted")
     raw=sys.stdin.buffer.read(16385)
     require(len(raw)<=16384,"request exceeds limit")
@@ -483,9 +533,11 @@ def fetch():
     return 0 if result.get("status") in ("ok","partial") else 1
 
 def verify():
-    installed()
+    manifest=installed()
     c004_state()
     report=read_json(RECEIPT)
+    require(report.get("revision")==manifest["revision"] and report.get("acceptance_revision")==base.check_target(),
+            "C005 acceptance revision differs")
     require(report.get("status")=="local_fetch_ready_external_gates_pending","C005 smoke not accepted")
     require(not guard_exists() and all(not unit_active(u) for r in PROFILES for u in unit_names(r)),"C005 stale runtime")
     print(json.dumps(report,sort_keys=True),flush=True)
