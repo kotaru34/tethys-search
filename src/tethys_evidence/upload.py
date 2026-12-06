@@ -154,6 +154,27 @@ def upload(row,transport):
             response.close()
         conn.close()
 
+def fetch_public_image(row,transport):
+    # Explicit bounded raster input retrieval, separate from generic browser
+    # subresource policy. Never retrieve a URL with credentials/query or a
+    # local/IPv6 target. Redirects fail closed. No upload occurs here.
+    if not isinstance(row,dict) or set(row)!={"operation","url"} or row["operation"]!="fetch_public_image":
+        raise FetchError("invalid_request")
+    if transport.profile!="standard":
+        raise FetchError("provider_not_admitted")
+    from urllib.parse import urlsplit
+    t=target(row["url"],"standard",transport.extra)
+    if t.scheme!="https" or t.literal or t.onion or urlsplit(t.url).query or len(t.url)>2048:
+        raise FetchError("public_image_url_required")
+    reply=transport.get(t.url,follow=False,limit=2*1024*1024)
+    if reply.status!=200:
+        raise FetchError("image_http_status")
+    mime=reply.headers.get("content-type","").split(";",1)[0].strip().lower()
+    if mime not in ("image/jpeg","image/png","image/webp"):
+        raise FetchError("image_content_type")
+    return {"status":"ok","data_b64":base64.b64encode(reply.body).decode("ascii"),
+            "mime":mime,"bytes":len(reply.body)}
+
 def main():
     # Trusted operator supplies only C005-derived network configuration.
     # The untrusted original image is never parsed in this network worker.
@@ -171,7 +192,8 @@ def main():
         domains=DOMAINS|load_snapshot("/usr/local/lib/tethys-search-c005/filter-domains.json")
         transport=Transport("standard",row["dns"],tuple(ipaddress.IPv4Network(x) for x in row["extra"]),
                             budget=Budget(35),domains=domains)
-        result=upload(row["request"],transport)
+        request=row["request"]
+        result=fetch_public_image(request,transport) if isinstance(request,dict) and request.get("operation")=="fetch_public_image" else upload(request,transport)
     except FetchError as exc:
         result={"status":"unavailable","error":exc.code}
     except (ValueError,TypeError,KeyError,RecursionError,ssl.SSLError,OSError,http.client.HTTPException):
