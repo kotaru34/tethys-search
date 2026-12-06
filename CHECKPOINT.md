@@ -1,10 +1,10 @@
 # C002 — standard SearXNG accepted
 
-Date: 2026-12-06. C000–C002 accepted. C002W2 Wikipedia EN/DE live operator tests passed; C002WD bounded Wikidata timeout trial prepared. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
+Date: 2026-12-06. C000–C002 accepted. C002W2 and C002WD Wikimedia operator tests passed; C002A read-only Google/DDG evidence audit prepared. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
 
 ## Current baseline
 
-Debian 13.8 guest, 4 vCPU, 6 GiB allocation, 24 GB disk, standard VirtIO NIC; Docker Engine 29.10.1 and Compose 5.8.1. Project checkout /opt/tethys-search. Standard SearXNG image 2026.12.4-e734a72f5 pinned to amd64 digest aec94a68730c42e7c9466490de4ebeb32c1285fda5047dcb50db8e8686d39eb5. Loopback-only 127.0.0.1:8080, 1536 MiB container limit, local secret/config outside Git, no Valkey. Operator apply at a26ee86f01f8a837c96d5b929e0949366ca4d237 passed all gates. Root-owned receipt and independent Sentinel verify passed; no new agent sudo. Live guest checkout advanced to a187e5a8cde10096d33714c0b414b4ee32e151e5; native Wikimedia contact correction active. No Caddy, PVE, router, inference or memory changes.
+Debian 13.8 guest, 4 vCPU, 6 GiB allocation, 24 GB disk, standard VirtIO NIC; Docker Engine 29.10.1 and Compose 5.8.1. Project checkout /opt/tethys-search. Standard SearXNG image 2026.12.4-e734a72f5 pinned to amd64 digest aec94a68730c42e7c9466490de4ebeb32c1285fda5047dcb50db8e8686d39eb5. Loopback-only 127.0.0.1:8080, 1536 MiB container limit, local secret/config outside Git, no Valkey. Operator apply at a26ee86f01f8a837c96d5b929e0949366ca4d237 passed all gates. Root-owned receipt and independent Sentinel verify passed; no new agent sudo. Live guest checkout advanced to 9ca45d014a099361c8c2a3a23e2713180a2e38d1; native Wikimedia contact correction and Wikidata-specific 8s timeout active. No Caddy, PVE, router, inference or memory changes.
 
 ## Known limitations
 
@@ -36,6 +36,12 @@ Operator receipt at 2026-12-06T10:45:38Z, revision a187e5a8cde10096d33714c0b414b
 Pinned upstream settings give Wikidata a 3.0-second timeout; its native adapter uses a SPARQL POST. The near-exact 3s failure suggests a timeout, but the prior receipt did not record its error category. Prepare C002WD with only Wikidata timeout raised to 8.0 seconds; other engine settings unchanged, no global timeout increase. This may raise worst-case general search latency while Wikidata is selected. Run approved revision-pinned scripts/wikidata_timeout.py apply after GitHub CI passes. It records classified engine errors, verifies isolated Wikidata with genuine provenance and Wikimedia entity URL (including infobox), tests Wikipedia EN/DE regression, and rolls back only to the already working Wikimedia configuration on failure. No new packages, public ports, route changes, or targeted Google/DDG probes. Independent verify available without sudo. Four new tests (42 total expected). Live Wikidata acceptance and general performance tuning remain pending.
 
 Sources: https://github.com/searxng/searxng/blob/e734a72f5/searx/settings.yml and https://github.com/searxng/searxng/blob/e734a72f5/searx/engines/wikidata.py
+
+## C002WD success and C002A next action
+
+C002WD operator receipt confirms genuine Wikidata infobox at 5989 ms, Wikipedia English 119 ms and German 223 ms, zero errors/foreign results, 42 offline tests passed. Settings retained. [Wikimedia evidence](docs/acceptance/C002W2-C002WD.md). Independent verification still pending. Do not rerun previous bootstrap or replace the known working config.
+
+Google/DDG source-level diagnosis and recovery decision tree: [Google/DDG recovery](docs/google-ddg-recovery.md). Run approved pinned scripts/provider_error_audit.py after CI PASS. It validates existing C002WD receipt and live settings digest, collects local engine inventory, classified /stats/errors contexts and bounded existing Docker log evidence, then checks unchanged core. No upstream search queries, restarts, package installs or config changes; writes sanitized C002A receipt. Three new unit tests (45 total expected). Evidence may be missing after restarts; absent records are not success. Actual Google/DDG live acceptance remains open. Do not bypass origin controls or misattribute results.
 
 ## After C002Q — C003
 
