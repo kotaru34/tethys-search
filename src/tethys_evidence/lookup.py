@@ -72,12 +72,18 @@ def lookup(query,rows,profile="standard",max_chars=2400):
         if kind not in ("snippet","document","structured"):
             raise ValueError("invalid_source_kind")
         # Select one representation per canonical URL independently of input order.
-        priority=({"snippet":0,"document":1,"structured":2}[kind],len(text),text,title,raw)
+        # Prefer query-bearing evidence and a fetched document over an
+        # aggregator description of the same URL. Keep deterministic ties.
+        body_hits=len(q&set(tokens(text)))
+        entity_title=(kind=="structured" and set(tokens(title))==q and bool(text.strip()))
+        priority=(bool(body_hits or entity_title),{"snippet":0,"structured":1,"document":2}[kind],
+                  body_hits,len(text),text,title,raw)
         if key not in source_rows or priority>source_rows[key][0]:
             source_rows[key]=(priority,title,text,kind)
     for key,(_,title,text,kind) in sorted(source_rows.items()):
         candidates=[]
         title_terms=set(tokens(title))
+        exact_entity=(kind=="structured" and title_terms==q)
         # Cheap query-focused screening over the entire bounded document.
         # Avoid allocating the full BM25 corpus to boilerplate paragraphs.
         for p in passages(text,min(720,max_chars)):
@@ -86,14 +92,14 @@ def lookup(query,rows,profile="standard",max_chars=2400):
                 continue
             terms=Counter(ts)
             hits=q&terms.keys()
-            if hits:
+            if hits or exact_entity:
                 candidates.append((len(hits),sum(min(3,terms[t]) for t in hits),p,terms))
         candidates.sort(key=lambda c:(-c[0],-c[1],c[2]))
         for _,_,p,terms in candidates[:16]:
             if len(docs)>=MAX_PASSAGES:
                 break
             docs.append({"url":key,"canonical":key,"title":title,"kind":kind,
-                         "text":p,"terms":terms,"title_terms":title_terms})
+                         "text":p,"terms":terms,"title_terms":title_terms,"entity_title":exact_entity})
     if not docs:
         return {"status":"insufficient","profile":profile,"evidence":[],"evidence_chars":0,"possible_numeric_disagreement":False}
     avg=sum(sum(d["terms"].values()) for d in docs)/len(docs)
@@ -109,6 +115,7 @@ def lookup(query,rows,profile="standard",max_chars=2400):
         coverage=len(q&tf.keys())/len(q)
         d["coverage"]=coverage
         d["score"]=score+2*coverage+0.35*len(q&d["title_terms"])/len(q)
+        d["match_basis"]="body_terms" if coverage else "exact_structured_entity_title"
         d["score"]*=1.08 if d["kind"]=="structured" else 1.0
     docs.sort(key=lambda d:(-d["score"],d["canonical"],d["text"]))
     selected=[]
@@ -118,7 +125,7 @@ def lookup(query,rows,profile="standard",max_chars=2400):
         for d in docs:
             if len(selected)>=3:
                 break
-            if d["coverage"]==0 or d in selected:
+            if (d["coverage"]==0 and not d["entity_title"]) or d in selected:
                 continue
             if diverse=="host" and any(urlsplit(x["canonical"]).hostname==urlsplit(d["canonical"]).hostname for x in selected):
                 continue
@@ -138,6 +145,6 @@ def lookup(query,rows,profile="standard",max_chars=2400):
             if a["canonical"]!=b["canonical"] and na and nb and na!=nb and overlap(set(a["terms"]),set(b["terms"]))>=0.45:
                 disagreement=True
     result=[{"url":d["url"],"title":d["title"],"kind":d["kind"],"excerpt":d["text"],
-             "score":round(d["score"],4),"query_coverage":round(d["coverage"],3)} for d in selected]
+             "score":round(d["score"],4),"query_coverage":round(d["coverage"],3),"match_basis":d["match_basis"]} for d in selected]
     return {"status":"ok" if result else "insufficient","profile":profile,"evidence":result,
             "evidence_chars":used,"possible_numeric_disagreement":disagreement}
