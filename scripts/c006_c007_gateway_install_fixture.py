@@ -50,6 +50,13 @@ def main():
     git("add",".")
     git("-c","user.name=CI fixture","-c","user.email=fixture@example.invalid","commit","-qm","fixture")
     rev=git("rev-parse","HEAD")
+    # Hosted runner Git defaults may create a shared/group-writable .git.
+    # This is our newly created disposable repository, never a guest checkout.
+    for p in (root,root/".git",root/"scripts",root/"scripts/c006_c007.py"):
+        st=p.lstat()
+        if st.st_uid!=0 or p.is_symlink():
+            raise RuntimeError("fixture_ownership")
+        p.chmod(0o755 if p.is_dir() else 0o644)
     sys.path.insert(0,str(root/"src"))
     from tethys_evidence.gateway_backend import OperatorBackend
     OperatorBackend(rev).check_revision()
