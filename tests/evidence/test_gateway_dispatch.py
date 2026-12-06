@@ -22,6 +22,25 @@ class SearchPolicyTests(unittest.TestCase):
         self.assertEqual(len(result["results"]),1)
         self.assertEqual(result["foreign_rows"],1)
         self.assertEqual(result["results"][0]["engines"],["github"])
+    def test_market_scope_and_hostname_filter(self):
+        f=search_fields("matte black sports bottle","standard","amazon_de")
+        self.assertEqual(f["q"],"site:amazon.de matte black sports bottle")
+        self.assertNotIn("wikipedia",f["engines"])
+        good={"title":"Bottle","engine":"duckduckgo"}
+        rows=[good|{"url":"https://www.amazon.de/dp/123"},
+              good|{"url":"https://amazon.de.example.com/bottle"},
+              good|{"url":"https://www.ozon.ru/product/bottle"},
+              good|{"url":"https://www.amazon.com/dp/123"}]
+        r=normalize_search({"results":rows,"unresponsive_engines":[]},"standard",10,"amazon_de")
+        self.assertEqual([x["url"] for x in r["results"]],["https://www.amazon.de/dp/123"])
+        self.assertEqual(r["outside_market_rows"],3)
+        self.assertEqual(r["result_kind"],"market_references")
+        self.assertFalse(r["results"][0]["availability_verified"])
+        self.assertFalse(r["identity_verified"])
+    def test_market_invalid_combinations(self):
+        for category,market in (("tech","ebay_de"),("standard","ozon"),("standard","amazon.de"),("standard",[])):
+            with self.assertRaises(ValueError):
+                search_fields("bottle",category,market)
     def test_empty_vs_error(self):
         self.assertEqual(normalize_search({"results":[],"unresponsive_engines":[]},"wiki",10)["status"],"no_results")
         self.assertEqual(normalize_search({"results":[],"unresponsive_engines":[["wikipedia","timeout"]]},"wiki",10)["status"],"unavailable")
@@ -40,6 +59,15 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(r["status"],"ok")
         self.backend.assert_called_once_with({"operation":"search_live","profile":"standard","query":"FreeBSD","category":"tech","max_results":10})
         self.assertEqual(r["schema_version"],"1.0")
+    def test_market_dispatch(self):
+        self.backend.return_value={"status":"ok","market":"kleinanzeigen","results":[]}
+        r=self.g.execute(self.search(category="standard",market="kleinanzeigen"),self.p)
+        self.assertEqual(self.backend.call_args.args[0]["market"],"kleinanzeigen")
+        self.assertEqual(r["result_kind"],"market_references")
+        self.assertFalse(r["availability_verified"])
+        for row in (self.search(market="amazon_de"),self.search(category="standard",market="ozon")):
+            self.assertEqual(self.g.execute(row,self.p)["status"],"invalid_request")
+        self.assertEqual(self.backend.call_count,1)
     def test_no_untrusted_routing(self):
         for row in (self.search(profile="private"),self.search(profile="tor"),self.search(engines="google"),self.search(query="!google FreeBSD")):
             self.assertIn(self.g.execute(row,self.p)["status"],("blocked","invalid_request"))
@@ -82,11 +110,22 @@ class DispatchTests(unittest.TestCase):
             self.backend.assert_not_called()
         finally:
             self.g.active.release()
+    def test_visual_product_label_does_not_verify_offer(self):
+        r=public_response("visual_search",{"status":"ok","mode":"product","identity_verified":True,
+                         "matches":[{"match_type":"product","title":"Bottle","identity_verified":True,
+                                     "availability_verified":True}]})
+        self.assertEqual(r["result_kind"],"visual_references")
+        self.assertFalse(r["identity_verified"])
+        self.assertFalse(r["matches"][0]["availability_verified"])
+        self.assertFalse(r["matches"][0]["identity_verified"])
     def test_response_profile_and_projection(self):
         self.backend.return_value={"status":"ok","profile":"private"}
         self.assertEqual(self.g.execute(self.search(),self.p)["status"],"unavailable")
         result=public_response("visual_search",{"status":"partial","matches":[{"title":"Bottle","image_b64":"secret"}],"http_trace":[{"token":"secret"}],"data_b64":"secret"})
-        self.assertEqual(result["matches"],[{"title":"Bottle"}])
+        self.assertEqual(result["matches"],[{"title":"Bottle","availability_verified":False,"identity_verified":False}])
+        self.assertEqual(result["result_kind"],"visual_references")
+        self.assertTrue(result["market_search_required"])
+        self.assertFalse(result["availability_verified"])
         self.assertNotIn("http_trace",result)
         self.assertNotIn("data_b64",result)
         with self.assertRaises(ValueError):
