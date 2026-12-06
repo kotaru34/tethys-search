@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline integration of the rendered nginx config with a local mock core."""
 import base64
+import grp
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -66,11 +67,20 @@ def main():
         with tempfile.TemporaryDirectory(prefix="c003-fixture-") as directory:
             d=Path(directory)
             d.chmod(0o755)
+            private = d/"private"
+            private.mkdir(mode=0o700)
+            runtime = d/"runtime"
+            runtime.mkdir(mode=0o755)
             for role,names in (("family",("family1","family2")),("ai",("yuki",))):
                 lines=[run(["htpasswd","-n","-i","-B","-C","10",name],
                            (PASSWORDS[name]+"\n").encode()).strip() for name in names]
-                (d/(role+".htpasswd")).write_bytes(b"\n".join(lines)+b"\n")
-                (d/(role+".htpasswd")).chmod(0o644)
+                (private/(role+".htpasswd")).write_bytes(b"\n".join(lines)+b"\n")
+                (private/(role+".htpasswd")).chmod(0o640)
+                original = private/(role+".htpasswd")
+                os.chown(original,0,grp.getgrnam("www-data").gr_gid)
+                require(subprocess.run(["runuser","-u","www-data","--","test","-r",str(original)]).returncode!=0,"private auth unexpectedly readable")
+                run(["install","-o","root","-g","www-data","-m","0640",str(original),str(runtime/original.name)])
+                run(["runuser","-u","www-data","--","test","-r",str(runtime/original.name)])
             run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
                  "-subj","/CN=fixture","-addext","subjectAltName=IP:127.0.0.1,IP:"+API+"",
                  "-keyout",str(d/"server.key"),"-out",str(d/"server.pem")])
@@ -78,6 +88,7 @@ def main():
             require(ports[0]!=ports[1],"duplicate fixture port")
             text=cfg.nginx_config(API,EDGE,FAMILY,AI)
             text=text.replace(cfg.STATE,str(d)).replace("/run/tethys-search-ingress/nginx.pid",str(d/"nginx.pid"))
+            text=text.replace(cfg.AUTH_RUNTIME,str(runtime))
             text=text.replace("/var/lib/tethys-search/ingress/",str(d)+"/")
             text=text.replace("127.0.0.1:8080","127.0.0.1:"+str(core.server_port))
             for old,new in zip(cfg.PORTS,ports):
@@ -132,7 +143,7 @@ def main():
             require(429 in statuses and set(statuses)<={401,429},"AI rate limit")
             print(json.dumps({"status":"passed","nginx_config_test":True,"tls":True,
                               "role_auth":True,"source_acl":True,"credentials_stripped":True,
-                              "ai_rate_limit":True,"direct_ip_tls":True,"cross_source_denied":True,"mock_core_only":True},sort_keys=True))
+                              "ai_rate_limit":True,"direct_ip_tls":True,"cross_source_denied":True,"private_parent_preserved":True,"runtime_auth_readable":True,"mock_core_only":True},sort_keys=True))
     finally:
         if p is not None:
             p.terminate()
