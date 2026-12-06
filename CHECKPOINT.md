@@ -1,10 +1,10 @@
 # C002 — standard SearXNG accepted
 
-Date: 2026-12-06. C000–C002 accepted. C002W2 and C002WD Wikimedia operator tests passed; C002A read-only Google/DDG evidence audit prepared. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
+Date: 2026-12-06. C000–C002 accepted. C002W2 and C002WD Wikimedia operator tests passed; C002A operator audit passed; exact HTTP failure evidence recorded; provider access recovery pending. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
 
 ## Current baseline
 
-Debian 13.8 guest, 4 vCPU, 6 GiB allocation, 24 GB disk, standard VirtIO NIC; Docker Engine 29.10.1 and Compose 5.8.1. Project checkout /opt/tethys-search. Standard SearXNG image 2026.12.4-e734a72f5 pinned to amd64 digest aec94a68730c42e7c9466490de4ebeb32c1285fda5047dcb50db8e8686d39eb5. Loopback-only 127.0.0.1:8080, 1536 MiB container limit, local secret/config outside Git, no Valkey. Operator apply at a26ee86f01f8a837c96d5b929e0949366ca4d237 passed all gates. Root-owned receipt and independent Sentinel verify passed; no new agent sudo. Live guest checkout advanced to 9ca45d014a099361c8c2a3a23e2713180a2e38d1; native Wikimedia contact correction and Wikidata-specific 8s timeout active. No Caddy, PVE, router, inference or memory changes.
+Debian 13.8 guest, 4 vCPU, 6 GiB allocation, 24 GB disk, standard VirtIO NIC; Docker Engine 29.10.1 and Compose 5.8.1. Project checkout /opt/tethys-search. Standard SearXNG image 2026.12.4-e734a72f5 pinned to amd64 digest aec94a68730c42e7c9466490de4ebeb32c1285fda5047dcb50db8e8686d39eb5. Loopback-only 127.0.0.1:8080, 1536 MiB container limit, local secret/config outside Git, no Valkey. Operator apply at a26ee86f01f8a837c96d5b929e0949366ca4d237 passed all gates. Root-owned receipt and independent Sentinel verify passed; no new agent sudo. Live guest checkout advanced to 9b2c24a174aed10ab37ef1f3e354684de9b030e7; native Wikimedia contact correction and Wikidata-specific 8s timeout active. No Caddy, PVE, router, inference or memory changes.
 
 ## Known limitations
 
@@ -42,6 +42,10 @@ Sources: https://github.com/searxng/searxng/blob/e734a72f5/searx/settings.yml an
 C002WD operator receipt confirms genuine Wikidata infobox at 5989 ms, Wikipedia English 119 ms and German 223 ms, zero errors/foreign results, 42 offline tests passed. Settings retained. [Wikimedia evidence](docs/acceptance/C002W2-C002WD.md). Independent verification still pending. Do not rerun previous bootstrap or replace the known working config.
 
 Google/DDG source-level diagnosis and recovery decision tree: [Google/DDG recovery](docs/google-ddg-recovery.md). Run approved pinned scripts/provider_error_audit.py after CI PASS. It validates existing C002WD receipt and live settings digest, collects local engine inventory, classified /stats/errors contexts and bounded existing Docker log evidence, then checks unchanged core. No upstream search queries, restarts, package installs or config changes; writes sanitized C002A receipt. Three new unit tests (45 total expected). Evidence may be missing after restarts; absent records are not success. Actual Google/DDG live acceptance remains open. Do not bypass origin controls or misattribute results.
+
+## C002A result — access recovery decision gate
+
+Operator audit passed: 45/45 offline tests, working Wikimedia settings verified, zero new upstream searches. Google HTTP 403 (two log observations), native DDG CAPTCHA (nine log lines), DDG Web HTTP 202 and missing bootstrap link. No retained error metrics contexts. Compared current upstream engine files: Google and DDG Web identical, DDG HTML changed header construction but no verified repair. See [recovery plan and live audit evidence](docs/google-ddg-recovery.md). Next: compare actual public egress of guest and ordinary laptop browser, verify provider-supported access in the ordinary browser, and only then bounded isolated revalidation if access restored. No speculative container upgrade or more repeated failing requests. Neither provider is accepted, and C003 remains gated. Documentation only; no new deployment command needed yet. Independent verification remains pending.
 
 ## After C002Q — C003
 
