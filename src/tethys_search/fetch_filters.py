@@ -3,6 +3,7 @@ Not a full ABP engine. No network updates at request time.
 """
 from urllib.parse import urlsplit,unquote
 from .fetch_policy import FetchError
+from .fetch_snapshot import suffix_match
 
 DOMAINS=frozenset("""
 doubleclick.net googlesyndication.com googleadservices.com google-analytics.com
@@ -19,7 +20,7 @@ PATHS=("/analytics.js","/gtag/js","/gtm.js","/pixel.gif","/tracking.js",
        "/adserver/","/adsbygoogle.js","/beacon/","/collect?v=")
 MEDIA=frozenset(("image","media","font","websocket","eventsource","manifest","ping"))
 
-def blocked(url,resource="document",allow=(),enabled=True):
+def blocked(url,resource="document",allow=(),enabled=True,domains=DOMAINS):
     try:
         p=urlsplit(url)
         host=(p.hostname or "").rstrip(".").lower().encode("idna").decode("ascii")
@@ -32,7 +33,7 @@ def blocked(url,resource="document",allow=(),enabled=True):
         return None
     if host in allow: # exact host only, never bypass URL/network policy
         return None
-    if any(host==x or host.endswith("."+x) for x in DOMAINS):
+    if suffix_match(host,domains):
         return "tracker_domain"
     path=unquote(p.path+"?"+p.query).lower()
     if resource!="document" and any(x in path for x in PATHS):
@@ -43,5 +44,6 @@ def validate_allow(values):
     if not isinstance(values,list) or len(values)>8:
         raise FetchError("invalid_adblock_exceptions")
     from .fetch_policy import target
-    return tuple(target("https://"+v,"standard").host for v in values
-                 if isinstance(v,str) and not any(x in v for x in "/@:#?[]%") and v)
+    if any(not isinstance(v,str) or not v or any(x in v for x in "/@:#?[]%") for v in values):
+        raise FetchError("invalid_adblock_exceptions")
+    return tuple(target("https://"+v,"standard").host for v in values)
