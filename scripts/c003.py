@@ -40,6 +40,11 @@ Wants=network-online.target docker.service
 [Service]
 Type=simple
 RuntimeDirectory=tethys-search-ingress
+RuntimeDirectoryMode=0755
+ExecStartPre=/usr/bin/install -o root -g www-data -m 0640 /etc/tethys-search/ingress/family.htpasswd /run/tethys-search-ingress/family.htpasswd
+ExecStartPre=/usr/bin/install -o root -g www-data -m 0640 /etc/tethys-search/ingress/ai.htpasswd /run/tethys-search-ingress/ai.htpasswd
+ExecStartPre=/usr/sbin/runuser -u www-data -- /usr/bin/test -r /run/tethys-search-ingress/family.htpasswd
+ExecStartPre=/usr/sbin/runuser -u www-data -- /usr/bin/test -r /run/tethys-search-ingress/ai.htpasswd
 ExecStartPre=/usr/sbin/nft -f /etc/tethys-search/ingress/ingress.nft
 ExecStartPre=/usr/sbin/nginx -t -c /etc/tethys-search/ingress/nginx.conf
 ExecStart=/usr/sbin/nginx -c /etc/tethys-search/ingress/nginx.conf -g 'daemon off;'
@@ -222,29 +227,35 @@ def request(port, host, path, auth=None, method="GET", body=None, edge=False, ca
     finally:
         conn.close()
 
+def expect_status(actual, expected, label):
+    require(actual == expected, f"{label}: expected HTTP {expected}, got {actual}")
+
 def ingress_smoke(values, passwords, edge=False, ca=None, rate=True):
     api, _, family, _ = values
     f1, f2, ai = [(n, passwords[n]) for n in NAMES]
     def get(port, host, path, auth=None):
         return request(port, host, path, auth, edge=edge, ca=ca)
     query = "/search?" + urllib.parse.urlencode({"q":"FreeBSD documentation","engines":"bing","format":"json","language":"en"})
-    require(get(cfg.PORTS[0], family, "/")[0] == 401, "anonymous family access not denied")
-    require(get(cfg.PORTS[0], family, "/", ai)[0] == 401, "AI credentials accepted by family UI")
+    expect_status(get(cfg.PORTS[0], family, "/")[0], 401, "anonymous family access")
+    expect_status(get(cfg.PORTS[0], family, "/", ai)[0], 401, "AI credential on family UI")
     for auth in (f1, f2):
         s, kind, html = get(cfg.PORTS[0], family, "/", auth)
-        require(s == 200 and "text/html" in kind and b"Tethys Search" in html,
+        expect_status(s, 200, "authorized family UI")
+        require("text/html" in kind and b"Tethys Search" in html,
                 "family HTML/auth gate failed")
     s, kind, html = get(cfg.PORTS[0], family, "/preferences", f2)
-    require(s == 200 and "text/html" in kind, "preferences endpoint unavailable")
-    require(get(cfg.PORTS[0], family, "/image_proxy", f1)[0] == 404, "image proxy prematurely exposed")
+    expect_status(s, 200, "family preferences")
+    require("text/html" in kind, "preferences endpoint unavailable")
+    expect_status(get(cfg.PORTS[0], family, "/image_proxy", f1)[0], 404, "image proxy block")
     if edge:
         return {"family_accounts":2, "anonymous_denied":True, "cross_role_denied":True,
                 "preferences_html":True, "image_proxy_blocked":True}
-    require(get(cfg.PORTS[1], api, "/preferences", ai)[0] == 404, "AI path isolation failed")
-    require(get(cfg.PORTS[1], api, query)[0] == 401, "anonymous AI search not denied")
-    require(get(cfg.PORTS[1], api, query, f1)[0] == 401, "family credentials accepted by AI API")
+    expect_status(get(cfg.PORTS[1], api, "/preferences", ai)[0], 404, "AI path isolation")
+    expect_status(get(cfg.PORTS[1], api, query)[0], 401, "anonymous AI search")
+    expect_status(get(cfg.PORTS[1], api, query, f1)[0], 401, "family credential on AI API")
     s, kind, raw = get(cfg.PORTS[1], api, query, ai)
-    require(s == 200 and "application/json" in kind, "authenticated AI JSON gate failed")
+    expect_status(s, 200, "authorized AI JSON")
+    require("application/json" in kind, "authenticated AI JSON gate failed")
     rows = json.loads(raw).get("results", [])
     require(any(isinstance(r, dict) and (r.get("engine") == "bing" or "bing" in r.get("engines", []))
                 for r in rows), "AI endpoint lacks Bing provenance")
@@ -294,15 +305,25 @@ def restore_core():
     base.inspect_core()
 
 RECOVERY_REVISION = "41a5b116f9ed34c6df31bce7d47b3eb41c7bd48f"
+AUTH_RECOVERY_REVISION = "5f45c5e863ed6f712a9cbf614bdcd81542f1d4fa"
+
+def supported_recovery(old):
+    first = old.get("revision") == RECOVERY_REVISION and old.get("error_type") == "ConnectionRefusedError"
+    second = (old.get("revision") == AUTH_RECOVERY_REVISION and old.get("error_type") == "GateError"
+              and old.get("reason") == "AI credentials accepted by family UI")
+    return (first or second) and old.get("status") == "failed" and old.get("failed_stage") == "local_acceptance" and old.get("core_restored") is True
+
+def legacy_unit():
+    return "\n".join(line for line in UNIT_TEXT.split("\n") if not line.startswith(("RuntimeDirectoryMode=", "ExecStartPre=/usr/bin/install ", "ExecStartPre=/usr/sbin/runuser ")))
+
+def legacy_nginx(values):
+    return cfg.nginx_config(*values).replace("auth_basic_user_file " + cfg.AUTH_RUNTIME, "auth_basic_user_file " + cfg.STATE)
 
 def recover_state():
     """Only resume the operator's specifically recorded, restored C003 attempt."""
     old = safe_receipt(RECEIPT)
-    require(old.get("revision") == RECOVERY_REVISION and old.get("status") == "failed"
-            and old.get("failed_stage") == "local_acceptance"
-            and old.get("error_type") == "ConnectionRefusedError"
-            and old.get("core_restored") is True
-            and old.get("image") == base.image_ref(), "not the supported restored C003 attempt")
+    require(supported_recovery(old) and old.get("image") == base.image_ref(),
+            "not the supported restored C003 attempt")
     for path in (STATE, EXPORT, DATA):
         st = path.lstat()
         require(stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022,
@@ -320,9 +341,9 @@ def recover_state():
             "core secret changed")
     p = json.loads((STATE/"operator.json").read_text())
     values = cfg.inputs(p["bind"],p["edge"],p["family"],p["ai_source"])
-    require((STATE/"nginx.conf").read_text() == cfg.nginx_config(*values)
+    require((STATE/"nginx.conf").read_text() == legacy_nginx(values)
             and (STATE/"ingress.nft").read_text() == cfg.nft_rules(values[0],values[1],values[3])
-            and UNIT.read_text() == UNIT_TEXT, "retained ingress configuration differs")
+            and UNIT.read_text() == legacy_unit(), "retained ingress configuration differs")
     passwords = json.loads((STATE/"initial-credentials.json").read_text())
     require(set(passwords) == set(NAMES) and all(isinstance(v,str) and len(v)>=32 for v in passwords.values()),
             "invalid retained credential inventory")
@@ -376,7 +397,7 @@ def apply(args, resume=False):
         args, old, passwords = recover_state()
     revision, values, summary = preflight(args,resume)
     if resume:
-        archive = STATE/"failed-C003-41a5b11.json"
+        archive = STATE/("failed-C003-"+old["revision"][:7]+".json")
         require(not archive.exists() and not archive.is_symlink(),"recovery already attempted")
         atomic(archive,json.dumps(old,sort_keys=True)+"\n")
     base.RECEIPT = RECEIPT
@@ -397,6 +418,9 @@ def apply(args, resume=False):
             passwords = make_files(values)
             atomic(STATE/"settings.before", SETTINGS.read_bytes())
             atomic(STATE/"secret.sha256", digest(base.STATE/"secret.env")+"\n")
+        else:
+            atomic(STATE/"nginx.conf", cfg.nginx_config(*values))
+            atomic(UNIT, UNIT_TEXT, 0o644)
         Path("/run/tethys-search-ingress").mkdir(mode=0o755, exist_ok=True)
         run(["/usr/sbin/nginx", "-t", "-c", str(STATE/"nginx.conf")])
         run(["nft", "-c", "-f", str(STATE/"ingress.nft")])
