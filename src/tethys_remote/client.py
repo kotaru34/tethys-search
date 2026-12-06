@@ -1,0 +1,106 @@
+"""Trusted application client. No redirect, retry, proxy or model credentials."""
+import base64
+import http.client
+import ipaddress
+import json
+import re
+import ssl
+import time
+from pathlib import Path
+
+from tethys_evidence.gateway_wire import unique_pairs,bad_constant
+
+MAX_REPLY=256*1024
+MAX_INPUT=8*1024*1024
+ROLE={"model":("c008-model","/v1/tool",65536,("execute",)),
+      "consent":("c008-consent","/v1/consent",12*1024*1024,
+                 ("attachment_add","attachment_grant","attachment_remove"))}
+PRIVATE=tuple(ipaddress.IPv4Network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+
+class RemoteClient:
+    def __init__(self,host,ca_file,role,password):
+        ip=ipaddress.IPv4Address(host)
+        if not any(ip in net for net in PRIVATE) or role not in ROLE:
+            raise ValueError("remote_endpoint_denied")
+        if not isinstance(password,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}",password):
+            raise ValueError("credential_format")
+        self.host=str(ip)
+        self.role=role
+        self._authorization="Basic "+base64.b64encode((ROLE[role][0]+":"+password).encode("ascii")).decode("ascii")
+        self.context=ssl.create_default_context(cafile=str(ca_file))
+        self.context.minimum_version=ssl.TLSVersion.TLSv1_2
+        if not self.context.check_hostname or self.context.verify_mode!=ssl.CERT_REQUIRED:
+            raise ValueError("tls_verification_required")
+
+    def request(self,user,chat,action,request):
+        _,path,limit,actions=ROLE[self.role]
+        if action not in actions or not isinstance(request,dict):
+            raise ValueError("role_denied")
+        for value in (user,chat):
+            if not isinstance(value,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",value):
+                raise ValueError("invalid_identity")
+        body=json.dumps({"action":action,"user":user,"chat":chat,"request":request},
+                        ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
+        if not 1<=len(body)<=limit:
+            raise ValueError("request_budget")
+        conn=http.client.HTTPSConnection(self.host,18444,timeout=10,context=self.context)
+        end=time.monotonic()+395
+        try:
+            conn.connect()
+            conn.request("POST",path,body=body,headers={"Authorization":self._authorization,
+                         "Content-Type":"application/json","Accept-Encoding":"identity","Connection":"close"})
+            conn.sock.settimeout(max(1,end-time.monotonic()))
+            response=conn.getresponse()
+            if response.status!=200:
+                return {"status":"rate_limited" if response.status==429 else "blocked" if response.status in (401,403) else "unavailable",
+                        "error":"remote_http_status","http_status":response.status}
+            headers=response.headers
+            for key in ("Content-Type","Content-Length","Transfer-Encoding","Content-Encoding"):
+                if len(headers.get_all(key,[]))>1:
+                    raise ValueError("ambiguous_response")
+            if response.getheader("Content-Type","").lower()!="application/json" or response.getheader("Content-Encoding","identity").lower()!="identity":
+                raise ValueError("response_content_type")
+            length=response.getheader("Content-Length","")
+            if response.getheader("Transfer-Encoding") is not None or not re.fullmatch(r"[0-9]{1,8}",length) or not 1<=int(length)<=MAX_REPLY:
+                raise ValueError("response_budget")
+            # http.client may detach the socket from the connection on
+            # Connection: close; use the response's buffered socket.
+            data=bytearray()
+            while len(data)<int(length):
+                left=end-time.monotonic()
+                if left<=0:
+                    raise TimeoutError("response_deadline")
+                if conn.sock is not None:
+                    conn.sock.settimeout(left)
+                elif response.fp is not None:
+                    response.fp.raw._sock.settimeout(left)
+                part=response.read(min(65536,int(length)-len(data)))
+                if not part:
+                    raise ValueError("short_response")
+                data.extend(part)
+            result=json.loads(data.decode("utf-8"),object_pairs_hook=unique_pairs,parse_constant=bad_constant)
+            if not isinstance(result,dict) or not isinstance(result.get("status"),str):
+                raise ValueError("response_schema")
+            return result
+        except (OSError,ValueError,TypeError,AttributeError,RecursionError,http.client.HTTPException):
+            return {"status":"unavailable","error":"remote_transport_failed"}
+        finally:
+            conn.close()
+
+    def search_web(self,user,chat,arguments):
+        return self.request(user,chat,"execute",arguments)
+
+    def add_attachment(self,user,chat,mime,data):
+        if type(data) is not bytes or not 1<=len(data)<=MAX_INPUT:
+            raise ValueError("attachment_size")
+        return self.request(user,chat,"attachment_add",{"profile":"standard","mime":mime,
+                            "data_b64":base64.b64encode(data).decode("ascii")})
+
+    def grant_visual(self,user,chat,attachment_id,mode,providers,crop=None):
+        request={"profile":"standard","attachment_id":attachment_id,"mode":mode,"providers":providers}
+        if crop is not None:
+            request["crop"]=crop
+        return self.request(user,chat,"attachment_grant",request)
+
+    def remove_attachment(self,user,chat,attachment_id):
+        return self.request(user,chat,"attachment_remove",{"profile":"standard","attachment_id":attachment_id})
