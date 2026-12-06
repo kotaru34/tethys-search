@@ -1,6 +1,6 @@
-# C003 — VM gate accepted; Caddy and remote AI checks pending
+# C003 — VM accepted; family edge operational by operator report
 
-Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM gate accepted by operator; external acceptance pending.
+Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM gate accepted by operator; family HTTPS endpoint reported operational after Caddy deployment. Formal edge and remote AI acceptance pending.
 
 ## Active baseline
 
@@ -62,13 +62,13 @@ Operator receipt at 1acb787cfb11ac8b511f9a1824ae82b2192ec932, completed 15:39:43
 
 No engine errors, foreign provenance or unresponsive engines in this run. Last three probes did not pass; repeated empty results warrant category-specific diagnosis, not a claim of provider outage.
 
-Next: do not rerun VM apply/retry or advance the VM checkout merely for this documentation commit (verify-edge requires exact applied revision). Transfer the protected family-only edge bundle and reviewed c003_edge.py from the applied revision over authenticated operator transport, configure the family DNS record at existing Caddy, execute edge apply with validated TLS/config and rollback; then run verify-edge on the Search VM. Independently test direct AI TLS using only the public CA and separately delivered yuki credential, nonauthorized source denial, family browser and category quality. No secrets in output. C003 not fully accepted yet.
+Operator subsequently reported successful Caddy deployment and a working family HTTPS endpoint on 2026-12-06. No independent edge receipt, source ACL verification, or remote AI test was supplied with this report. Next: do not rerun VM apply/retry or advance the VM checkout merely for this documentation commit (verify-edge requires exact applied revision). Run verify-edge on the Search VM; no further edge apply required unless diagnosis warrants it. Independently test direct AI TLS using only the public CA and separately delivered yuki credential, nonauthorized source denial, family browser and category quality. No secrets in output. C003 not fully accepted yet.
 
 Historical C002U apply is retired once canonicalized; verify its receipt at the applied revision using scoped read-only Sentinel or operator output. Do not rerun earlier bootstrap/migrations. Previous image retained in compose.rollback-c002.yml for explicit rollback only. See deployment runbook. Do not use old settings template against current service.
 
 ## Remaining stages
 
-C003 family UI: VM gate passed; Caddy, direct remote AI, browser and category acceptance pending; no AI DNS. C004 fail-closed routing; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
+C003 family UI: VM gate passed, Caddy endpoint operational by operator report; formal edge, direct remote AI, browser/source ACL and category acceptance pending; no AI DNS. C004 fail-closed routing; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
 
 ## History
 
