@@ -74,19 +74,31 @@ def main():
         # This is candidate evidence, not proof of correct product identity.
         sample=[{k:x[k] for k in ("source_url","title","match_type","evidence","identity_verified") if k in x}
                 for x in matches[:10] if isinstance(x,dict)]
+        sources=[{k:x[k] for k in ("source_url","title","match_type","provider","provider_rank","identity_verified") if k in x}
+                 for x in r.get("source_evidence",[])[:10] if isinstance(x,dict)]
+        hints=[{k:x[k] for k in ("title","match_type","provider","provider_rank","identity_verified") if k in x}
+               for x in r.get("image_hints",[])[:10] if isinstance(x,dict)]
         names=[str(x.get("title","")).casefold() for x in sample]
         report["checks"]["visual_candidates"]=r.get("status") in ("ok","partial") and bool(sample)
+        report["checks"]["direct_product_candidates"]=any(x.get("match_type")=="product" for x in sample)
+        report["checks"]["source_evidence"]=bool(sources)
+        report["checks"]["unlinked_visual_hints"]=bool(hints)
         report["checks"]["known_brand_title_signal"]=any("nalgene" in x for x in names)
-        report["checks"]["identity_not_overclaimed"]=bool(sample) and all(x.get("identity_verified") is False for x in sample)
+        report["checks"]["known_brand_source_signal"]=any("nalgene" in str(x.get("title","")).casefold() for x in sources)
+        report["checks"]["known_brand_hint_signal"]=any("nalgene" in str(x.get("title","")).casefold() for x in hints)
+        all_rows=sample+sources+hints
+        report["checks"]["identity_not_overclaimed"]=bool(all_rows) and all(x.get("identity_verified") is False for x in all_rows)
         report["probes"]["public_bottle"]={"status":r.get("status"),"error":r.get("error"),
                 "providers":r.get("providers",[]),"acquisition":r.get("acquisition",[]),
-                "stage":r.get("stage"),"matches":sample,"elapsed_ms":ms}
+                "stage":r.get("stage"),"matches":sample,"source_evidence":sources,"image_hints":hints,"elapsed_ms":ms}
     finally:
         report["checks"]["c005_after"]=verify_c005()
     required=("c005_before","c005_after","consent_denied","private_denied","unknown_provider_denied")
     if all(report["checks"].get(k) is True for k in required):
         if report["checks"].get("visual_candidates"):
             report["status"]="candidate_visual_results_manual_review_required"
+        elif report["checks"].get("source_evidence") or report["checks"].get("unlinked_visual_hints"):
+            report["status"]="candidate_visual_partial_evidence_product_gate_pending"
         elif report["probes"]["public_bottle"].get("error")=="visual_fixture_unavailable":
             report["status"]="candidate_visual_fixture_unavailable"
         elif report["probes"]["public_bottle"].get("stage")=="image_normalization":
