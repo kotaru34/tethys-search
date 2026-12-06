@@ -16,7 +16,8 @@ import time
 
 import c003_config as cfg
 
-FAMILY, API = "family.example.test", "api.example.test"
+FAMILY, API = "family.example.test", "192.168.254.2"
+EDGE, AI = "192.168.254.3", "192.168.254.4"
 PASSWORDS = {"family1":"fixture-one","family2":"fixture-two","yuki":"fixture-ai"}
 
 def require(ok, label):
@@ -57,7 +58,11 @@ def main():
     thread=threading.Thread(target=core.serve_forever,daemon=True)
     thread.start()
     p=None
+    aliases=[]
     try:
+        for address in (API, EDGE, AI):
+            run(["ip","addr","add",address+"/32","dev","lo"])
+            aliases.append(address)
         with tempfile.TemporaryDirectory(prefix="c003-fixture-") as directory:
             d=Path(directory)
             d.chmod(0o755)
@@ -67,25 +72,25 @@ def main():
                 (d/(role+".htpasswd")).write_bytes(b"\n".join(lines)+b"\n")
                 (d/(role+".htpasswd")).chmod(0o644)
             run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
-                 "-subj","/CN=fixture","-addext","subjectAltName=IP:127.0.0.1",
+                 "-subj","/CN=fixture","-addext","subjectAltName=IP:127.0.0.1,IP:"+API+"",
                  "-keyout",str(d/"server.key"),"-out",str(d/"server.pem")])
             ports=(free_port(),free_port())
             require(ports[0]!=ports[1],"duplicate fixture port")
-            text=cfg.nginx_config("192.168.254.2","192.168.254.3",FAMILY,API)
+            text=cfg.nginx_config(API,EDGE,FAMILY,AI)
             text=text.replace(cfg.STATE,str(d)).replace("/run/tethys-search-ingress/nginx.pid",str(d/"nginx.pid"))
             text=text.replace("/var/lib/tethys-search/ingress/",str(d)+"/")
             text=text.replace("127.0.0.1:8080","127.0.0.1:"+str(core.server_port))
             for old,new in zip(cfg.PORTS,ports):
-                text=text.replace("listen 192.168.254.2:"+str(old)+" ssl;","")
+                text=text.replace("listen "+API+":"+str(old)+" ssl;","listen "+API+":"+str(new)+" ssl;")
                 text=text.replace("127.0.0.1:"+str(old),"127.0.0.1:"+str(new))
             conf=d/"nginx.conf"
             conf.write_text(text)
             run([nginx,"-t","-c",str(conf)])
             p=subprocess.Popen([nginx,"-c",str(conf),"-g","daemon off;"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             ctx=ssl.create_default_context(cafile=str(d/"server.pem"))
-            def get(role,path="/",user=None,source="127.0.0.1",cookie=False):
+            def get(role,path="/",user=None,source="127.0.0.1",cookie=False,destination="127.0.0.1"):
                 host=FAMILY if role==0 else API
-                c=http.client.HTTPSConnection("127.0.0.1",ports[role],context=ctx,timeout=8,source_address=(source,0))
+                c=http.client.HTTPSConnection(destination,ports[role],context=ctx,timeout=8,source_address=(source,0))
                 headers={"Host":host}
                 if user:
                     headers["Authorization"]="Basic "+base64.b64encode((user+":"+PASSWORDS[user]).encode()).decode()
@@ -111,11 +116,15 @@ def main():
             require(get(0,user="yuki")[0]==401,"cross-role family")
             require(get(0,user="family1",source="127.0.0.2")[0]==403,"non-Caddy source ACL")
             require(get(0,"/image_proxy",user="family1")[0]==404,"image proxy")
+            require(get(0,user="family1",source=EDGE,destination=API)[0]==200,"Caddy direct family source")
+            require(get(0,user="family1",source=AI,destination=API)[0]==403,"AI source denied family port")
             require(get(1,"/preferences",user="yuki")[0]==404,"AI path isolation")
             path="/search?format=json&q=fixture"
             require(get(1,path)[0]==401,"anonymous AI")
             require(get(1,path,user="family1")[0]==401,"cross-role AI")
-            status,body,cookie=get(1,path,user="yuki",cookie=True)
+            require(get(1,path,user="yuki",source=EDGE,destination=API)[0]==403,"Caddy denied direct AI port")
+            time.sleep(6)
+            status,body,cookie=get(1,path,user="yuki",cookie=True,source=AI,destination=API)
             data=json.loads(body)
             require(status==200 and data=={"auth_forwarded":False,"cookie_forwarded":False,"host":API}
                     and cookie is None,"AI forwarding and credentials")
@@ -123,11 +132,13 @@ def main():
             require(429 in statuses and set(statuses)<={401,429},"AI rate limit")
             print(json.dumps({"status":"passed","nginx_config_test":True,"tls":True,
                               "role_auth":True,"source_acl":True,"credentials_stripped":True,
-                              "ai_rate_limit":True,"mock_core_only":True},sort_keys=True))
+                              "ai_rate_limit":True,"direct_ip_tls":True,"cross_source_denied":True,"mock_core_only":True},sort_keys=True))
     finally:
         if p is not None:
             p.terminate()
             p.wait(timeout=10)
+        for address in reversed(aliases):
+            run(["ip","addr","del",address+"/32","dev","lo"])
         core.shutdown()
         core.server_close()
 
