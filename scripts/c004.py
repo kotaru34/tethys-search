@@ -185,15 +185,15 @@ def supported_recovery(old):
             and old.get("checks",{}).get("tor_exit_verified") is True
             and old.get("checks",{}).get("private_exit_expected") is True)
 
-def trusted_file(path):
+def trusted_file(path,owners=(0,)):
     st=path.lstat()
-    require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o022
+    require(stat.S_ISREG(st.st_mode) and st.st_uid in owners and not st.st_mode & 0o022
             and st.st_size<=1024*1024,"unsafe retained C004 file")
     return path.read_bytes()
 
-def trusted_dir(path):
+def trusted_dir(path,owners=(0,),private=False):
     st=path.lstat()
-    require(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o022,
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid in owners and not st.st_mode & (0o077 if private else 0o022),
             "unsafe retained C004 directory")
 
 def recover():
@@ -201,9 +201,16 @@ def recover():
     base.check_target()
     old=safe_json(RECEIPT)
     require(supported_recovery(old) and old.get("image")==base.image_ref(),"not the supported restored C004 attempt")
-    for d in (rt.STATE,rt.DATA,LIB,*(rt.STATE/r for r in cfg.HOST),
-              *(rt.STATE/r/"settings" for r in cfg.HOST)):
+    for d in (rt.STATE,*(rt.STATE/r for r in cfg.HOST)):
+        trusted_dir(d,private=True)
+    for d in (rt.DATA,LIB):
         trusted_dir(d)
+    # The pinned upstream entrypoint chowns its mounted config directory to searxng.
+    # Accept only root or the actual image account under the root-private parent.
+    standard=base.inspect_core()
+    app_uid=int(rt.out("docker","exec",standard,"id","-u","searxng"))
+    require(app_uid>0,"unexpected SearXNG application UID")
+    owners=(0,app_uid)
     require(trusted_file(UNIT)==UNIT_TEXT.encode(),"managed C004 unit differs")
     for name in ("c004_config.py","c004_runtime.py"):
         previous=rt.call("git","-C",str(base.ROOT),"show",RECOVERY_REV+":scripts/"+name).stdout
@@ -213,7 +220,8 @@ def recover():
     v=cfg.validate(meta["config"])
     baseline=(base.STATE/"core-config/settings.yml").read_text()
     for role in cfg.HOST:
-        require(trusted_file(rt.STATE/role/"settings/settings.yml")==cfg.settings(baseline,role).encode(),
+        trusted_dir(rt.STATE/role/"settings",owners)
+        require(trusted_file(rt.STATE/role/"settings/settings.yml",owners)==cfg.settings(baseline,role).encode(),
                 "retained worker settings differ")
         secret=trusted_file(rt.STATE/role/"secret.env")
         require(len(secret)==80 and secret.startswith(b"SEARXNG_SECRET=") and secret.endswith(b"\n")
