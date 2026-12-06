@@ -7,6 +7,7 @@ DEFERRED_GOOGLE = ("google", "google images", "google news", "google videos", "g
                    "google cse images", "google scholar", "google play apps", "google play movies")
 BACKEND_NAME = "tethys-search-backend.invalid"
 STATE = "/etc/tethys-search/ingress"
+AUTH_RUNTIME = "/run/tethys-search-ingress"
 RFC1918 = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 
@@ -65,7 +66,7 @@ def nginx_config(bind, edge, family, ai_source):
         deny all;
         satisfy all;
         auth_basic "Tethys {role}";
-        auth_basic_user_file {STATE}/{role}.htpasswd;
+        auth_basic_user_file {AUTH_RUNTIME}/{role}.htpasswd;
         ssl_certificate {STATE}/server.pem;
         ssl_certificate_key {STATE}/server.key;
         ssl_protocols TLSv1.2 TLSv1.3;
