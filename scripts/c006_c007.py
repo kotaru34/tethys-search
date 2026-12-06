@@ -151,7 +151,7 @@ def reverse(row):
 def visual_search(row):
     # Explicit destinations and consent for every provider; no implicit upload.
     required={"operation","profile","providers","consent","mode"}
-    require(required<=set(row) and set(row)<=required|{"data_b64","url","hint","max_results"}
+    require(required<=set(row) and set(row)<=required|{"data_b64","url","hint","max_results","crop"}
             and ("data_b64" in row)!=("url" in row) and row["profile"]=="standard"
             and row["consent"] is True,"explicit_standard_provider_consent_required")
     providers=row["providers"]
@@ -169,7 +169,7 @@ def visual_search(row):
         data=fetched["data_b64"]
     else:
         data=row["data_b64"]
-    image=offline({"operation":"sanitize_image","data_b64":data})
+    image=offline({"operation":"sanitize_image","data_b64":data,"crop":row.get("crop")})
     if image.get("status")!="ok":
         return image
     results=[]
