@@ -113,6 +113,12 @@ def wire(v,standard_bridge):
     nex(u,"arping","-q","-I",v["nic"],"-c","1","-w","5",v["gateway"],timeout=8)
     uplink_default(v)
 
+def route_mtu(route):
+    metrics=route.get("metrics",{})
+    if isinstance(metrics,list):
+        metrics={k:v for m in metrics if isinstance(m,dict) for k,v in m.items()}
+    return metrics.get("mtu",route.get("mtu")) if isinstance(metrics,dict) else route.get("mtu")
+
 def uplink_default(v):
     nip(cfg.NS["uplink"],"route","add","default","via",v["gateway"],"dev",v["nic"],"mtu",str(v["mtu"]))
 
