@@ -118,6 +118,11 @@ def main():
             rt.setup_probe_dns(V)
             rt.wire(V,"fixturebr0")
             for role in cfg.HOST:
+                links=json.loads(rt.out("ip","-n",cfg.NS[role],"-j","link","show"))
+                require(all(x["mtu"]==V["mtu"] for x in links if x["ifname"]!="lo"),"worker MTU mismatch")
+            routes=json.loads(rt.out("ip","-n",cfg.NS["uplink"],"-j","-4","route","show","default"))
+            require(len(routes)==1 and routes[0].get("metrics",{}).get("mtu",routes[0].get("mtu"))==V["mtu"],"uplink route MTU mismatch")
+            for role in cfg.HOST:
                 rt.settings_file(rt.RUN/role/"ready","ready\n",0o444)
                 require(rt.out("docker","inspect","--format","{{.HostConfig.NetworkMode}}",rt.NAMES[role])=="none","Docker network mode")
             processes.append(http(None,cfg.HOST["private"][1],8080))
@@ -159,7 +164,7 @@ def main():
             torrc.write_text(cfg.torrc(Path(directory)/"tor-data"))
             rt.call("tor","--verify-config","-f",str(torrc))
             print(json.dumps({"status":"passed","synthetic_uplink_only":True,"nftables_real":True,
-                              "private_tcp_dns_nat":True,"docker_network_none":True,"packet_capture":True,"root_only_host_ingress":True,
+                              "private_tcp_dns_nat":True,"docker_network_none":True,"packet_capture":True,"path_mtu":V["mtu"],"arp_duplicate_probe":True,"root_only_host_ingress":True,
                               "private_ssrf_local_block":True,"tor_direct_denied":True,
                               "tor_socks_tcp_only":True,"local_route_loss":True,"torrc_parse":True},sort_keys=True))
         finally:
