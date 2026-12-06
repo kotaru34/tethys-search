@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import socket
 import ssl
 import stat
 import subprocess
@@ -97,7 +98,7 @@ def write_settings(data):
     require(stat.S_ISREG(s.st_mode), "settings not regular")
     atomic(SETTINGS, data, stat.S_IMODE(s.st_mode), s.st_uid, s.st_gid)
 
-def preflight(args):
+def preflight(args, resume=False):
     require(os.geteuid() == 0, "operator sudo required")
     revision = base.check_target()
     report = safe_receipt(GOOGLE)
@@ -106,8 +107,9 @@ def preflight(args):
             and report.get("production_unchanged") is True
             and report.get("image") == base.image_ref(), "C002G baseline evidence missing")
     require(SETTINGS.read_bytes() == BASELINE.read_bytes(), "active settings differ from accepted template")
-    require(not any(p.exists() or p.is_symlink() for p in (STATE, EXPORT, DATA, UNIT, RECEIPT)),
-            "C003 state already exists; inspect receipt or use explicit rollback")
+    if not resume:
+        require(not any(p.exists() or p.is_symlink() for p in (STATE, EXPORT, DATA, UNIT, RECEIPT)),
+                "C003 state already exists; inspect receipt or use explicit rollback")
     require(shutil.disk_usage("/").free >= 3 * 1024**3, "less than 3 GiB disk free")
     edge = cfg.private_ipv4(args.caddy_ip)
     routes = json.loads(run(["ip", "-j", "-4", "route", "get", edge]))
@@ -123,8 +125,9 @@ def preflight(args):
     for p in cfg.PORTS:
         require(not run(["ss", "-H", "-ltn", "sport", "=", ":" + str(p)]).strip(),
                 "ingress port already in use")
-    require(subprocess.run(["nft", "list", "table", "inet", "tethys_c003"],
-                           capture_output=True).returncode != 0, "C003 firewall table already exists")
+    if not resume:
+        require(subprocess.run(["nft", "list", "table", "inet", "tethys_c003"],
+                               capture_output=True).returncode != 0, "C003 firewall table already exists")
     base.smoke.ready()
     base.inspect_core()
     p = run([sys.executable, str(base.ROOT / "scripts/offline_check.py")], timeout=60)
@@ -290,11 +293,98 @@ def restore_core():
     base.smoke.ready()
     base.inspect_core()
 
-def apply(args):
-    revision, values, summary = preflight(args)
+RECOVERY_REVISION = "41a5b116f9ed34c6df31bce7d47b3eb41c7bd48f"
+
+def recover_state():
+    """Only resume the operator's specifically recorded, restored C003 attempt."""
+    old = safe_receipt(RECEIPT)
+    require(old.get("revision") == RECOVERY_REVISION and old.get("status") == "failed"
+            and old.get("failed_stage") == "local_acceptance"
+            and old.get("error_type") == "ConnectionRefusedError"
+            and old.get("core_restored") is True
+            and old.get("image") == base.image_ref(), "not the supported restored C003 attempt")
+    for path in (STATE, EXPORT, DATA):
+        st = path.lstat()
+        require(stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022,
+                "unsafe retained C003 directory")
+    for path in (UNIT, STATE/"operator.json", STATE/"settings.before", STATE/"secret.sha256",
+                 STATE/"nginx.conf", STATE/"ingress.nft", STATE/"initial-credentials.json",
+                 STATE/"family.htpasswd", STATE/"ai.htpasswd", STATE/"ca.pem", STATE/"server.pem",
+                 STATE/"server.key", EXPORT/"ca.pem", EXPORT/"sites.caddy", EXPORT/"SHA256SUMS"):
+        st = path.lstat()
+        require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022
+                and st.st_size <= 1024*1024, "unsafe retained C003 file")
+    require((STATE/"settings.before").read_bytes() == BASELINE.read_bytes()
+            and SETTINGS.read_bytes() == BASELINE.read_bytes(), "core not restored to baseline")
+    require(digest(base.STATE/"secret.env") == (STATE/"secret.sha256").read_text().strip(),
+            "core secret changed")
+    p = json.loads((STATE/"operator.json").read_text())
+    values = cfg.inputs(p["bind"],p["edge"],p["family"],p["ai_source"])
+    require((STATE/"nginx.conf").read_text() == cfg.nginx_config(*values)
+            and (STATE/"ingress.nft").read_text() == cfg.nft_rules(values[0],values[1],values[3])
+            and UNIT.read_text() == UNIT_TEXT, "retained ingress configuration differs")
+    passwords = json.loads((STATE/"initial-credentials.json").read_text())
+    require(set(passwords) == set(NAMES) and all(isinstance(v,str) and len(v)>=32 for v in passwords.values()),
+            "invalid retained credential inventory")
+    hashes = dict(line.split(":",1) for line in (STATE/"family.htpasswd").read_text().splitlines())
+    require((EXPORT/"sites.caddy").read_text() == cfg.caddy_sites(*values,hashes)
+            and (EXPORT/"ca.pem").read_bytes() == (STATE/"ca.pem").read_bytes(),
+            "retained edge bundle differs")
+    require(subprocess.run(["systemctl","is-active","--quiet",SERVICE],capture_output=True).returncode != 0,
+            "ingress is already active")
+    args = argparse.Namespace(bind_ip=values[0],caddy_ip=values[1],family_host=values[2],ai_source_ip=values[3])
+    return args, old, passwords
+
+def wait_ingress(timeout=20):
+    # Type=simple reports active before nginx has bound its listening sockets.
+    # Retry only local TCP readiness, never an upstream query or a failed auth gate.
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        ready = True
+        for port in cfg.PORTS:
+            try:
+                with socket.create_connection(("127.0.0.1",port),timeout=1):
+                    pass
+            except OSError:
+                ready = False
+        if ready and system("is-active", SERVICE).strip() == b"active":
+            return
+        time.sleep(0.25)
+    raise base.GateError("nginx local TCP readiness timed out")
+
+def ingress_diagnostics():
+    # Report only fixed systemd fields and classified startup errors, not raw logs.
+    fields = ("ActiveState","SubState","Result","ExecMainCode","ExecMainStatus","NRestarts")
+    result = {}
+    try:
+        for field in fields:
+            value = system("show",SERVICE,"-p",field,"--value").decode().strip()
+            if value and all(c.isalnum() or c in "-_" for c in value):
+                result[field] = value[:64]
+        raw = run(["journalctl","-u",SERVICE,"-b","-n","80","--no-pager","-o","cat"]).decode(errors="replace").lower()
+        markers = ("permission denied","address already in use","cannot assign requested address",
+                   "failed to start","main process exited","emerg","configuration file",
+                   "start request repeated too quickly","failed with result")
+        result["journal_classes"] = [m for m in markers if m in raw]
+    except EXCEPTIONS:
+        result["diagnostic_incomplete"] = True
+    return result
+
+def apply(args, resume=False):
+    old = None
+    if resume:
+        args, old, passwords = recover_state()
+    revision, values, summary = preflight(args,resume)
+    if resume:
+        archive = STATE/"failed-C003-41a5b11.json"
+        require(not archive.exists() and not archive.is_symlink(),"recovery already attempted")
+        atomic(archive,json.dumps(old,sort_keys=True)+"\n")
     base.RECEIPT = RECEIPT
     report = {"checkpoint":"C003", "revision":revision, "image":base.image_ref(),
               "status":"in_progress", "offline_tests":summary}
+    if resume:
+        report["resumed_from"] = old["revision"]
+        report["previous_ingress_diagnostics"] = ingress_diagnostics()
     base.save_receipt(report)
     stage = "nginx_install"
     made = False
@@ -303,9 +393,10 @@ def apply(args):
         install_nginx()
         stage = "render"
         made = True
-        passwords = make_files(values)
-        atomic(STATE/"settings.before", SETTINGS.read_bytes())
-        atomic(STATE/"secret.sha256", digest(base.STATE/"secret.env")+"\n")
+        if not resume:
+            passwords = make_files(values)
+            atomic(STATE/"settings.before", SETTINGS.read_bytes())
+            atomic(STATE/"secret.sha256", digest(base.STATE/"secret.env")+"\n")
         Path("/run/tethys-search-ingress").mkdir(mode=0o755, exist_ok=True)
         run(["/usr/sbin/nginx", "-t", "-c", str(STATE/"nginx.conf")])
         run(["nft", "-c", "-f", str(STATE/"ingress.nft")])
@@ -328,7 +419,7 @@ def apply(args):
         stage = "ingress_start"
         system("daemon-reload")
         system("enable", "--now", SERVICE)
-        require(system("is-active", SERVICE).strip() == b"active", "ingress service not active")
+        wait_ingress()
         stage = "local_acceptance"
         report["ingress"] = ingress_smoke(values, passwords)
         base.inspect_core()
@@ -345,6 +436,7 @@ def apply(args):
         if isinstance(exc,base.GateError):
             report["reason"] = str(exc)
         if made:
+            report["ingress_diagnostics"] = ingress_diagnostics()
             subprocess.run(["systemctl","disable","--now",SERVICE],capture_output=True,timeout=60)
             # Retain dedicated firewall drop rules and evidence on failure.
         if changed:
@@ -408,6 +500,7 @@ def main():
     a.add_argument("--bind-ip")
     a.add_argument("--family-host",required=True)
     a.add_argument("--ai-source-ip",required=True)
+    sub.add_parser("retry")
     sub.add_parser("verify")
     e = sub.add_parser("verify-edge")
     e.add_argument("--edge-ca",type=Path)
@@ -415,7 +508,7 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        return {"apply":lambda:apply(args),"verify":verify,
+        return {"apply":lambda:apply(args),"retry":lambda:apply(args,True),"verify":verify,
                 "verify-edge":lambda:verify_edge(args),"rollback":rollback}[args.action]()
     except EXCEPTIONS as exc:
         print("C003_FAILED",type(exc).__name__,str(exc) if isinstance(exc,base.GateError) else "",flush=True)
