@@ -91,6 +91,12 @@ def standard_state():
     require(cfg.IFACE.fullmatch(bridge) and Path("/sys/class/net",bridge).exists(),"standard bridge not found")
     return cid,bridge,base.fingerprint()
 
+def standard_exit(cid):
+    interpreter=rt.out("docker","exec",cid,"/bin/sh","-c","command -v python3 || command -v python")
+    require(interpreter.startswith("/"),"standard probe Python unavailable")
+    script="import urllib.request; o=urllib.request.build_opener(urllib.request.ProxyHandler({})); print(o.open(\"https://api.ipify.org\",timeout=12).read(128).decode().strip())"
+    return cfg.public(rt.out("docker","exec",cid,interpreter,"-c",script,timeout=20))
+
 def preflight(v):
     require(os.geteuid()==0,"operator sudo required")
     revision=base.check_target()
@@ -114,6 +120,7 @@ def preflight(v):
     rt.clean_start(v)
     cid,bridge,fingerprint=standard_state()
     require(v["nic"]!=bridge,"selected NIC is standard Docker bridge")
+    require(standard_exit(cid)!=v["expected_exit"],"expected private exit equals observed standard exit")
     require(rt.call("systemctl","is-active","--quiet",SERVICE,check=False).returncode!=0,"C004 service already active")
     image=base.image_ref()
     entry=json.loads(rt.out("docker","image","inspect","--format","{{json .Config}}",image))
@@ -271,6 +278,7 @@ def apply(args):
         require(rt.out("systemctl","is-active",SERVICE)=="active","C004 service inactive")
         stage="network"
         report["checks"]=namespace_gates(v)
+        report["checks"]["standard_exit_differs"]=True
         stage="search"
         report["search"]={}
         allowed={"bing","brave","duckduckgo","wikipedia","wikidata","github","arxiv",
