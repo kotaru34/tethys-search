@@ -24,6 +24,7 @@ PIN = IMAGE_REPO + "@sha256:14f88ab9eea04b0ac5466d9b55bb6d8bb0cc513b016e24cc126f
 RECEIPT = Path("/var/lib/tethys-search/acceptance/C002U.json")
 WD_RECEIPT = Path("/var/lib/tethys-search/acceptance/C002WD.json")
 WD_REV = "9ca45d014a099361c8c2a3a23e2713180a2e38d1"
+UPSTREAM_COMPOSE = base.DEPLOY / "compose.upstream.yml"
 EXCEPTIONS = quality.EXCEPTIONS
 
 def image_identity(data):
@@ -97,6 +98,19 @@ def canary_port(obj):
     base.require(1024 <= port <= 65535 and port != 8080, "invalid canary port")
     return port
 
+def validate_compose():
+    original = (base.DEPLOY/"compose.yml").read_text()
+    expected = original.replace("image: " + base.image_ref(), "image: " + PIN)
+    base.require(expected != original and UPSTREAM_COMPOSE.read_text() == expected,
+                 "upstream compose differs beyond reviewed image")
+ 
+def promote():
+    validate_compose()
+    base.run(["docker","compose","-f",str(UPSTREAM_COMPOSE),"up","-d",
+              "--no-deps","--force-recreate","--pull","never","core"],timeout=180)
+    base.smoke.ready()
+    return base.inspect_core(expected_image=PIN)
+
 def apply():
     base.RECEIPT = RECEIPT
     base.require(os.geteuid() == 0, "operator sudo required")
@@ -107,6 +121,7 @@ def apply():
     original_base = base.smoke.BASE
     original = None
     production = None
+    promotion_started = False
     try:
         p = subprocess.run(["/usr/bin/python3", str(base.ROOT/"scripts/offline_check.py")],
                            capture_output=True, text=True, timeout=45)
@@ -129,6 +144,8 @@ def apply():
         base.require(wd.get("status") == "passed" and wd.get("revision") == WD_REV
                      and wd.get("image") == base.image_ref(), "previous Wikimedia receipt differs")
         settings = quality.SETTINGS.read_bytes()
+        settings_stat = quality.SETTINGS.lstat()
+        validate_compose()
         base.require(hashlib.sha256(settings).hexdigest() == wd.get("settings_sha256"),
                      "working settings digest changed")
         base.require(shutil.disk_usage("/").free >= 4*1024**3, "insufficient disk")
@@ -172,6 +189,11 @@ def apply():
                 wd_row = w.wiki_probe("wikidata","FreeBSD","en")
                 report["wikidata"] = wd_row
                 base.require(wd_row["status"] == "ok", "candidate Wikidata regression")
+                stage = "existing_provider_regression"
+                for engine in ("bing","brave"):
+                    row = web_probe(engine,"FreeBSD documentation")
+                    report.setdefault("existing_providers",[]).append(row)
+                    base.require(row["status"] == "ok", "candidate existing provider regression: " + engine)
                 stage = "ddg_single_probe"
                 # Upstream maintenance fix only. If refused, stop; no alternate
                 # exit, challenge automation, custom identity, or repeated retries.
@@ -183,8 +205,8 @@ def apply():
                     second = web_probe("duckduckgo","Debian security updates","de")
                     report["duckduckgo"].append(second)
                     print(json.dumps(second,sort_keys=True),flush=True)
-                    report["ddg_accepted"] = second["status"] == "ok"
-                report["status"] = "candidate_passed" if report["ddg_accepted"] else "ddg_unresolved"
+                    report["candidate_ddg_passed"] = second["status"] == "ok"
+                report["status"] = "candidate_passed" if report.get("candidate_ddg_passed") else "ddg_unresolved"
             finally:
                 base.smoke.BASE = original_base
                 if candidate_id and re.fullmatch(r"[0-9a-f]{64}", candidate_id):
@@ -196,14 +218,56 @@ def apply():
                      "production identity or configuration changed")
         report["production_unchanged_verified"] = True
         base.save_receipt(report)
+        if not report.get("candidate_ddg_passed"):
+            print(json.dumps(report,sort_keys=True),flush=True)
+            return 1
+        stage = "promotion"
+        promotion_started = True
+        report["promotion_started"] = True
+        base.save_receipt(report)
+        promote()
+        base.require(base.fingerprint() == original, "production settings or secret changed")
+        stage = "production_regression"
+        w.inventory_gate()
+        w.wiki_gate()
+        row = w.wiki_probe("wikidata","FreeBSD","en")
+        report["production_wikidata"] = row
+        base.require(row["status"] == "ok", "production Wikidata regression")
+        for engine in ("bing","brave","duckduckgo"):
+            row = web_probe(engine,"Debian security updates")
+            report.setdefault("production_providers",[]).append(row)
+            base.save_receipt(report)
+            base.require(row["status"] == "ok", "production provider regression: " + engine)
+        base.require(base.fingerprint() == original, "production configuration drift")
+        base.inspect_core(expected_image=PIN)
+        report.update(status="promoted",production_changed=True,ddg_accepted=True,
+                      completed_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()))
+        base.save_receipt(report)
         print(json.dumps(report,sort_keys=True),flush=True)
-        return 0 if report["ddg_accepted"] else 1
+        return 0
     except EXCEPTIONS as exc:
         report.update(status="failed",failed_stage=stage,error_type=type(exc).__name__)
         if isinstance(exc,base.GateError):
             report["reason"] = str(exc)
         base.smoke.BASE = original_base
-        if original is not None and production is not None:
+        if promotion_started:
+            try:
+                if quality.SETTINGS.read_bytes() != settings:
+                    quality.replace_settings(settings,settings_stat)
+                base.compose("up","-d","--no-deps","--force-recreate","--pull","never","core",timeout=180)
+                base.smoke.ready()
+                base.inspect_core()
+                base.require(base.fingerprint() == original, "rollback configuration mismatch")
+                w.inventory_gate()
+                w.wiki_gate()
+                report["rollback"] = "working_baseline_restored"
+                report["production_changed"] = False
+                report["ddg_accepted"] = False
+            except EXCEPTIONS as rollback_exc:
+                report["rollback"] = "failed_operator_review_required"
+                report["rollback_error_type"] = type(rollback_exc).__name__
+                report["production_changed"] = None
+        elif original is not None and production is not None:
             try:
                 report["production_unchanged_verified"] = (base.inspect_core() == production
                                                            and base.fingerprint() == original)
