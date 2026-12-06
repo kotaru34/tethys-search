@@ -221,7 +221,7 @@ def load_install(revision):
     require(trusted(MANIFEST).st_size<=8192 and trusted(CONFIG).st_size<=4096,"manifest_budget")
     manifest=json.loads(MANIFEST.read_bytes())
     cfg=json.loads(CONFIG.read_bytes())
-    require(manifest.get("revision")==revision and cfg=={"revision":revision,**identities()},"installed_revision")
+    require(isinstance(manifest,dict) and isinstance(cfg,dict) and manifest.get("revision")==revision and cfg=={"revision":revision,**identities()},"installed_revision")
     require(set(manifest.get("units",{}))==set(UNITS) and digest(CONFIG.read_bytes())==manifest.get("config_sha256"),"installed_manifest")
     for name in UNITS:
         path=UNIT_DIR/name
@@ -236,6 +236,12 @@ def stop_local():
     system("stop",*SERVICES)
     system("disable",*SOCKETS)
 
+class AcceptanceError(RuntimeError):
+    def __init__(self,checks,probes):
+        super().__init__("local_acceptance_failed")
+        self.checks=checks
+        self.probes=probes
+
 def apply(revision):
     require(not os.path.lexists(CONF) and not os.path.lexists(SOCKET_DIR),"installation_exists")
     for name in UNITS:
@@ -248,6 +254,7 @@ def apply(revision):
     before=tcp_snapshot()
     cfg={"revision":revision,**create_identities()}
     CONF.mkdir(mode=0o755)
+    CONF.chmod(0o755) # service reads nonsecret local.json; umask is 0077
     created=[]
     started=False
     try:
@@ -268,7 +275,8 @@ def apply(revision):
         checks,probes=probe(cfg)
         checks["tcp_listeners_unchanged"]=before==tcp_snapshot()
         checks["c005_after"]=verify_c005()
-        require(all(checks.values()),"local_acceptance_failed")
+        if not all(checks.values()):
+            raise AcceptanceError(checks,probes)
         system("enable",*SOCKETS)
         return {"status":"local_services_ready_remote_ingress_pending","checks":checks,"probes":probes}
     except Exception:
@@ -312,6 +320,8 @@ def main():
     except Exception as exc:
         # Fixed categories only. No raw command output, payloads or credentials.
         code=str(exc)
+        if isinstance(exc,AcceptanceError):
+            report.update(checks=exc.checks,probes=exc.probes)
         safe={"operator_checkout_required","revision_required","revision_mismatch","operator_review_required","c005_before","c005_after","identity_collision","group_collision","unit_collision","installation_exists","identity_scope","identity_uid","untrusted_path","local_acceptance_failed","installed_revision","installed_manifest","installed_unit_changed","manifest_budget","unit_template_budget","attachment_add","client_response","client_response_budget"}
         report.update(status="local_install_or_review_failed",error=code if code in safe or code.startswith("command_failed_") else "local_operation_failed",
                       error_type=type(exc).__name__,fault_marker_present=os.path.lexists(FAULT),accounts_may_be_retained=True)
