@@ -6,8 +6,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 import c003_config as cfg
 import c003_edge as edge
 
-VALUES = ("192.168.254.2","192.168.254.3","family.example.test","api.example.test")
-HASHES = {n:"$2y$10$"+"A"*53 for n in ("family1","family2","yuki")}
+VALUES = ("192.168.254.2","192.168.254.3","family.example.test","192.168.254.4")
+HASHES = {n:"$2y$10$"+"A"*53 for n in ("family1","family2")}
 
 class C003ConfigTests(unittest.TestCase):
     def test_explicit_private_ipv4(self):
@@ -26,12 +26,13 @@ class C003ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cfg.inputs(VALUES[0],VALUES[0],*VALUES[2:])
         with self.assertRaises(ValueError):
-            cfg.inputs(*VALUES[:2],VALUES[2],VALUES[2])
+            cfg.inputs(*VALUES[:3],VALUES[1])
 
     def test_firewall_scoped(self):
-        text = cfg.nft_rules(*VALUES[:2])
+        text = cfg.nft_rules(VALUES[0],VALUES[1],VALUES[3])
         self.assertIn("destroy table inet tethys_c003",text)
-        self.assertIn("ip daddr 192.168.254.2 ip saddr 192.168.254.3",text)
+        self.assertIn("ip daddr 192.168.254.2 ip saddr 192.168.254.3 tcp dport 18443 accept",text)
+        self.assertIn("ip daddr 192.168.254.2 ip saddr 192.168.254.4 tcp dport 18444 accept",text)
         self.assertIn("tcp dport { 18443, 18444 } drop",text)
         self.assertNotIn("flush ruleset",text)
 
@@ -39,6 +40,8 @@ class C003ConfigTests(unittest.TestCase):
         text=cfg.nginx_config(*VALUES)
         self.assertNotIn("0.0.0.0:",text)
         self.assertIn("allow 192.168.254.3;",text)
+        self.assertIn("allow 192.168.254.4;",text)
+        self.assertIn("server_name 192.168.254.2;",text)
         self.assertIn("deny all;",text)
         self.assertEqual(text.count("auth_basic_user_file"),2)
         self.assertIn("family.htpasswd",text)
@@ -53,18 +56,16 @@ class C003ConfigTests(unittest.TestCase):
 
     def test_caddy_role_credentials(self):
         text=cfg.caddy_sites(*VALUES,HASHES)
-        first,second=text.split("\n\n",1)
-        self.assertIn("family1 ",first)
-        self.assertIn("family2 ",first)
-        self.assertNotIn("yuki ",first)
-        self.assertIn("yuki ",second)
-        self.assertNotIn("family1 ",second)
-        self.assertEqual(text.count("tls_trust_pool file"),2)
-        self.assertEqual(text.count("output discard"),2)
+        self.assertIn("family1 ",text)
+        self.assertIn("family2 ",text)
+        self.assertNotIn("yuki ",text)
+        self.assertNotIn(":18444",text)
+        self.assertEqual(text.count("tls_trust_pool file"),1)
+        self.assertEqual(text.count("output discard"),1)
         self.assertNotIn("tls_insecure_skip_verify",text)
 
     def test_caddy_rejects_hash_injection(self):
-        hashes=dict(HASHES, yuki="bad\nrespond 200")
+        hashes=dict(HASHES, family1="bad\nrespond 200")
         with self.assertRaises(ValueError):
             cfg.caddy_sites(*VALUES,hashes)
 
