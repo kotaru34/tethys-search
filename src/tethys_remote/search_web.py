@@ -80,7 +80,7 @@ class SearchWeb:
                 cid=grant.get("consent_id")
                 if not isinstance(cid,str):
                     return {"status":"unavailable","error":"consent_response"}
-                request.update(providers=providers,consent_id=cid,max_results=20)
+                request.update(providers=providers,consent_id=cid,max_results=count if request["mode"]=="anime_scene" else 20)
             result=self.model.search_web(user,chat,request)
             return compact(result,request,count) if op=="reverse_image" else result
         finally:
