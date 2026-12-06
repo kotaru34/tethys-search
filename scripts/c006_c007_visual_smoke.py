@@ -100,8 +100,11 @@ def main():
             expected="visual_limits" if key=="unknown_provider_denied" else "explicit_standard_provider_consent_required"
             report["checks"][key]=r.get("error")==expected
             report["probes"][key]={"status":r.get("status"),"error":r.get("error"),"elapsed_ms":ms}
+        # Fail closed before reading the real photo if any admission check failed.
         # No text hint: results must originate from the image, not its known label.
-        if args.local_photo_stdin:
+        if not all(report["checks"].get(k) is True for k in ("consent_denied","private_denied","unknown_provider_denied")):
+            r,ms={"status":"unavailable","error":"admission_checks_failed","stage":"admission"},0
+        elif args.local_photo_stdin:
             try:
                 encoded=read_local_photo(sys.stdin.buffer)
             except (OSError,ValueError):
