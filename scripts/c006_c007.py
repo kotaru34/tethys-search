@@ -199,8 +199,18 @@ def visual_search(row):
     merged=offline({"operation":"merge_visual","results":results,"mode":mode,"hint":hint,"max_results":count})
     return merged|{"acquisition":acquisition,"stage":"visual_providers"}
 
+def search_live(row):
+    require(set(row)=={"operation","profile","query","category","max_results"} and
+            row["profile"]=="standard","invalid_request")
+    from tethys_evidence.search_policy import search_fields,normalize_search
+    fields=search_fields(row["query"],row["category"])
+    require(type(row["max_results"]) is int and 1<=row["max_results"]<=20,"invalid_limit")
+    code,mime,raw=c.base.smoke.request("/search",fields,timeout=25)
+    require(code==200 and mime=="application/json","search_response")
+    return normalize_search(json.loads(raw),row["category"],row["max_results"])
+
 def lookup_live(row):
-    require(set(row)<={"operation","profile","query","max_chars","fetch_top"} and
+    require(set(row)<={"operation","profile","query","max_chars","fetch_top","category","max_results"} and
             row.get("profile")=="standard","standard_only")
     q=row.get("query")
     size=row.get("max_chars",2400)
@@ -209,13 +219,29 @@ def lookup_live(row):
             type(fetch_top) is int and 0<=fetch_top<=2,"lookup_limits")
     # Existing C002 loopback endpoint only; no extra listener, direct egress
     # or untrusted engine/category selector. C002 smoke opener rejects redirects.
-    code,mime,raw=c.base.smoke.request("/search",{"q":q,"format":"json"},timeout=25)
+    if "category" in row:
+        from tethys_evidence.search_policy import search_fields,normalize_search
+        category=row["category"]
+        require(category in ("standard","wiki","git","tech"),"invalid_category")
+        fields=search_fields(q,category)
+        limit=row.get("max_results",12)
+        require(type(limit) is int and 1<=limit<=20,"invalid_limit")
+    else:
+        fields={"q":q,"format":"json"}
+        limit=12
+    code,mime,raw=c.base.smoke.request("/search",fields,timeout=25)
     require(code==200 and mime=="application/json","search_response")
     payload=json.loads(raw)
     require(isinstance(payload,dict) and isinstance(payload.get("results"),list),"search_schema")
     from tethys_search.fetch_policy import target,FetchError
     sources=[]
     seen=set()
+    if "category" in row:
+        normalized=normalize_search(payload,category,limit)
+        if normalized["status"]=="unavailable":
+            return normalized
+        payload={"results":[{"url":x["url"],"title":x["title"],"content":x["snippet"]} for x in normalized["results"]],
+                 "unresponsive_engines":payload.get("unresponsive_engines")}
     for hit in payload["results"][:100]:
         if not isinstance(hit,dict):
             continue
@@ -230,7 +256,7 @@ def lookup_live(row):
         seen.add(url)
         sources.append({"profile":"standard","url":url,"title":title[:500],
                         "text":snippet[:4000],"kind":"snippet"})
-        if len(sources)>=12:
+        if len(sources)>=min(12,limit):
             break
     fetch_count=0
     for hit in list(sources[:fetch_top]):
@@ -284,6 +310,11 @@ def main():
                 result=visual_search(row)
             elif op=="quick_lookup_live":
                 result=lookup_live(row)
+            elif op=="search_live":
+                result=search_live(row)
+            elif op=="fetch_live":
+                require(set(row)=={"operation","profile","url","mode","max_chars"} and row["profile"]=="standard","invalid_request")
+                result=c.job_run({k:v for k,v in row.items() if k!="operation"})
             elif op=="tineye_public_probe":
                 result=tineye_public_probe(row)
             else:
@@ -297,7 +328,7 @@ def main():
               "worker_runtime_failed","worker_schema","network_preflight","standard_uid_busy",
               "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
               "explicit_standard_provider_consent_required","provider_key_required","paid_provider_disabled","provider_credentials_disabled","standard_only",
-              "visual_limits","invalid_visual_fixture","lookup_limits","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
+              "visual_limits","invalid_visual_fixture","lookup_limits","invalid_category","invalid_query","invalid_limit","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
         code=str(exc)
         print(json.dumps({"status":"unavailable","error":code if code in safe else "operator_failed",
                           "error_type":type(exc).__name__}),flush=True)
