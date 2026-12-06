@@ -111,10 +111,9 @@ match permits a structured description without a repeated entity name;
 body query coverage remains zero and match_basis records this distinction.
 A relevant fetched document is preferred over an aggregator extract of
 the same URL. No extra LLM and no automatic fetch beyond explicit fetch_top.
-Guest improvement not verified yet; the old receipt did not record
-whether infoboxes were present.
+Guest improvement subsequently verified at the installed revision below.
 
-## Local installation candidate
+## Accepted local installation and implementation
 
 scripts/c006_c007_gateway_install.py implements apply, verify, rollback
 with an exact revision, C005 preflight, collision refusal, three locked
@@ -136,7 +135,7 @@ Search VM. Do not deploy until the exact revision has passed this fixture.
 ## Review-only deployment templates
 
 deploy/c008 contains backend/gateway .socket and .service files and an
-intentionally invalid local.json.example. Do not copy/enable them yet.
+intentionally invalid local.json.example. The operator has installed these at the accepted revision; do not copy/enable a second set.
 Production config must be root-owned 0644 under root-owned 0755
 /etc/tethys-c008, pin exact reviewed revision and three distinct nonroot
 service UIDs. Dedicated gateway user/group and dedicated client group
@@ -147,8 +146,21 @@ Gateway service has PrivateNetwork, AF_UNIX-only, no privileges,
 host namespace/systemd/nftables for existing operator; resource-limited
 but not equivalent to the unprivileged gateway sandbox. Stop sockets and
 services before upgrading the checkout, do not update a running import
-tree. The new installer is a candidate until its lifecycle CI passes and the
-operator runs it on the guest. Remote ingress remains a subsequent step.
+tree. The exact installed revision is accepted below. Do not update the running import tree. Remote ingress remains a separate step.
+
+## Accepted permanent local services
+
+Guest apply receipt at 1fba66fedc54a082f3b7ff4c7cbb0ac10f2758f7:
+local_services_ready_remote_ingress_pending. 14/14 mandatory checks true;
+both services active/running. TCP listeners unchanged, C005 verified,
+no backend fault. PDF one page, Standard three results (2071 ms,
+zero unresponsive engines), fetch 2974 chars (2581 ms). Wiki Quick
+Lookup without document fetch: one excerpt (2742 ms); with one document
+fetch: three excerpts (4462 ms). Each observed two snippet sources and
+one structured source, zero unresponsive engines. This is query-specific
+functional evidence, not provider reliability. Reboot and sustained load
+remain open. Keep this checkout pinned; remote transport is a separate
+checkout. See [remote transport](c008-remote-transport.md).
 
 ## Remote ingress still pending
 
