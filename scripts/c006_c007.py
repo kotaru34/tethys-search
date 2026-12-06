@@ -208,20 +208,9 @@ def tineye_public_probe(row):
     require(code==200 and mime=="application/json","search_response")
     payload=json.loads(raw)
     require(isinstance(payload,dict) and isinstance(payload.get("results"),list),"search_schema")
-    from tethys_search.fetch_policy import target,FetchError
-    seen=set()
-    for hit in payload["results"][:100]:
-        if not isinstance(hit,dict):
-            continue
-        if hit.get("engine")!="tineye" and not (isinstance(hit.get("engines"),list) and "tineye" in hit["engines"]):
-            continue
-        try:
-            seen.add(target(hit.get("url"),"standard").url)
-        except (FetchError,ValueError,TypeError):
-            pass
-    errors=payload.get("unresponsive_engines")
-    return {"status":"ok" if seen else "insufficient","provider":"tineye_searxng",
-            "attributed_matches":len(seen),"unresponsive_engines":len(errors) if isinstance(errors,list) else None}
+    from tethys_evidence.provider_status import searx_reverse_status
+    return searx_reverse_status(payload)
+
 
 def main():
     os.umask(0o077)
