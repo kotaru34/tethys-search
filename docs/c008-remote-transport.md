@@ -156,6 +156,41 @@ revision (47712250687, 47712250690). Actual AI source connectivity,
 end-user auth, consent custody, large body/reboot/load remain pending.
 Keep all three runtime checkouts pinned.
 
+## Next AI host batch
+
+Use a separate trusted checkout on the AI host (not any of the three
+installed Search VM checkouts). The operator-only
+scripts/c006_c007_ai_inventory.py --shell-user <actual shell account>
+reports Docker/Open WebUI/Yuki container isolation flags and the supplied
+host account's privileged group membership, without exposing container
+environment, mount source paths, user secrets or private topology.
+This is a read-only inventory and not a proof of effective sudo policy
+or actual execution identity. Manual trust review is mandatory.
+
+After reviewing the inventory and confirming the model cannot access
+the root session or credentials, run
+scripts/c006_c007_ai_accept.py --search-ssh <existing admin@Search-VM>
+--operator-trust-confirmed from a trusted root operator session in the
+actual authorized AI network namespace. The helper uses root's existing
+authenticated SSH identity and verified known_hosts; it requires existing
+noninteractive administrative read access on Search VM (sudo -n). No
+change to SSH, sudo, account permissions, firewall or route. An SSH
+failure is a blocker, not a reason to grant new privileges or disable host
+verification. Fixed tar stream contains only the CA certificate, existing
+operator.json and separate two role passwords. Strict archive member
+allowlist, per-member and stream caps, no extractall, root-only temporary
+/run directory, no credential output or permanent installation. Route
+preferred source must equal the existing configured AI source before
+TLS smoke. If the route is NATed or different namespace is used, stop and
+review rather than relaxing the source ACL. Fixed search/PDF and role
+tests reuse the original client smoke. Files removed on normal return
+and handled exceptions (not a guarantee of erasure or cleanup after
+SIGKILL); no secret transferred to model accounts or application. 
+A model with host root, Docker control or broad sudo can defeat these
+boundaries: do not run the credential transfer or deploy persistent
+credentials until the trust boundary is resolved. No actual user/chat
+identity or consent UI integration is asserted by this smoke.
+
 ## Tests and remaining gates
 
 Pure unit tests cover HTTP framing, role boundaries, exact AI server
