@@ -22,7 +22,7 @@ STATUS=("ok","partial","no_results","insufficient","ambiguous","conflicting","bl
 # provider payloads, byte fields and operator details.
 PUBLIC_FIELDS={
     "search_live":("results","category","foreign_rows","unresponsive_engines","market","outside_market_rows","result_kind","availability_verified","identity_verified"),
-    "quick_lookup_live":("evidence","evidence_chars","possible_numeric_disagreement","search_sources","fetched_documents","unresponsive_engines"),
+    "quick_lookup_live":("evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
     "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","warnings","redirects"),
     "pdf_text":("pages","page_count","truncated","text_chars"),
     "reverse_image":("provider","matches","http_status"),
