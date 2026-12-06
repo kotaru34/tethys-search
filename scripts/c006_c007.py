@@ -235,32 +235,35 @@ def lookup_live(row):
     payload=json.loads(raw)
     require(isinstance(payload,dict) and isinstance(payload.get("results"),list),"search_schema")
     from tethys_search.fetch_policy import target,FetchError
-    sources=[]
-    seen=set()
+    from tethys_evidence.lookup_ingest import ingest
     if "category" in row:
-        normalized=normalize_search(payload,category,limit)
-        if normalized["status"]=="unavailable":
-            return normalized
-        payload={"results":[{"url":x["url"],"title":x["title"],"content":x["snippet"]} for x in normalized["results"]],
-                 "unresponsive_engines":payload.get("unresponsive_engines")}
-    for hit in payload["results"][:100]:
-        if not isinstance(hit,dict):
-            continue
-        try:
-            url=target(hit.get("url"),"standard").url
-        except (FetchError,ValueError,TypeError):
-            continue
-        title=hit.get("title")
-        snippet=hit.get("content")
-        if url in seen or len(url)>4096 or not isinstance(title,str) or not isinstance(snippet,str):
-            continue
-        seen.add(url)
-        sources.append({"profile":"standard","url":url,"title":title[:500],
-                        "text":snippet[:4000],"kind":"snippet"})
-        if len(sources)>=min(12,limit):
-            break
+        sources,fetch_targets,diagnostics=ingest(payload,category,q,limit)
+    else:
+        # Legacy operator smoke retains its original search parameters.
+        sources=[]
+        seen=set()
+        for hit in payload["results"][:100]:
+            if not isinstance(hit,dict):
+                continue
+            try:
+                url=target(hit.get("url"),"standard").url
+            except (FetchError,ValueError,TypeError):
+                continue
+            title=hit.get("title")
+            snippet=hit.get("content")
+            if url in seen or len(url)>4096 or not isinstance(title,str) or not isinstance(snippet,str):
+                continue
+            seen.add(url)
+            sources.append({"profile":"standard","url":url,"title":title[:500],
+                            "text":snippet[:4000],"kind":"snippet"})
+            if len(sources)>=12:
+                break
+        fetch_targets=list(sources)
+        errors=payload.get("unresponsive_engines")
+        diagnostics={"search_sources":len(seen),"snippet_sources":len(sources),"structured_sources":0,
+                     "unresponsive_engines":len(errors) if isinstance(errors,list) else None}
     fetch_count=0
-    for hit in list(sources[:fetch_top]):
+    for hit in fetch_targets[:fetch_top]:
         result=c.job_run({"url":hit["url"],"profile":"standard","mode":"documentation","max_chars":16000})
         if result.get("status")!="ok" or result.get("profile")!="standard":
             continue
@@ -273,9 +276,8 @@ def lookup_live(row):
         fetch_count+=1
     result=offline({"operation":"quick_lookup","profile":"standard","query":q,
                     "max_chars":size,"sources":sources})
-    errors=payload.get("unresponsive_engines")
-    return result|{"search_sources":len(seen),"fetched_documents":fetch_count,
-                   "unresponsive_engines":len(errors) if isinstance(errors,list) else None}
+    return result|diagnostics|{"fetched_documents":fetch_count,
+                               "structured_provenance":"searxng_entity_reference_not_independent_fetch"}
 
 def tineye_public_probe(row):
     # Fixed public fixture only. No user image, no arbitrary URL, no logging
