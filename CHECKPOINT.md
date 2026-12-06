@@ -1,6 +1,6 @@
-# C003 — second VM attempt restored; runtime auth fix prepared
+# C003 — VM gate accepted; Caddy and remote AI checks pending
 
-Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. No live C003 acceptance yet.
+Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM gate accepted by operator; external acceptance pending.
 
 ## Active baseline
 
@@ -8,7 +8,7 @@ Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator
 - SearXNG 2026.12.6-8db8dcca1, source revision 8db8dcca1d56edcc537a5094384b6d32fa264ae4. Canonical Compose image ghcr.io/searxng/searxng@sha256:14f88ab9eea04b0ac5466d9b55bb6d8bb0cc513b016e24cc126fc095636ed583.
 - Operator applied C002U at 37a634c34445261c148fb44c57868966dd2da5a7 on 2026-12-06 11:57:42 UTC. New canonical Git pin records that existing live state; no extra deployment required. Operator subsequently fast-forwarded live checkout to the approved C002G revision a364057dc6a93512390afbcab4970cbe13d19efc; documentation-only commits do not require a rollout.
 - Native Wikimedia contact URL and list/infobox settings; Wikidata timeout 8 seconds; current settings template deploy/searxng/settings.wikidata.yml.example. Local secret and configuration unchanged by rollout.
-- Core 127.0.0.1:8080, 1536 MiB memory limit, persistent cache, no Valkey. No ingress, routing, proxy, inference or memory changes.
+- Core 127.0.0.1:8080, 1536 MiB memory limit, persistent cache, no Valkey. Dedicated C003 nginx TLS ingress and scoped nftables active per operator receipt; core remains loopback-only. No Caddy, routing, inference or memory changes yet.
 
 ## Accepted operator evidence
 
@@ -27,7 +27,7 @@ Operator ran the approved revision a364057dc6a93512390afbcab4970cbe13d19efc on 2
 
 All four probes used English; zero foreign results/errors. Native Google source blob afa863a4f9a7e5ae680a0e76e39df228a24d1a56 verified. Second Google query not run after first failed. DDGS Google disabled; Whoogle retired; Googler, googlesearch-python and OpenSERP evaluated separately in parser CI, not as live VM fixes. Startpage, Ecosia, CSE and partner access not live-tested. See [Google recovery matrix](docs/google-ten-route-audit.md). The ten-route investigation is not ten live fixes.
 
-## C003 — prepared implementation (operator apply pending)
+## C003 — implementation and historical attempts
 
 Google remains in backlog; do not retry rejected native access at same baseline. The operator approved moving on. C003 candidate removes the nine Google engine names from the exact pinned upstream settings, preserves the existing image/cache/secret and loopback core. [C003 runbook](docs/c003-ingress.md) describes the one-shot VM transaction, dedicated TLS nginx admission layer, Caddy double authentication/CA validation, separate family/AI limits, scoped nftables, edge preflight, rollback and sanitized receipt. No new Caddy or Valkey. Revised per operator topology: one family DNS name through existing Caddy, direct internal IPv4 HTTPS for AI. Distinct per-port source ACLs; certificate includes VM IPv4 SAN. Only family hashes are transferred to Caddy; AI receives the CA certificate and its own credential via protected delivery. Actual Caddy/AI TCP source addresses, VM bind and family DNS/TLS policy are operator inputs; no private topology in Git.
 
@@ -39,15 +39,36 @@ Operator first VM apply at 41a5b116f9ed34c6df31bce7d47b3eb41c7bd48f: 67/67 offli
 
 Recovery code and three new unit tests passed both CI workflows at 13329f4f3cdda5aaad53835dbb43d43dc3ee9235 ([offline](https://github.com/kotaru34/tethys-search/actions/runs/47666079686), [nginx fixture](https://github.com/kotaru34/tethys-search/actions/runs/47666079757)); actual recovery on VM remains untested.
 
-Second operator attempt at 5f45c5e863ed6f712a9cbf614bdcd81542f1d4fa: 70/70 offline tests, 3/3 accepted controls, same 6/9 category probes passed; core restored again after local acceptance rejected the cross-role family status. systemd active/running, zero restarts. Actual HTTP status was omitted by the old gate, so no successful unauthorized login is proven. Source review found C002 bootstrap sets /etc/tethys-search to 0700, while nginx worker www-data must traverse it to read the htpasswd files. This is a concrete permissions flaw and likely explains HTTP 500 rather than 401; verify on VM. Fix: root-owned originals remain in protected state, systemd stages only bcrypt hashes in its /run runtime directory (0640 root:www-data), checks readability as www-data, and cleans runtime state on stop. No permissions changed on private core directory, no password or TLS key exported to workers. Recovery verifies legacy retained config/receipt, archives attempt and updates managed unit/nginx config; HTTP gates now report actual status. CI tests reproduce traversal denial and runtime file access; both workflows passed at 4a0edd545a2b02f41daa4e04f535069793ea6c63 (73 offline tests and [nginx fixture](https://github.com/kotaru34/tethys-search/actions/runs/47666623303)); live result pending.
+Second operator attempt at 5f45c5e863ed6f712a9cbf614bdcd81542f1d4fa: 70/70 offline tests, 3/3 accepted controls, same 6/9 category probes passed; core restored again after local acceptance rejected the cross-role family status. systemd active/running, zero restarts. Actual HTTP status was omitted by the old gate, so no successful unauthorized login is proven. Source review found C002 bootstrap sets /etc/tethys-search to 0700, while nginx worker www-data must traverse it to read the htpasswd files. This is a concrete permissions flaw and likely explains HTTP 500 rather than 401; verify on VM. Fix: root-owned originals remain in protected state, systemd stages only bcrypt hashes in its /run runtime directory (0640 root:www-data), checks readability as www-data, and cleans runtime state on stop. No permissions changed on private core directory, no password or TLS key exported to workers. Recovery verifies legacy retained config/receipt, archives attempt and updates managed unit/nginx config; HTTP gates now report actual status. CI tests reproduce traversal denial and runtime file access; both workflows passed at 4a0edd545a2b02f41daa4e04f535069793ea6c63 (73 offline tests and [nginx fixture](https://github.com/kotaru34/tethys-search/actions/runs/47666623303)); live result subsequently passed as recorded below.
 
-Next operator action: fast-forward to the reviewed recovery revision, confirm exact HEAD, then sudo python3 scripts/c003.py retry. Do not rerun apply over retained state or delete credentials/firewall manually. The script stops at failed gates, never changes Caddy automatically. Transfer protected edge bundle over authorized transport, use c003_edge.py apply on existing Caddy, then verify-edge; no secrets in output. See runbook for recovery.
+## C003 VM acceptance — 2026-12-06
+
+Operator receipt at 1acb787cfb11ac8b511f9a1824ae82b2192ec932, completed 15:39:43 UTC, status vm_ready_edge_pending. All 73 offline tests passed, zero failures/errors/skips. Local TLS ingress accepted two family accounts and one AI account; anonymous and cross-role denied, preferences HTML available, image proxy blocked, AI JSON returned 10 Bing results, HTTP 429 observed. Core image pin and secret preserved; candidate Google engine removal is now active. This is operator evidence, not independent Sentinel or remote-host verification.
+
+| Engine | Results | ms |
+| --- | ---: | ---: |
+| Bing | 10 | 336 |
+| DuckDuckGo | 10 | 690 |
+| Brave | 6 | 1007 |
+| Wikipedia | 1 | 179 |
+| GitHub | 30 | 1077 |
+| arXiv | 10 | 98 |
+| Bing Images | 34 | 546 |
+| Bing News | 10 | 319 |
+| Hacker News | 30 | 549 |
+| Arch Linux Wiki | 0 | 395 |
+| Bing Videos | 0 | 345 |
+| PyPI | 0 | 329 |
+
+No engine errors, foreign provenance or unresponsive engines in this run. Last three probes did not pass; repeated empty results warrant category-specific diagnosis, not a claim of provider outage.
+
+Next: do not rerun VM apply/retry or advance the VM checkout merely for this documentation commit (verify-edge requires exact applied revision). Transfer the protected family-only edge bundle and reviewed c003_edge.py from the applied revision over authenticated operator transport, configure the family DNS record at existing Caddy, execute edge apply with validated TLS/config and rollback; then run verify-edge on the Search VM. Independently test direct AI TLS using only the public CA and separately delivered yuki credential, nonauthorized source denial, family browser and category quality. No secrets in output. C003 not fully accepted yet.
 
 Historical C002U apply is retired once canonicalized; verify its receipt at the applied revision using scoped read-only Sentinel or operator output. Do not rerun earlier bootstrap/migrations. Previous image retained in compose.rollback-c002.yml for explicit rollback only. See deployment runbook. Do not use old settings template against current service.
 
 ## Remaining stages
 
-C003 family UI: implementation prepared, VM and edge acceptance pending; one family DNS name and actual Caddy/AI source addresses required; no AI DNS. C004 fail-closed routing; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
+C003 family UI: VM gate passed; Caddy, direct remote AI, browser and category acceptance pending; no AI DNS. C004 fail-closed routing; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
 
 ## History
 
