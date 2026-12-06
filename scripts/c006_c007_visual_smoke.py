@@ -17,7 +17,7 @@ C005=Path("/opt/tethys-search/scripts/c005.py")
 # Olgierd, CC BY 2.0, outdoors photograph (2019), not a catalog rendering.
 # https://commons.wikimedia.org/wiki/File:Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg
 # https://creativecommons.org/licenses/by/2.0/
-FIXTURE="https://upload.wikimedia.org/wikipedia/commons/4/47/Nalgene_Wide_Mouth_water_bottle_%2849126638208%29.jpg"
+FIXTURE="nalgene_public"
 
 def invoke(row,timeout=240):
     start=time.monotonic()
@@ -52,7 +52,7 @@ def main():
     if not report["checks"]["c005_before"]:
         print(json.dumps(report,sort_keys=True));return 1
     base={"operation":"visual_search","profile":"standard","providers":["yandex_cbir","bing_visual"],
-          "mode":"product","url":FIXTURE,"crop":[240,405,480,955],"max_results":10}
+          "mode":"product","fixture":FIXTURE,"crop":[240,405,480,955],"max_results":10}
     try:
         # Negative cases are rejected before network or parser operations.
         for key,row in (
@@ -76,13 +76,18 @@ def main():
         report["checks"]["known_brand_title_signal"]=any("nalgene" in x for x in names)
         report["checks"]["identity_not_overclaimed"]=bool(sample) and all(x.get("identity_verified") is False for x in sample)
         report["probes"]["public_bottle"]={"status":r.get("status"),"error":r.get("error"),
-                "providers":r.get("providers",[]),"matches":sample,"elapsed_ms":ms}
+                "providers":r.get("providers",[]),"acquisition":r.get("acquisition",[]),
+                "stage":r.get("stage"),"matches":sample,"elapsed_ms":ms}
     finally:
         report["checks"]["c005_after"]=verify_c005()
     required=("c005_before","c005_after","consent_denied","private_denied","unknown_provider_denied")
     if all(report["checks"].get(k) is True for k in required):
         if report["checks"].get("visual_candidates"):
             report["status"]="candidate_visual_results_manual_review_required"
+        elif report["probes"]["public_bottle"].get("error")=="visual_fixture_unavailable":
+            report["status"]="candidate_visual_fixture_unavailable"
+        elif report["probes"]["public_bottle"].get("stage")=="image_normalization":
+            report["status"]="candidate_visual_preprocessing_failed"
         else:
             report["status"]="candidate_visual_provider_unavailable"
     else:
