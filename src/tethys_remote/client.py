@@ -6,7 +6,6 @@ import json
 import re
 import ssl
 import time
-from pathlib import Path
 
 from tethys_evidence.gateway_wire import unique_pairs,bad_constant
 
@@ -49,7 +48,8 @@ class RemoteClient:
             conn.connect()
             conn.request("POST",path,body=body,headers={"Authorization":self._authorization,
                          "Content-Type":"application/json","Accept-Encoding":"identity","Connection":"close"})
-            conn.sock.settimeout(max(1,end-time.monotonic()))
+            tls_sock=conn.sock
+            tls_sock.settimeout(max(1,end-time.monotonic()))
             response=conn.getresponse()
             if response.status!=200:
                 return {"status":"rate_limited" if response.status==429 else "blocked" if response.status in (401,403) else "unavailable",
@@ -70,11 +70,8 @@ class RemoteClient:
                 left=end-time.monotonic()
                 if left<=0:
                     raise TimeoutError("response_deadline")
-                if conn.sock is not None:
-                    conn.sock.settimeout(left)
-                elif response.fp is not None:
-                    response.fp.raw._sock.settimeout(left)
-                part=response.read(min(65536,int(length)-len(data)))
+                tls_sock.settimeout(left)
+                part=response.read1(min(65536,int(length)-len(data)))
                 if not part:
                     raise ValueError("short_response")
                 data.extend(part)
