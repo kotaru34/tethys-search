@@ -193,7 +193,14 @@ def main():
         transport=Transport("standard",row["dns"],tuple(ipaddress.IPv4Network(x) for x in row["extra"]),
                             budget=Budget(35),domains=domains)
         request=row["request"]
-        result=fetch_public_image(request,transport) if isinstance(request,dict) and request.get("operation")=="fetch_public_image" else upload(request,transport)
+        if isinstance(request,dict) and request.get("operation")=="fetch_public_image":
+            result=fetch_public_image(request,transport)
+        else:
+            from .provider_policy import require_live_upload
+            if not isinstance(request,dict):
+                raise FetchError("invalid_request")
+            require_live_upload(request.get("provider"),request.get("api_key"))
+            result=upload(request,transport)
     except FetchError as exc:
         result={"status":"unavailable","error":exc.code}
     except (ValueError,TypeError,KeyError,RecursionError,ssl.SSLError,OSError,http.client.HTTPException):
