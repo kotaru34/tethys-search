@@ -1,10 +1,12 @@
 import sys
 import unittest
+from unittest.mock import patch, MagicMock
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 import c003_config as cfg
 import c003_edge as edge
+import c003
 
 VALUES = ("192.168.254.2","192.168.254.3","family.example.test","192.168.254.4")
 HASHES = {n:"$2y$10$"+"A"*53 for n in ("family1","family2")}
@@ -89,3 +91,28 @@ class C003ConfigTests(unittest.TestCase):
         self.assertEqual(new.count(edge.IMPORT.encode()),1)
         with self.assertRaises(edge.Gate):
             edge.render_candidate(new)
+
+class C003StartupTests(unittest.TestCase):
+    def test_wait_for_both_listeners_before_auth_probe(self):
+        sock = MagicMock()
+        with patch.object(c003.socket,"create_connection",side_effect=[ConnectionRefusedError(),sock,sock,sock]) as connect, \
+             patch.object(c003.time,"sleep") as sleep, patch.object(c003,"system",return_value=b"active") as system:
+            c003.wait_ingress()
+        self.assertEqual(connect.call_count,4)
+        sleep.assert_called_once_with(0.25)
+        system.assert_called_once_with("is-active",c003.SERVICE)
+
+    def test_timeout_without_listener(self):
+        with patch.object(c003.time,"monotonic",side_effect=[0,21]), \
+             patch.object(c003.socket,"create_connection") as connect:
+            with self.assertRaisesRegex(c003.base.GateError,"readiness timed out"):
+                c003.wait_ingress()
+        connect.assert_not_called()
+
+    def test_recovery_rejects_unrestored_attempt(self):
+        old={"revision":c003.RECOVERY_REVISION,"status":"failed","failed_stage":"local_acceptance",
+             "error_type":"ConnectionRefusedError","core_restored":False,"image":"fixture"}
+        with patch.object(c003,"safe_receipt",return_value=old), \
+             patch.object(c003.base,"image_ref",return_value="fixture"):
+            with self.assertRaisesRegex(c003.base.GateError,"not the supported restored"):
+                c003.recover_state()
