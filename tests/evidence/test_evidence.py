@@ -47,6 +47,13 @@ class LookupTests(unittest.TestCase):
     def test_budget(self):
         r=lookup("GPU", [row("https://example.com/","GPU "+"word "*200)],max_chars=300)
         self.assertLessEqual(r["evidence_chars"],300)
+    def test_late_passage(self):
+        text="\n\n".join(["Unrelated introduction."]*40+["Tesla V100 HBM2 capacity is 32 GB."])
+        result=lookup("Tesla V100 HBM2",[row("https://example.com/",text)])
+        self.assertIn("32 GB",result["evidence"][0]["excerpt"])
+    def test_duplicate_order_independent(self):
+        rows=[row("https://example.com/a?utm_source=x","GPU memory."),row("https://example.com/a","GPU memory capacity is 32 GB.")]
+        self.assertEqual(lookup("GPU memory",rows),lookup("GPU memory",list(reversed(rows))))
     def test_ukrainian(self):
         r=lookup("мережевий тунель", [row("https://example.com/","Мережевий тунель працює.")])
         self.assertEqual(r["status"],"ok")
