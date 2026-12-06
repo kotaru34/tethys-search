@@ -50,6 +50,16 @@ def main():
     git("-c","user.name=CI fixture","-c","user.email=fixture@example.invalid","commit","-qm","fixture")
     rev=git("rev-parse","HEAD")
     install.verify_c005=lambda:True
+    original_probe=install.probe
+    def diagnostic_probe(cfg):
+        checks,probes=original_probe(cfg)
+        if not all(checks.values()):
+            # This runner contains only generated public fake-operator data.
+            print(json.dumps({"checks":checks,"probes":probes}),flush=True)
+            log=sp.run(["journalctl","--no-pager","-n","40","-u",install.GATEWAY+".service","-u",install.BACKEND+".service"],capture_output=True,text=True)
+            print(log.stdout,flush=True)
+        return checks,probes
+    install.probe=diagnostic_probe
     try:
         report=install.apply(rev)
     except install.AcceptanceError as exc:
