@@ -1,6 +1,6 @@
-# C003 — VM and family edge gates passed; remote AI and ACL checks pending
+# C003 — VM, family edge and direct AI positive gates passed; negative ACL checks pending
 
-Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM and family HTTPS edge gates passed per operator receipts; remote AI and source ACL acceptance pending.
+Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM, family HTTPS edge and direct AI positive gates passed per operator evidence; negative source ACL acceptance pending.
 
 ## Active baseline
 
@@ -62,13 +62,13 @@ Operator receipt at 1acb787cfb11ac8b511f9a1824ae82b2192ec932, completed 15:39:43
 
 No engine errors, foreign provenance or unresponsive engines in this run. Last three probes did not pass; repeated empty results warrant category-specific diagnosis, not a claim of provider outage.
 
-Operator subsequently reported successful Caddy deployment and a working family HTTPS endpoint on 2026-12-06. The subsequent operator verify-edge receipt at applied revision 1acb787cfb11ac8b511f9a1824ae82b2192ec932 reports status edge_checked: two family accounts accepted, anonymous and cross-role denied, preferences HTML available, image proxy blocked. Local VM ingress evidence remains intact. Category/control timings and completed_utc are retained VM-stage values, not fresh edge probes. No independent Sentinel, remote AI, or negative-source test supplied. Next: do not rerun VM apply/retry or edge apply, or advance the VM checkout merely for this documentation commit (verify-edge requires exact applied revision). Independently test direct AI TLS using only the public CA and separately delivered yuki credential, nonauthorized source denial, family browser and category quality. No secrets in output. C003 not fully accepted yet.
+Operator subsequently reported successful Caddy deployment and a working family HTTPS endpoint on 2026-12-06. The subsequent operator verify-edge receipt at applied revision 1acb787cfb11ac8b511f9a1824ae82b2192ec932 reports status edge_checked: two family accounts accepted, anonymous and cross-role denied, preferences HTML available, image proxy blocked. Local VM ingress evidence remains intact. Category/control timings and completed_utc are retained VM-stage values, not fresh edge probes. Subsequent operator test from the approved AI host used curl with the transferred public CA, verified HTTPS without insecure mode, authenticated as yuki, and returned 10 JSON results from the selected Bing query (5520 response bytes). This is a successful direct client test, not yet Yuki MCP integration. No independent Sentinel or negative-source test supplied. Next: do not rerun VM apply/retry or edge apply, or advance the VM checkout merely for this documentation commit (verify-edge requires exact applied revision). Independently test nonauthorized source denial, cross-port source isolation, family browser and category quality. Transfer files through the operator workstation via authenticated SSH/SCP, not server-to-server SSH; preserve existing firewall boundaries. No secrets in output. C003 not fully accepted yet.
 
 Historical C002U apply is retired once canonicalized; verify its receipt at the applied revision using scoped read-only Sentinel or operator output. Do not rerun earlier bootstrap/migrations. Previous image retained in compose.rollback-c002.yml for explicit rollback only. See deployment runbook. Do not use old settings template against current service.
 
 ## Remaining stages
 
-C003 family UI: VM and formal Caddy edge gates passed per operator receipt; direct remote AI, browser/source ACL and category acceptance pending; no AI DNS. C004 fail-closed routing; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
+C003 family UI: VM and formal Caddy edge gates passed per operator receipt; direct remote AI positive test passed; browser/source ACL and category acceptance pending; no AI DNS. C004 fail-closed routing; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
 
 ## History
 
