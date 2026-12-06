@@ -61,6 +61,22 @@ def inventory_gate():
                  "native Wikipedia missing or disabled")
     return {"wikipedia_loaded": True, "wikidata_loaded": "wikidata" in names}
 
+def error_class(value):
+    text = str(value).lower()
+    for words, label in (
+        (("timeout", "timed out"), "timeout"),
+        (("captcha", "challenge"), "captcha"),
+        (("403", "forbidden", "access denied"), "forbidden"),
+        (("429", "too many requests", "rate limit"), "rate_limited"),
+        (("suspend",), "suspended"),
+        (("certificate", "ssl", "tls"), "tls"),
+        (("connection", "network", "resolve"), "network"),
+        (("http",), "http_error"),
+    ):
+        if any(word in text for word in words):
+            return label
+    return "other"
+
 def wiki_probe(engine, query, lang):
     start = time.monotonic()
     obj = quality.get_json("/search", {"q": query, "format": "json",
@@ -88,6 +104,8 @@ def wiki_probe(engine, query, lang):
     return {"engine": engine, "language": lang, "results": len(valid),
             "infoboxes": len(valid_boxes), "unresponsive": len(errors),
             "foreign_errors": foreign_errors, "foreign_results": foreign_results,
+            "error_classes": [error_class(e[1]) for e in errors
+                              if isinstance(e, (list, tuple)) and len(e) > 1 and e[0] == engine],
             "elapsed_ms": round((time.monotonic()-start)*1000), "status": "ok" if ok else "failed"}
 
 def wiki_gate(report=None):
