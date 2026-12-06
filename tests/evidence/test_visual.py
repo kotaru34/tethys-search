@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from unittest.mock import patch
 from tethys_search.fetch_transport import Transport
 from tethys_search.fetch_policy import FetchError
-from tethys_evidence.visual_normalize import yandex_results,bing_results,merge_visual
+from tethys_evidence.visual_normalize import yandex_results,bing_results,merge_visual,safe_schema
 from tethys_evidence.visual_transport import visual_upload,exchange
 
 DATA=b"\xff\xd8fixture\xff\xd9"
@@ -38,6 +38,26 @@ class NormalizationTests(unittest.TestCase):
     def test_bing_mode_isolation(self):
         self.assertEqual(len(bing_results(BING,"product")["matches"]),1)
         self.assertEqual(bing_results(BING,"duplicate")["matches"][0]["match_type"],"duplicate")
+    def test_schema_counts_without_values(self):
+        diagnostic={}
+        body=page({"cbirPreview":{"imageWidth":500,"imageExpired":False},
+                   "cbirMarketProducts":{"products":[{"url":"https://example.com/secret-token","title":"private title"}]},
+                   "cbirOcr":{"plainText":"private OCR","hasText":True},
+                   "untrusted_private_key":{"secret":"private value"}})
+        self.assertEqual(yandex_results(body,"product",diagnostic)["status"],"ok")
+        safe=safe_schema(diagnostic)
+        self.assertEqual(safe["state_objects"],1)
+        self.assertEqual(safe["sections"]["cbirMarketProducts"]["products"],{"kind":"list","count":1,"row_fields":["url","title"]})
+        self.assertNotIn("private",json.dumps(safe))
+        self.assertNotIn("secret",json.dumps(safe))
+    def test_schema_missing_and_challenge_diagnostics(self):
+        for body,error in ((b'<html><script>opaque</script></html>',"visual_schema_changed"),
+                           (b'<title>Are you not a robot?</title>',"provider_challenge")):
+            diagnostic={}
+            with self.assertRaisesRegex(FetchError,error):
+                yandex_results(body,"product",diagnostic)
+            self.assertEqual(diagnostic["state_objects"],0)
+            self.assertEqual(diagnostic["challenge"],error=="provider_challenge")
     def test_expired_image(self):
         with self.assertRaisesRegex(FetchError,"provider_image_unavailable"):
             yandex_results(page({"cbirPreview":{"imageWidth":0},"cbirSimilar":{"thumbs":[]}}),"visual_similarity")
@@ -118,6 +138,8 @@ class TransportTests(unittest.TestCase):
         method,path,headers,data=self.server.requests[0]
         self.assertEqual(method,"POST")
         self.assertEqual(headers["Host"],"yandex.com")
+        self.assertIn("cbir_page=products",path)
+        self.assertEqual(r["http_trace"][0]["page_schema"]["state_objects"],1)
         self.assertIn(b'name="upfile"; filename="image.jpg"',data)
         self.assertIn(DATA,data)
         self.assertNotIn("Cookie",headers)
@@ -137,7 +159,7 @@ class TransportTests(unittest.TestCase):
         self.assertEqual([x["http_status"] for x in r["http_trace"]],[302,303,200])
         self.assertNotIn("fixture1",json.dumps(r["http_trace"]))
     def test_redirect_loop_and_limit(self):
-        self.server.replies=[(302,{"Location":"/images/search?rpt=imageview"},b"")]
+        self.server.replies=[(302,{"Location":"/images/search?rpt=imageview&cbir_page=products"},b"")]
         with self.assertRaisesRegex(FetchError,"provider_redirect_loop"):
             visual_upload(req(),self.t)
         self.assertEqual(self.conn.call_count,1)
@@ -225,6 +247,17 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(r["matches"][0]["match_type"],"visual_similarity")
         self.assertIn(b"bcid_abcdefgh1234",self.server.requests[1][3])
         self.assertEqual(self.conn.call_count,2)
+    def test_bing_text_fallback_is_not_visual_result(self):
+        self.server.replies=[(302,{"Location":"/images/search?insightsToken=bcid_abcdefgh1234"},b""),
+                            (302,{"Location":"/search?q=visual+search&opaque=secret"},b"")]
+        with self.assertRaisesRegex(FetchError,"provider_text_search_redirect") as error:
+            visual_upload(req("bing_visual"),self.t)
+        trace=error.exception.visual_trace
+        self.assertEqual(trace[-1]["search_redirect_kind"],"visual_search_text")
+        self.assertEqual(self.conn.call_count,2)
+        self.assertNotIn("secret",json.dumps(trace))
+        result=merge_visual([{"provider":"bing_visual","status":"unavailable","error":"provider_text_search_redirect","http_trace":trace}],"product")
+        self.assertEqual(result["providers"][0]["http_trace"][-1]["redirect_path"],"text_search")
     def test_bing_signature_stop(self):
         self.server.replies=[(200,{"Content-Type":"text/html"},b"<title>Images</title>bcid_abcdefgh1234 imageSignature")]
         with self.assertRaisesRegex(FetchError,"provider_signature_required"):
