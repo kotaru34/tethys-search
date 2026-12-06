@@ -205,6 +205,22 @@ def tor_probe():
     except (ValueError,KeyError,TypeError):
         return False
 
+def worker_diagnostics():
+    rows={}
+    for role,name in NAMES.items():
+        try:
+            if not docker_id(name):
+                rows[role]={"exists":False}
+                continue
+            require(owned(name),"foreign worker")
+            state=json.loads(out("docker","inspect","--format","{{json .State}}",name))
+            rows[role]={"exists":True,"running":state.get("Running") is True,
+                        "oom_killed":state.get("OOMKilled") is True,
+                        "exit_code":int(state.get("ExitCode",-1))}
+        except (Gate,OSError,ValueError,TypeError,sp.TimeoutExpired):
+            rows[role]={"diagnostic_unavailable":True}
+    return rows
+
 def ready_http(role,timeout=90):
     _,_,w=cfg.HOST[role]
     until=time.monotonic()+timeout
