@@ -22,8 +22,11 @@ def public(raw):
     return str(a)
 
 def validate(raw):
-    if set(raw)!=KEYS or raw["router_fail_closed_confirmed"] is not True:
+    if set(raw)-{"mtu"}!=KEYS or raw["router_fail_closed_confirmed"] is not True:
         raise ValueError("explicit upstream router fail-closed confirmation required")
+    mtu=raw.get("mtu",1400)
+    if type(mtu) is not int or not 576<=mtu<=9000:
+        raise ValueError("invalid IPv4 path MTU")
     nic=raw["nic"]
     if not isinstance(nic,str) or not IFACE.fullmatch(nic) or nic in {"lo","docker0",*NS.values()} or nic.startswith("ts4"):
         raise ValueError("invalid dedicated interface")
@@ -39,7 +42,7 @@ def validate(raw):
     if any(ip.IPv4Address(d) in ip.IPv4Network(n) for n in blocked) or ip.IPv4Address(d) in a.network:
         raise ValueError("DNS cannot use local or blocked range")
     return {"nic":nic,"address":str(a),"gateway":str(g),"dns":d,"expected_exit":e,
-            "blocked_public":blocked,"router_fail_closed_confirmed":True}
+            "blocked_public":blocked,"router_fail_closed_confirmed":True,"mtu":mtu}
 
 def denied(v):
     # Include the transit subnet even when the operator uses globally numbered transit.
