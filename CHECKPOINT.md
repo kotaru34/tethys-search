@@ -6,7 +6,7 @@ Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator
 
 - Debian 13.8 guest, 4 vCPU, 6 GiB allocation, 24 GB disk; standard VirtIO NIC; Docker Engine 29.10.1 and Compose 5.8.1.
 - SearXNG 2026.12.6-8db8dcca1, source revision 8db8dcca1d56edcc537a5094384b6d32fa264ae4. Canonical Compose image ghcr.io/searxng/searxng@sha256:14f88ab9eea04b0ac5466d9b55bb6d8bb0cc513b016e24cc126fc095636ed583.
-- Operator applied C002U at 37a634c34445261c148fb44c57868966dd2da5a7 on 2026-12-06 11:57:42 UTC. New canonical Git pin records that existing live state; no extra deployment required. Live checkout still at applied revision until next approved command.
+- Operator applied C002U at 37a634c34445261c148fb44c57868966dd2da5a7 on 2026-12-06 11:57:42 UTC. New canonical Git pin records that existing live state; no extra deployment required. Operator subsequently fast-forwarded live checkout to the approved C002G revision a364057dc6a93512390afbcab4970cbe13d19efc; documentation-only commits do not require a rollout.
 - Native Wikimedia contact URL and list/infobox settings; Wikidata timeout 8 seconds; current settings template deploy/searxng/settings.wikidata.yml.example. Local secret and configuration unchanged by rollout.
 - Core 127.0.0.1:8080, 1536 MiB memory limit, persistent cache, no Valkey. No ingress, routing, proxy, inference or memory changes.
 
@@ -14,12 +14,22 @@ Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator
 
 [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md), [Wikimedia](docs/acceptance/C002W2-C002WD.md), [C002U](docs/acceptance/C002U.md). 52 offline tests passed; canary and production confirmed native DDG. Production tests: Bing 10 results/220 ms, Brave 6/898 ms, DDG 10/698 ms, Wikipedia EN/DE 133/111 ms, Wikidata sourced infobox/2820 ms; zero engine errors or foreign provenance in tested queries. Independent post-upgrade Sentinel verification pending. Yahoo and Mwmbl had passed earlier image but not retested at this stage. No aggregate load or latency guarantee.
 
-## Next action — C002G
+## C002G — completed, Google unresolved (operator evidence)
 
-Ten-route research and one-shot test matrix prepared: [Google recovery matrix](docs/google-ten-route-audit.md). Native source patch #6892 already present; exact blob verified against pinned source. CI separate independent parser tests. Run approved scripts/google_matrix.py apply; no production mutation, three working controls and one ordinary native Google query on newly promoted image; second only on success. Other routes explicitly distinguished as offline, unsupported or requiring authorized access. No claims of live success before evidence. C002Q remains open.
+Operator ran the approved revision a364057dc6a93512390afbcab4970cbe13d19efc on 2026-12-06; receipt completed 12:21:44 UTC. Status: google_unresolved. All 58 offline tests passed, zero failures/errors/skips. Production unchanged according to runner identity/config fingerprint gate. Image remains the canonical C002U digest above. Evidence supplied by operator; independent Sentinel verification not performed.
 
+| Engine | Results | Elapsed ms | Status |
+| --- | ---: | ---: | --- |
+| Bing | 10 | 333 | ok |
+| DuckDuckGo | 10 | 630 | ok |
+| Brave | 6 | 941 | ok |
+| Google | 0 | 544 | forbidden, unresponsive |
 
-Google remains unaccepted: previous pinned version returned HTTP 403, browser challenge. Google adapter unchanged by PR #7027; latest upstream issue #6835 remains open. DDGS 9.16.1 explicitly disabled Google. Review a genuine applicable upstream maintenance fix or supported provider access before a new targeted test; do not equate aggregate quality with Google success. Native DDG now passes; DDG Web variant previously returned 202 and is not accepted. Do not retry rejected access or misattribute results. See [recovery](docs/google-ddg-recovery.md). Preserve accepted image/config and actual provenance.
+All four probes used English; zero foreign results/errors. Native Google source blob afa863a4f9a7e5ae680a0e76e39df228a24d1a56 verified. Second Google query not run after first failed. DDGS Google disabled; Whoogle retired; Googler, googlesearch-python and OpenSERP evaluated separately in parser CI, not as live VM fixes. Startpage, Ecosia, CSE and partner access not live-tested. See [Google recovery matrix](docs/google-ten-route-audit.md). The ten-route investigation is not ten live fixes.
+
+## Next decision — C002Q remains open
+
+Preserve accepted production image/config; no repeat of the rejected native query at the same baseline. Review a genuinely applicable upstream fix or supported provider access before another targeted Google test. Alternatively, operator may explicitly defer Google and authorize C003 with the accepted providers; current C003 gate is not changed by this evidence update. No inferred IP-block diagnosis, provider substitution, or aggregate latency guarantee.
 
 Historical C002U apply is retired once canonicalized; verify its receipt at the applied revision using scoped read-only Sentinel or operator output. Do not rerun earlier bootstrap/migrations. Previous image retained in compose.rollback-c002.yml for explicit rollback only. See deployment runbook. Do not use old settings template against current service.
 
