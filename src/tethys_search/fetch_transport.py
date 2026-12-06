@@ -160,7 +160,12 @@ class Transport:
             conn.request(method,t.path,headers={"Host":t.host,
                 "User-Agent":"Mozilla/5.0 (compatible; TethysSearch/1.0; retrieval)",
                 "Accept":"*/*","Accept-Encoding":"gzip, identity","Connection":"close"})
-            resp=conn.getresponse()
+            # HTTPConnection.getresponse closes the underlying socket early on
+            # Connection: close responses; retain it for deadline-controlled reads.
+            resp=http.client.HTTPResponse(sock,method=method)
+            resp.begin()
+            if sum(len(k)+len(v) for k,v in resp.getheaders())>65536:
+                raise FetchError("header_budget")
             headers={}
             for k,v in resp.getheaders():
                 k=k.lower()
@@ -178,6 +183,9 @@ class Transport:
                 raise FetchError("unsupported_content_encoding")
             inflater=zlib.decompressobj(31 if enc=="gzip" else 15) if enc in ("gzip","deflate") else None
             length=resp.getheader("Content-Length")
+            transfer=resp.getheader("Transfer-Encoding","").strip().lower()
+            if transfer not in ("","chunked") or (transfer and length is not None):
+                raise FetchError("ambiguous_framing")
             if length is not None:
                 try:
                     if int(length)<0 or int(length)>limit:
@@ -206,6 +214,8 @@ class Transport:
                 body.extend(part)
                 if len(body)>limit:
                     raise FetchError("body_budget")
+            if length is not None and wire!=int(length):
+                raise FetchError("incomplete_body")
             if inflater and not inflater.eof:
                 raise FetchError("invalid_compression")
             return Reply(t.url,resp.status,headers,bytes(body))
