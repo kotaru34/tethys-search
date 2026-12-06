@@ -205,7 +205,7 @@ def namespace_gates(v):
         require(rt.out("docker","inspect","--format","{{.HostConfig.NetworkMode}}",rt.NAMES[role])=="none",
                 role+" Docker network mode changed")
     routes=json.loads(rt.out("ip","-n",u,"-j","-4","route","show","default"))
-    require(len(routes)==1 and routes[0].get("metrics",{}).get("mtu",routes[0].get("mtu"))==v["mtu"],"uplink default route MTU differs")
+    require(len(routes)==1 and rt.route_mtu(routes[0])==v["mtu"],"uplink default route MTU differs")
     checks["path_mtu"]=v["mtu"]
     require(route_absent(t,"1.1.1.1"),"Tor worker has direct IPv4 route")
     require(route_absent(t,v["dns"]),"Tor worker can route to direct DNS")
