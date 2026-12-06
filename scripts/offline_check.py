@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run the offline suite and emit a machine-readable result without raw traces."""
+import contextlib
 import json
 from pathlib import Path
 import re
@@ -27,7 +28,8 @@ def summary(result):
 
 def main():
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"), pattern="test_*.py")
-    result = unittest.TextTestRunner(stream=sys.stderr, verbosity=2).run(suite)
+    with contextlib.redirect_stdout(sys.stderr):
+        result = unittest.TextTestRunner(stream=sys.stderr, verbosity=2).run(suite)
     report = summary(result)
     print(json.dumps(report, sort_keys=True), flush=True)
     return 0 if report["status"] == "passed" else 1
