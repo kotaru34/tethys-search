@@ -78,15 +78,16 @@ class OperatorBackend:
         self.deadline=deadline
         self.failed=False
 
+    def begin(self):
+        # Create BEFORE spawning: unexpected service death retains the marker.
+        # No automatic clearing on daemon restart or operator timeout.
+        fd=os.open(self.fault,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"w") as f:
+            f.write("operator_inflight_or_review_required\n")
     def latch(self):
-        # Root-only fixed path; never clear automatically on daemon restart.
         self.failed=True
-        try:
-            fd=os.open(self.fault,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
-            with os.fdopen(fd,"w") as f:
-                f.write("operator_review_required\n")
-        except OSError:
-            pass
+    def finish(self):
+        self.fault.unlink()
 
     def check_revision(self):
         require(os.geteuid()==0)
@@ -112,6 +113,11 @@ class OperatorBackend:
         # communicate() captures only that bounded output, not raw network bodies.
         process=None
         try:
+            self.begin()
+        except OSError:
+            self.latch()
+            return {"status":"unavailable","error":"operator_review_required"}
+        try:
             process=sp.Popen(["/usr/bin/python3","-I","-B",str(OPERATOR)],cwd="/",env=ENV,
                              stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL,start_new_session=True)
             out,_=process.communicate(json.dumps(row,ensure_ascii=True,separators=(",",":")).encode("ascii"),
@@ -121,6 +127,11 @@ class OperatorBackend:
             result=json.loads(out)
             if not isinstance(result,dict) or not isinstance(result.get("status"),str):
                 raise ValueError("operator_protocol")
+            if result.get("error") in ("operator_failed","worker_runtime_failed","upload_process_remains_guard_retained",
+                                       "stale_guard_review","standard_core_changed","network_preflight"):
+                self.latch()
+                return {"status":"unavailable","error":"operator_review_required"}
+            self.finish()
             return result
         except (OSError,ValueError,TypeError,RecursionError,sp.SubprocessError):
             # A killed operator may leave a transient systemd job/guard.
