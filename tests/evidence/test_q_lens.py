@@ -54,3 +54,13 @@ class LensTests(unittest.TestCase):
         for change in ({"profile":"private"},{"consent":False},{"sha256":"wrong"}):
             with self.assertRaises(FetchError):
                 visual_upload(row|change,Mock())
+
+    def test_exact_card_title_outside_anchor_and_outbound_wrapper(self):
+        raw=b'<div class="YxbOwd"><a class="ngTNl" href="/url?q=https%3A%2F%2Fsite.example.org%2Fphoto"><img src="x"></a><div class="ZhosBf">Original photo</div></div>'
+        r=normalize(parse_page(raw),"duplicate",True)
+        self.assertEqual(r["matches"][0]["source_url"],"https://site.example.org/photo")
+        self.assertEqual(r["matches"][0]["title"],"Original photo")
+    def test_generic_google_result_parameter_not_admitted(self):
+        with self.assertRaises(FetchError):
+            result_location(UPLOAD,"https://www.google.com/search?q=visual&ep=x")
+        self.assertEqual(result_location(UPLOAD,"https://lens.google.com/search?p=opaque"),"https://lens.google.com/search?p=opaque")

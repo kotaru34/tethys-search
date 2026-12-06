@@ -233,7 +233,9 @@ def lens_probe(c):
                 denied.append(False)
         result=operator.visual_search({"operation":"visual_search","profile":"standard","providers":["google_lens"],
                    "mode":"product","fixture":"nalgene_public","consent":True,"crop":[240,405,480,955],"max_results":10})
-        return {"negative_checks":all(denied),"status":result.get("status"),"error":result.get("error"),
+        from tethys_quality.visual_discovery import suggestions
+        market=suggestions("Nalgene wide mouth water bottle",result.get("matches",[])+result.get("source_evidence",[]))
+        return {"negative_checks":all(denied),"status":result.get("status"),"error":result.get("error"),"market_queries":market,
                 "providers":result.get("providers",[]),"acquisition":result.get("acquisition",[]),
                 "matches":result.get("matches",[])[:5],"image_hints":result.get("image_hints",[])[:3],
                 "identity_verified":False}

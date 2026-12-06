@@ -30,11 +30,23 @@ def result_location(base,raw):
     # Reject generic Google text search redirects. Lens navigation must
     # carry provider-issued image-search state; never manufacture it.
     params=parse_qs(p.query,max_num_fields=100)
-    if not any(k in params for k in ("vsrid","lns_surface","lns_mode","vsint","visual_query","gsessionid","image_url","ep","re","sbi")):
+    if not any(k in params for k in ("vsrid","lns_surface","lns_mode","vsint","visual_query","gsessionid","image_url","sbi")) and not (t.host=="lens.google.com" and "p" in params):
         raise FetchError("provider_text_search_redirect")
     return t.url
 
 def source(raw):
+    # Decode only a known Google outbound-link wrapper; never visit it.
+    if isinstance(raw,str):
+        try:
+            p=urlsplit(urljoin("https://www.google.com/",raw))
+            if p.scheme=="https" and p.hostname=="www.google.com" and p.path=="/url" and not p.username and not p.password and p.port in (None,443):
+                fields=parse_qs(p.query,max_num_fields=40)
+                choices=fields.get("q",[])+fields.get("url",[])
+                if len(choices)!=1 or not choices[0].startswith(("http://","https://")):
+                    return None
+                raw=choices[0]
+        except ValueError:
+            return None
     url=source_url(raw)
     if not url:
         return None
@@ -60,7 +72,8 @@ class LensParser(HTMLParser):
         self.page_title_depth=None
         self.scripts=0
         self.known_cards=0
-        self.related=[]
+        self.exact_card=None
+        self.exact_title_depth=None
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
         cls=set((attrs.get("class") or "").split())
@@ -76,6 +89,10 @@ class LensParser(HTMLParser):
                 self.flags.add("consent")
             if "accounts.google" in action:
                 self.flags.add("login")
+        if "YxbOwd" in cls and self.exact_card is None:
+            self.exact_card={"depth":len(self.stack),"href":None,"title":[]}
+        if self.exact_card is not None and "ZhosBf" in cls:
+            self.exact_title_depth=len(self.stack)
         if tag=="a":
             href=attrs.get("href")
             if isinstance(href,str) and len(href)<=4096:
@@ -87,7 +104,11 @@ class LensParser(HTMLParser):
                             self.tabs.setdefault(tab[0],href)
                 except ValueError:
                     pass
-            if cls.intersection(("LBcIee","ngTNl")):
+            if "ngTNl" in cls and self.exact_card is not None:
+                self.known_cards+=1
+                if self.exact_card["href"] is None:
+                    self.exact_card["href"]=href
+            elif cls.intersection(("LBcIee","ngTNl")):
                 self.known_cards+=1
                 self.anchor={"href":href,"kind":"duplicate" if "ngTNl" in cls else "visual_similarity","depth":len(self.stack)}
                 self.title=[]
@@ -107,6 +128,8 @@ class LensParser(HTMLParser):
             self.page_title.append(data[:300])
         if self.anchor is not None and self.title_depth is not None and len(self.title)<64:
             self.title.append(data[:500])
+        if self.exact_card is not None and self.exact_title_depth is not None and len(self.exact_card["title"])<64:
+            self.exact_card["title"].append(data[:500])
     def handle_endtag(self,tag):
         if tag in VOID or tag not in self.stack:
             return
@@ -120,6 +143,13 @@ class LensParser(HTMLParser):
                 self.rows.append((self.anchor["href"],self.anchor["kind"],clean_text(" ".join(self.title))))
             self.anchor=None
             self.title_depth=None
+        if self.exact_title_depth is not None and i<=self.exact_title_depth:
+            self.exact_title_depth=None
+        if self.exact_card is not None and i<=self.exact_card["depth"]:
+            if len(self.rows)<60:
+                self.rows.append((self.exact_card["href"],"duplicate",clean_text(" ".join(self.exact_card["title"]))))
+            self.exact_card=None
+            self.exact_title_depth=None
         del self.stack[i:]
 
 def parse_page(raw):
@@ -193,7 +223,7 @@ def lens(transport,data,mode,trace):
     tab=TAB[mode]
     verified=parse_qs(urlsplit(url).query,max_num_fields=100).get("udm")==[tab]
     if not verified and tab in page.tabs:
-        nxt=result_location(url,page.tabs[tab])
+        nxt=result_location("https://www.google.com/",page.tabs[tab])
         if parse_qs(urlsplit(nxt).query,max_num_fields=100).get("udm")!=[tab] or nxt in visited or gets>=3:
             raise FetchError("provider_redirect_budget")
         url=nxt
