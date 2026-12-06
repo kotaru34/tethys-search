@@ -192,9 +192,13 @@ def probe(cfg):
     try:
         checks["pdf_cross_chat_denied"]=model(row,"other")["status"]=="invalid_request"
         result=model(row)
+        probes["pdf"]={"status":result["status"],"page_count":result.get("page_count")}
+        if "error" in result:
+            probes["pdf"]["error"]=result["error"]
         checks["pdf_parsed"]=result["status"]=="ok" and result.get("page_count")==1
     finally:
         checks["pdf_removed"]=consent("attachment_remove",{"profile":"standard","attachment_id":aid})["status"]=="ok"
+    probes["services"]={name:{k:prop(name,k) for k in ("ActiveState","SubState","Result","ExecMainStatus","MainPID")} for name in SERVICES}
     checks["service_isolation"]=service_check(cfg)
     checks["no_backend_fault"]=not os.path.lexists(FAULT)
     if not all(checks.values()):
