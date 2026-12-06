@@ -89,6 +89,14 @@ class AttachmentTests(unittest.TestCase):
         self.assertEqual((r.width,r.height),(32,24))
         self.assertEqual(len(r.sha256),64)
         self.assertEqual(len(r.dhash),16)
+    def test_object_crop(self):
+        buf=io.BytesIO()
+        Image.new("RGB",(100,80),"red").save(buf,"JPEG")
+        result=sanitize_image(buf.getvalue(),[100,250,600,750])
+        self.assertEqual((result.width,result.height),(50,40))
+        for bad in ([0,0,10,10],[100,0,50,1000],[0,0,1001,1000],[0,False,1000,1000]):
+            with self.assertRaisesRegex(AttachmentError,"invalid_crop"):
+                sanitize_image(buf.getvalue(),bad)
     def test_invalid_image(self):
         with self.assertRaises(AttachmentError):
             sanitize_image(b"not an image")
