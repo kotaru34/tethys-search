@@ -46,5 +46,16 @@ class UpstreamCandidateTests(unittest.TestCase):
                 request.assert_called_once_with("/search",{"q":"FreeBSD","format":"json",
                     "language":"en","engines":"duckduckgo"})
 
+    def test_candidate_compose_only_changes_image(self):
+        u.validate_compose()
+
+    def test_promotion_uses_exact_compose_and_image(self):
+        with patch.object(u.base,"run") as run, patch.object(u.base.smoke,"ready"), \
+                patch.object(u.base,"inspect_core",return_value="new-core") as inspect:
+            self.assertEqual(u.promote(),"new-core")
+            run.assert_called_once_with(["docker","compose","-f",str(u.UPSTREAM_COMPOSE),
+                "up","-d","--no-deps","--force-recreate","--pull","never","core"],timeout=180)
+            inspect.assert_called_once_with(expected_image=u.PIN)
+
 if __name__=="__main__":
     unittest.main()
