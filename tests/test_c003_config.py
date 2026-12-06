@@ -116,3 +116,24 @@ class C003StartupTests(unittest.TestCase):
              patch.object(c003.base,"image_ref",return_value="fixture"):
             with self.assertRaisesRegex(c003.base.GateError,"not the supported restored"):
                 c003.recover_state()
+
+    def test_auth_runtime_is_separate_from_private_configuration(self):
+        rendered=cfg.nginx_config(*VALUES)
+        for role in ("family","ai"):
+            self.assertIn("auth_basic_user_file "+cfg.AUTH_RUNTIME+"/"+role+".htpasswd;",rendered)
+            self.assertNotIn("auth_basic_user_file "+cfg.STATE+"/"+role+".htpasswd;",rendered)
+            self.assertIn("/usr/sbin/runuser -u www-data -- /usr/bin/test -r "+cfg.AUTH_RUNTIME+"/"+role+".htpasswd",c003.UNIT_TEXT)
+        self.assertIn("RuntimeDirectoryMode=0755",c003.UNIT_TEXT)
+        self.assertNotIn("RuntimeDirectoryMode=",c003.legacy_unit())
+        self.assertIn("auth_basic_user_file "+cfg.STATE+"/family.htpasswd;",c003.legacy_nginx(VALUES))
+
+    def test_auth_recovery_exact_receipt(self):
+        old={"revision":c003.AUTH_RECOVERY_REVISION,"status":"failed","failed_stage":"local_acceptance",
+             "error_type":"GateError","reason":"AI credentials accepted by family UI","core_restored":True}
+        self.assertTrue(c003.supported_recovery(old))
+        self.assertFalse(c003.supported_recovery(dict(old,reason="unrelated failure")))
+        self.assertFalse(c003.supported_recovery(dict(old,core_restored=False)))
+
+    def test_status_gate_reports_real_http_code(self):
+        with self.assertRaisesRegex(c003.base.GateError,"expected HTTP 401, got 500"):
+            c003.expect_status(500,401,"fixture")
