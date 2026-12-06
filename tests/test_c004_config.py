@@ -2,12 +2,14 @@ import ipaddress
 import sys
 import tempfile
 import unittest
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 import c004_config as cfg
 import c004_runtime as rt
+import c004
 import c003_config
 
 RAW={"nic":"ens19","address":"192.0.2.2/30","gateway":"192.0.2.1",
@@ -110,3 +112,37 @@ class C004Tests(unittest.TestCase):
     def test_path_mtu_default_and_validation(self):
         self.assertEqual(cfg.validate(RAW)["mtu"],1400)
         self.assertEqual(cfg.validate(dict(RAW,mtu=1280))["mtu"],1280)
+
+class C004HTTPTests(unittest.TestCase):
+    def test_http_status_is_not_confused_with_transport_failure(self):
+        for code,exitcode,expected in ((403,0,403),(500,0,500),(0,28,0),(200,0,200)):
+            body=b'{"results":[]}'
+            tail=("\nC004HTTP:%03d\t0.125\tapplication/json; charset=utf-8"%code).encode()
+            row,raw=c004.parse_http(subprocess.CompletedProcess([],exitcode,body+tail,b""),"private","fixture")
+            self.assertEqual(row["http_status"],expected)
+            self.assertEqual(row["curl_exit"],exitcode)
+            self.assertEqual(row["elapsed_ms"],125)
+            self.assertEqual(raw,body)
+
+    def test_missing_status_trailer_fails_closed(self):
+        row,_=c004.parse_http(subprocess.CompletedProcess([],7,b"",b""),"tor","fixture")
+        self.assertEqual(row["http_status"],0)
+        self.assertFalse(row["json_content"])
+
+    def test_http_probe_keeps_status_without_body(self):
+        p=subprocess.CompletedProcess([],0,b"private error text\nC004HTTP:500\t0.020\ttext/html",b"")
+        report={}
+        with patch.object(rt,"call",return_value=p),patch.object(c004,"report_save"):
+            with self.assertRaisesRegex(c004.base.GateError,"private config HTTP 500 curl exit 0"):
+                c004.profile_get("private","/config",report,"config")
+        self.assertNotIn("private error text",str(report))
+        self.assertEqual(report["http_probes"][0]["http_status"],500)
+
+    def test_recovery_exact_attempt(self):
+        old={"checkpoint":"C004","revision":c004.RECOVERY_REV,"status":"failed","failed_stage":"search",
+             "error_type":"GateError","reason":"private local core HTTP probe failed",
+             "service_stopped":True,"standard_unchanged":True,
+             "checks":{"tor_exit_verified":True,"private_exit_expected":True}}
+        self.assertTrue(c004.supported_recovery(old))
+        self.assertFalse(c004.supported_recovery(dict(old,service_stopped=False)))
+        self.assertFalse(c004.supported_recovery(dict(old,reason="unrelated error")))
