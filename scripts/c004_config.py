@@ -43,7 +43,8 @@ def validate(raw):
 
 def denied(v):
     # Include the transit subnet even when the operator uses globally numbered transit.
-    return ", ".join(sorted(set(DENIED)|set(v["blocked_public"])|{str(ip.IPv4Interface(v["address"]).network)}))
+    ranges=set(DENIED)|set(v["blocked_public"])|{str(ip.IPv4Interface(v["address"]).network)}
+    return ", ".join(str(n) for n in ip.collapse_addresses(ip.IPv4Network(x) for x in ranges))
 
 def host_rules(standard_bridge):
     if not IFACE.fullmatch(standard_bridge):
@@ -52,17 +53,19 @@ def host_rules(standard_bridge):
     for role,(dev,h,w) in HOST.items():
         ports.append(f'iifname "{dev}" ip saddr {w} ip daddr {h} ct state established accept')
     inbound="\n        ".join(ports)
-    outbound="\n        ".join(f'oifname "{dev}" ip saddr {h} ip daddr {w} tcp dport 8080 accept' for dev,h,w in HOST.values())
+    outbound="\n        ".join(f'oifname "{dev}" ip saddr {h} ip daddr {w} meta skuid 0 tcp dport 8080 accept' for dev,h,w in HOST.values())
     return f"""table inet tethys_c004 {{
     chain input {{
         type filter hook input priority -20; policy accept;
         {inbound}
         iifname {{ "ts4ph", "ts4th" }} counter drop
+        iifname "{standard_bridge}" meta nfproto ipv6 counter reject with icmpv6 type admin-prohibited
     }}
     chain output {{
         type filter hook output priority -20; policy accept;
         {outbound}
         oifname {{ "ts4ph", "ts4th" }} counter drop
+        oifname "{standard_bridge}" meta nfproto ipv6 counter drop
     }}
     chain forward {{
         type filter hook forward priority -20; policy accept;
