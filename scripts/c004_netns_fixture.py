@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
+import tarfile
 import subprocess as sp
 import sys
 import tempfile
@@ -13,6 +15,7 @@ import c004_config as cfg
 import c004_runtime as rt
 
 UP="ts4-fixture-up"
+IMAGE="tethys-c004-fixture:local"
 V=cfg.validate({"nic":"fixturewan","address":"192.0.2.2/30","gateway":"192.0.2.1",
     "dns":"9.9.9.9","expected_exit":"93.184.216.34","blocked_public":[],
     "router_fail_closed_confirmed":True})
@@ -57,6 +60,31 @@ def local(url,user=None):
     return rt.call(*prefix,"curl","-q","--silent","--fail","--noproxy","*","--proxy","",
                    "--max-time","3",url,check=False).returncode
 
+def build_worker_fixture(directory):
+    # Local static executable only; no external container registry needed by CI.
+    root=Path(directory)/"rootfs"
+    (root/"bin").mkdir(parents=True)
+    busybox=Path(shutil.which("busybox")).resolve()
+    shutil.copyfile(busybox,root/"bin/busybox")
+    (root/"bin/busybox").chmod(0o755)
+    for name in ("sh","sleep","cat","httpd","wget"):
+        (root/"bin"/name).symlink_to("busybox")
+    archive=Path(directory)/"rootfs.tar"
+    with tarfile.open(archive,"w") as tar:
+        tar.add(root/"bin",arcname="bin")
+    rt.call("docker","import",str(archive),IMAGE,timeout=60)
+    rt.STATE=Path(directory)/"state"
+    rt.RUN=Path(directory)/"run"
+    rt.STATE.mkdir()
+    rt.RUN.mkdir()
+    rt.RUN.chmod(0o755)
+    for role in cfg.HOST:
+        p=rt.STATE/role
+        (p/"settings").mkdir(parents=True)
+        (p/"settings").chmod(0o755)
+        rt.settings_file(p/"settings/index.html","fixture",0o644)
+        rt.settings_file(p/"secret.env","FIXTURE=1\n")
+
 def main():
     require(os.geteuid()==0,"isolated root CI runner required")
     require(UP not in rt.namespaces(),"fixture collision")
@@ -75,12 +103,15 @@ def main():
                 rt.nip(UP,"addr","add",addr+"/32","dev","lo")
             rt.clean_start(V)
             prepared=True
-            for ns in cfg.NS.values():
-                rt.ip("netns","add",ns)
+            build_worker_fixture(directory)
+            for role in cfg.HOST:
+                rt.setup_worker(role,IMAGE,["/bin/httpd","-f","-p","8080","-h","/etc/searxng"],V)
+            rt.ip("netns","add",cfg.NS["uplink"])
             rt.setup_probe_dns(V)
             rt.wire(V,"fixturebr0")
             for role in cfg.HOST:
-                processes.append(http(cfg.NS[role],cfg.HOST[role][2],8080))
+                rt.settings_file(rt.RUN/role/"ready","ready\n",0o444)
+                require(rt.out("docker","inspect","--format","{{.HostConfig.NetworkMode}}",rt.NAMES[role])=="none","Docker network mode")
             processes.append(http(None,cfg.HOST["private"][1],8080))
             processes.append(http(cfg.NS["uplink"],cfg.TRANSIT["tor"][1],9050))
             processes.append(spawn(UP,sys.executable,"-c",SERVER))
@@ -97,6 +128,8 @@ def main():
             require(rt.curl_ns("private","http://"+cfg.HOST["private"][1]+":8080/",3).returncode!=0,"worker host initiation")
             require(rt.curl_ns("private","http://93.184.216.34/",3).returncode==0,"private public TCP route")
             require(rt.curl_ns("private","http://fixture.example/",3).returncode==0,"private DNS route")
+            result=rt.call("docker","exec",rt.NAMES["private"],"/bin/wget","-T","4","-qO-","http://fixture.example/",timeout=10)
+            require(result.stdout==b"fixture","actual Docker worker DNS/TCP route")
             require(rt.curl_ns("private","http://192.0.2.1/",3).returncode!=0,"private transit/local SSRF block")
             sock="http://"+cfg.TRANSIT["tor"][1]+":9050/"
             require(rt.curl_ns("tor",sock,3).returncode==0,"Tor worker SOCKS TCP reachability")
@@ -117,7 +150,7 @@ def main():
             torrc.write_text(cfg.torrc(Path(directory)/"tor-data"))
             rt.call("tor","--verify-config","-f",str(torrc))
             print(json.dumps({"status":"passed","synthetic_uplink_only":True,"nftables_real":True,
-                              "private_tcp_dns_nat":True,"packet_capture":True,"root_only_host_ingress":True,
+                              "private_tcp_dns_nat":True,"docker_network_none":True,"packet_capture":True,"root_only_host_ingress":True,
                               "private_ssrf_local_block":True,"tor_direct_denied":True,
                               "tor_socks_tcp_only":True,"local_route_loss":True,"torrc_parse":True},sort_keys=True))
         finally:
@@ -130,6 +163,8 @@ def main():
                     p.wait(timeout=10)
             if prepared:
                 rt.cleanup(V)
+            if rt.call("docker","image","inspect",IMAGE,check=False).returncode==0:
+                rt.call("docker","image","rm",IMAGE,timeout=30)
             if rt.call("ip","link","show","dev","fixturewan",check=False).returncode==0:
                 rt.ip("link","del","fixturewan")
             if UP in rt.namespaces():
