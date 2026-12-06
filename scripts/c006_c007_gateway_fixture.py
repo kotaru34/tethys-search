@@ -38,7 +38,7 @@ def available_uids():
                     break
         except (OSError,ValueError):
             continue
-    chosen=[i for i in range(61000,62000) if i not in used][:4]
+    chosen=[i for i in range(60000,61000) if i not in used][:4]
     require(len(chosen)==4,"fixture_uid_capacity")
     return chosen
 
