@@ -1,6 +1,6 @@
-# C003 — VM, family edge, direct AI and workstation isolation gates passed
+# C004 — IPv4-only candidate tested in CI; live private transit apply pending
 
-Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM, family HTTPS edge, direct AI positive and unauthorized workstation TCP denial gates passed per operator evidence; cross-port source isolation and category review remain open.
+Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM, family HTTPS edge, direct AI positive and unauthorized workstation TCP denial gates passed per operator evidence; cross-port source isolation and category review remain open. Operator explicitly selected IPv4-only C004 and authorized the full implementation batch.
 
 ## Active baseline
 
@@ -8,7 +8,7 @@ Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator
 - SearXNG 2026.12.6-8db8dcca1, source revision 8db8dcca1d56edcc537a5094384b6d32fa264ae4. Canonical Compose image ghcr.io/searxng/searxng@sha256:14f88ab9eea04b0ac5466d9b55bb6d8bb0cc513b016e24cc126fc095636ed583.
 - Operator applied C002U at 37a634c34445261c148fb44c57868966dd2da5a7 on 2026-12-06 11:57:42 UTC. New canonical Git pin records that existing live state; no extra deployment required. Operator subsequently fast-forwarded live checkout to the approved C002G revision a364057dc6a93512390afbcab4970cbe13d19efc; documentation-only commits do not require a rollout.
 - Native Wikimedia contact URL and list/infobox settings; Wikidata timeout 8 seconds; current settings template deploy/searxng/settings.wikidata.yml.example. Local secret and configuration unchanged by rollout.
-- Core 127.0.0.1:8080, 1536 MiB memory limit, persistent cache, no Valkey. Dedicated C003 nginx TLS ingress and scoped nftables active per operator receipt; core remains loopback-only. No Caddy, routing, inference or memory changes yet.
+- Core 127.0.0.1:8080, 1536 MiB memory limit, persistent cache, no Valkey. Dedicated C003 nginx TLS ingress and scoped nftables active per operator receipt; core remains loopback-only. Family Caddy endpoint operational; no private routing, inference or memory changes yet.
 
 ## Accepted operator evidence
 
@@ -66,9 +66,17 @@ Operator subsequently reported successful Caddy deployment and a working family 
 
 Historical C002U apply is retired once canonicalized; verify its receipt at the applied revision using scoped read-only Sentinel or operator output. Do not rerun earlier bootstrap/migrations. Previous image retained in compose.rollback-c002.yml for explicit rollback only. See deployment runbook. Do not use old settings template against current service.
 
+## C004 — IPv4-only private/Tor candidate
+
+Operator instructed that IPv6 is unsupported and must fail explicitly. No IPv6 route support, no global host/router changes. Existing standard C003 service is preserved. [Runbook](docs/c004-ipv4-profiles.md): dedicated unmanaged second NIC, existing private transit/VPS tunnel, two Docker network-none workers from the already installed pinned SearXNG image, separate root-only state and tmpfs caches, scoped nftables, host-only root access, Tor SOCKS via private transit. No private/Tor endpoint published to Caddy or AI yet. No direct server-to-server SSH, file transfer through operator workstation only.
+
+Candidate code revision 1ebd13f86df07df1ba294fb5fdf66fc3ae625002 passed both [offline suite](https://github.com/kotaru34/tethys-search/actions/runs/47674441890) and [C004 synthetic integration](https://github.com/kotaru34/tethys-search/actions/runs/47674441933): 82 tests, zero failures/errors/skips; real Docker network-none, namespace/nftables, synthetic TCP/DNS/NAT packet capture, root-only local admission, private local destination deny, Tor direct deny/SOCKS TCP only, route loss, Tor config parser and cleanup. Earlier CI found and fixed an nft protocol expression, packet capture flush timing, and asynchronous veth removal race. Synthetic fixture uses a local static BusyBox image, fake DNS/HTTP/SOCKS transport, not real Tor or provider traffic. No live guest or router changes by agent.
+
+Next operator action: attach/identify dedicated unmanaged/down second NIC on the existing private transit in PVE, confirm external router policy is fail-closed, then fast-forward to reviewed C004 revision and run sudo python3 scripts/c004.py apply. Actual NIC, static IPv4/prefix, gateway, public DNS and expected VPS exit IPv4 are interactive inputs, never Git data. Runner refuses invalid state, same standard/expected exit, absent router confirmation, resource or C003 receipt mismatch; local gates and rollback in the same transaction. Expected success status local_ready_external_router_test_pending, not full privacy acceptance. Upstream tunnel-loss proof, reboot/Docker restart, actual provider/onion coverage, arbitrary-URL/Chromium SSRF and future authenticated gateway binding remain unverified. No user payloads before these relevant gates.
+
 ## Remaining stages
 
-C003 family UI: VM and formal Caddy edge gates passed per operator receipt; direct remote AI positive and unauthorized workstation TCP denial passed; cross-port source ACL, extended browser and category review pending; no AI DNS. C004 fail-closed routing; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
+C003 family UI: VM and formal Caddy edge gates passed per operator receipt; direct remote AI positive and unauthorized workstation TCP denial passed; cross-port source ACL, extended browser and category review pending; no AI DNS. C004 IPv4-only local candidate tested in synthetic CI; live apply and external router loss proof pending; C005 fetch; C006 reverse image; C007 lookup; C008 Yuki; C009 acceptance; C010 handoff. No broad agent sudo. Host-level PVE headroom, backup and power checks remain operator-owned. License pending.
 
 ## History
 
