@@ -209,8 +209,16 @@ def merge_visual(results,mode,hint="",max_results=10):
                     event["duplicate_headers"]=[h for h in ("content-type","content-length","transfer-encoding","content-encoding","location") if h in headers]
                 if e.get("redirect_origin") in ("same_origin","other_origin","missing","invalid"):
                     event["redirect_origin"]=e["redirect_origin"]
-                if e.get("redirect_path") in ("challenge","login","consent","images_search","knowledge","root","other","missing","invalid","ambiguous_location"):
+                if e.get("redirect_path") in ("challenge","login","consent","images_search","images_detail_search","knowledge","root","other","missing","invalid","ambiguous_location"):
                     event["redirect_path"]=e["redirect_path"]
+                if isinstance(e.get("content_types"),list):
+                    event["content_types"]=[x if x in ("text/html","application/xhtml+xml","application/json","text/plain","application/octet-stream") else "other" for x in e["content_types"][:8]]
+                if e.get("content_type_normalized") is True:
+                    event["content_type_normalized"]=True
+                shape=e.get("redirect_route_shape")
+                if isinstance(shape,str) and shape.startswith("/") and len(shape)<=160:
+                    safe=("images","image","detail","detailv2","search","visualsearch","async","api","custom","knowledge","fd","auth","redirect","turing","captcha","challenge","sorry","login","signin","consent","privacy","cookie","cookieconsent","account","accounts","verify","verification","error","blocked","unsupported","region","country","locale","market","home","index","index.html","default","default.aspx","sbi","sbiupload","searchbyimage","[redacted]")
+                    event["redirect_route_shape"]="/"+"/".join(x if x in safe else "[redacted]" for x in shape.split("/")[1:9])
                 events.append(event)
             status_row["http_trace"]=events
         statuses.append(status_row)
