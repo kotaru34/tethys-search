@@ -165,6 +165,7 @@ def make_files(values):
     www = grp.getgrnam("www-data").gr_gid
     STATE.mkdir(mode=0o750)
     os.chown(STATE, 0, www)
+    STATE.chmod(0o750)
     DATA.mkdir(mode=0o750)
     for n in ("body", "proxy"):
         p = DATA/n
@@ -172,6 +173,7 @@ def make_files(values):
         os.chown(p, __import__("pwd").getpwnam("www-data").pw_uid, www)
     DATA.chmod(0o755)
     EXPORT.mkdir(mode=0o755)
+    EXPORT.chmod(0o755)
     passwords = {n: secrets.token_urlsafe(27) for n in NAMES}
     for role, names in (("family", NAMES[:2]), ("ai", NAMES[2:])):
         lines = []
