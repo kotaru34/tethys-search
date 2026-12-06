@@ -23,6 +23,7 @@ import c004_runtime as rt
 RECEIPT=Path("/var/lib/tethys-search/acceptance/C004.json")
 C003=RECEIPT.with_name("C003.json")
 C003_REV="1acb787cfb11ac8b511f9a1824ae82b2192ec932"
+RECOVERY_REV="4740aba045f99841b367af6dc9740b51492349c6"
 LIB=Path("/usr/local/lib/tethys-search-c004")
 UNIT=Path("/etc/systemd/system/tethys-search-c004.service")
 SERVICE=UNIT.name
@@ -95,7 +96,7 @@ def standard_state():
 def standard_exit(cid):
     return rt.container_exit(cid)
 
-def preflight(v):
+def preflight(v,resume=False):
     require(os.geteuid()==0,"operator sudo required")
     revision=base.check_target()
     prior=safe_json(C003)
@@ -103,8 +104,11 @@ def preflight(v):
             and prior.get("image")==base.image_ref()
             and prior.get("ingress",{}).get("cross_role_denied") is True
             and prior.get("edge",{}).get("cross_role_denied") is True,"C003 VM/edge evidence missing")
-    require(not any(p.exists() or p.is_symlink() for p in (rt.STATE,rt.DATA,rt.RUN,LIB,UNIT,RECEIPT)),
-            "C004 state exists; use verify/rollback, no automatic overwrite")
+    if not resume:
+        require(not any(p.exists() or p.is_symlink() for p in (rt.STATE,rt.DATA,rt.RUN,LIB,UNIT,RECEIPT)),
+                "C004 state exists; use verify/rollback, no automatic overwrite")
+    else:
+        require(not rt.RUN.exists() and not rt.RUN.is_symlink(),"C004 runtime directory remains")
     for name in ("ip","nft","docker","curl","setpriv","systemd-notify","sysctl"):
         require(shutil.which(name),"required command missing: "+name)
     require(shutil.disk_usage("/").free>=3*1024**3,"less than 3 GiB disk free")
@@ -172,16 +176,96 @@ def prepare(v,bridge,entry,account):
     rt.settings_file(UNIT,UNIT_TEXT,0o644)
     rt.call("systemctl","daemon-reload")
 
-def profile_get(role,path):
-    w=cfg.HOST[role][2]
-    p=rt.call("curl","-q","--silent","--show-error","--fail","--noproxy","*","--proxy","",
-              "--max-time","40","--max-filesize","4194304","http://"+w+":8080"+path,timeout=45,check=False)
-    require(p.returncode==0,role+" local core HTTP probe failed")
-    return json.loads(p.stdout)
+def supported_recovery(old):
+    return (old.get("checkpoint")=="C004" and old.get("revision")==RECOVERY_REV
+            and old.get("status")=="failed" and old.get("failed_stage")=="search"
+            and old.get("error_type")=="GateError"
+            and old.get("reason")=="private local core HTTP probe failed"
+            and old.get("service_stopped") is True and old.get("standard_unchanged") is True
+            and old.get("checks",{}).get("tor_exit_verified") is True
+            and old.get("checks",{}).get("private_exit_expected") is True)
 
-def profile_search(role,engine,query):
-    p="/search?"+urllib.parse.urlencode({"q":query,"engines":engine,"format":"json","language":"en"})
-    row=profile_get(role,p)
+def trusted_file(path):
+    st=path.lstat()
+    require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o022
+            and st.st_size<=1024*1024,"unsafe retained C004 file")
+    return path.read_bytes()
+
+def trusted_dir(path):
+    st=path.lstat()
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o022,
+            "unsafe retained C004 directory")
+
+def recover():
+    require(os.geteuid()==0,"operator sudo required")
+    base.check_target()
+    old=safe_json(RECEIPT)
+    require(supported_recovery(old) and old.get("image")==base.image_ref(),"not the supported restored C004 attempt")
+    for d in (rt.STATE,rt.DATA,LIB,*(rt.STATE/r for r in cfg.HOST),
+              *(rt.STATE/r/"settings" for r in cfg.HOST)):
+        trusted_dir(d)
+    require(trusted_file(UNIT)==UNIT_TEXT.encode(),"managed C004 unit differs")
+    for name in ("c004_config.py","c004_runtime.py"):
+        previous=rt.call("git","-C",str(base.ROOT),"show",RECOVERY_REV+":scripts/"+name).stdout
+        require(trusted_file(LIB/name)==previous,"installed runtime differs from applied revision")
+    meta=safe_json(rt.STATE/"runtime.json")
+    require(meta.get("image")==base.image_ref(),"retained image differs")
+    v=cfg.validate(meta["config"])
+    baseline=(base.STATE/"core-config/settings.yml").read_text()
+    for role in cfg.HOST:
+        require(trusted_file(rt.STATE/role/"settings/settings.yml")==cfg.settings(baseline,role).encode(),
+                "retained worker settings differ")
+        secret=trusted_file(rt.STATE/role/"secret.env")
+        require(len(secret)==80 and secret.startswith(b"SEARXNG_SECRET=") and secret.endswith(b"\n")
+                and all(c in b"0123456789abcdef" for c in secret[15:-1]),"invalid retained worker secret")
+    require(not (rt.STATE/("failed-C004-"+RECOVERY_REV[:7]+".json")).exists(),"recovery already attempted")
+    return v,old,meta
+
+def replace_runtime():
+    for name in ("c004_config.py","c004_runtime.py"):
+        p=LIB/name
+        tmp=LIB/("."+name+".next")
+        rt.settings_file(tmp,(base.ROOT/"scripts"/name).read_text(),0o644)
+        os.replace(tmp,p)
+    rt.call("systemctl","daemon-reload")
+
+def parse_http(p,role,label):
+    # The body and arbitrary response headers never leave this process.
+    body,sep,tail=p.stdout.rpartition(b"\nC004HTTP:")
+    row={"profile":role,"probe":label,"curl_exit":p.returncode,"http_status":0,"elapsed_ms":None,"json_content":False}
+    if sep:
+        fields=tail.decode(errors="replace").split("\t",2)
+        if len(fields)==3:
+            try:
+                status=int(fields[0])
+                ms=round(float(fields[1])*1000)
+                if 0<=status<=599 and 0<=ms<=60000:
+                    row.update(http_status=status,elapsed_ms=ms,json_content=fields[2].split(";",1)[0].strip().lower()=="application/json")
+            except (ValueError,OverflowError):
+                pass
+    return row,body
+
+def profile_get(role,path,report,label,fields=None):
+    w=cfg.HOST[role][2]
+    cmd=["curl","-q","--silent","--show-error","--noproxy","*","--proxy","",
+         "--connect-timeout","5","--max-time","45","--max-filesize","4194304",
+         "--header","Accept: application/json","--write-out","\nC004HTTP:%{http_code}\t%{time_total}\t%{content_type}"]
+    if fields is not None:
+        cmd+=["--data",urllib.parse.urlencode(fields)]
+    p=rt.call(*cmd,"http://"+w+":8080"+path,timeout=50,check=False)
+    row,body=parse_http(p,role,label)
+    report.setdefault("http_probes",[]).append(row)
+    report_save(report)
+    require(row["curl_exit"]==0 and row["http_status"]==200,
+            role+" "+label+" HTTP "+str(row["http_status"])+" curl exit "+str(row["curl_exit"]))
+    require(row["json_content"],role+" "+label+" unexpected content type")
+    obj=json.loads(body)
+    require(isinstance(obj,dict),role+" "+label+" unexpected JSON shape")
+    return obj
+
+def profile_search(role,engine,query,report,label=None):
+    fields={"q":query,"engines":engine,"format":"json","language":"en"}
+    row=profile_get(role,"/search",report,label or engine,fields=fields)
     rows=row.get("results",[])
     accepted=sum(isinstance(r,dict) and (r.get("engine")==engine or engine in r.get("engines",[])) for r in rows)
     return {"engine":engine,"results":len(rows),"attributed":accepted,
@@ -264,11 +348,21 @@ def report_save(report):
     base.RECEIPT=RECEIPT
     base.save_receipt(report)
 
-def apply(args):
-    v=cfg.validate(safe_json(args.config)) if args.config else ask()
-    revision,cid,bridge,fingerprint,argv,tests=preflight(v)
+def apply(args,resume=False):
+    old=None
+    if resume:
+        v,old,meta=recover()
+    else:
+        v=cfg.validate(safe_json(args.config)) if args.config else ask()
+    revision,cid,bridge,fingerprint,argv,tests=preflight(v,resume)
+    if resume:
+        require(meta=={"config":v,"image":base.image_ref(),"standard_bridge":bridge,"entry":argv},"retained runtime metadata differs")
+        rt.settings_file(rt.STATE/("failed-C004-"+RECOVERY_REV[:7]+".json"),json.dumps(old,sort_keys=True)+"\n")
     report={"checkpoint":"C004","revision":revision,"image":base.image_ref(),
             "status":"in_progress","offline_tests":tests,"checks":{}}
+    if resume:
+        report["resumed_from"]=old["revision"]
+        report["previous_network_checks"]=old["checks"]
     report_save(report)
     stage="tor_package"
     prepared=False
@@ -276,28 +370,44 @@ def apply(args):
         account,version=tor_install()
         report["tor_package"]=version
         stage="prepare"
-        prepare(v,bridge,argv,account)
+        if resume:
+            replace_runtime()
+        else:
+            prepare(v,bridge,argv,account)
         prepared=True
         stage="start"
         rt.call("systemctl","start",SERVICE,timeout=750)
         require(rt.out("systemctl","is-active",SERVICE)=="active","C004 service inactive")
-        stage="network"
-        report["checks"]=namespace_gates(v)
-        report["checks"]["standard_exit_differs"]=True
-        stage="search"
+        stage="search_before_faults"
         report["search"]={}
         allowed={"bing","brave","duckduckgo","wikipedia","wikidata","github","arxiv",
                  "bing images","bing news","hackernews","ahmia"}
         for role in cfg.HOST:
-            names={e["name"] for e in profile_get(role,"/config")["engines"]}
+            names={e["name"] for e in profile_get(role,"/config",report,"config")["engines"]}
             require(names and names<=allowed and "wikipedia" in names,role+" engine inventory changed")
             require(("ahmia" in names)==(role=="tor"),role+" onion engine inventory differs")
-            probes=[profile_search(role,"wikipedia","FreeBSD"),profile_search(role,"bing","FreeBSD documentation")]
+            probes=[]
+            report["search"][role]=probes
+            for engine,query in (("wikipedia","FreeBSD"),("bing","FreeBSD documentation")):
+                probes.append(profile_search(role,engine,query,report))
+                report_save(report)
             if role=="tor":
                 # One fixed benign onion-index query. Zero results remains a documented limitation.
-                probes.append(profile_search(role,"ahmia","privacy"))
+                probes.append(profile_search(role,"ahmia","privacy",report))
             report["search"][role]=probes
             require(any(r["ok"] for r in probes[:2]),role+" no tested clearnet engine returned results")
+        stage="network"
+        report["checks"]=namespace_gates(v)
+        report["checks"]["standard_exit_differs"]=True
+        report_save(report)
+        stage="search_after_faults"
+        report["recovery_search"]={}
+        for role,probes in report["search"].items():
+            winner=next(r["engine"] for r in probes[:2] if r["ok"])
+            query="FreeBSD" if winner=="wikipedia" else "FreeBSD documentation"
+            result=profile_search(role,winner,query,report,"after_faults_"+winner)
+            report["recovery_search"][role]=result
+            require(result["ok"],role+" search did not recover after network faults")
         stage="standard"
         check_standard(cid,fingerprint)
         report["checks"]["standard_unchanged"]=True
@@ -316,6 +426,7 @@ def apply(args):
         if isinstance(exc,(base.GateError,rt.Gate)):
             report["reason"]=str(exc)
         if prepared:
+            report["worker_state"]=rt.worker_diagnostics()
             if (rt.STATE/"last-runtime.json").is_file():
                 report["runtime"]=safe_json(rt.STATE/"last-runtime.json")
             p=rt.call("systemctl","disable","--now",SERVICE,timeout=180,check=False)
@@ -359,12 +470,13 @@ def main():
     sub=parser.add_subparsers(dest="action",required=True)
     a=sub.add_parser("apply")
     a.add_argument("--config",type=Path)
+    sub.add_parser("retry")
     sub.add_parser("verify")
     sub.add_parser("rollback")
     args=parser.parse_args()
     os.umask(0o077)
     try:
-        return {"apply":lambda:apply(args),"verify":verify,"rollback":rollback}[args.action]()
+        return {"apply":lambda:apply(args),"retry":lambda:apply(args,True),"verify":verify,"rollback":rollback}[args.action]()
     except ERRORS as exc:
         print("C004_FAILED",type(exc).__name__,str(exc) if isinstance(exc,(base.GateError,rt.Gate)) else "",flush=True)
         return 1
