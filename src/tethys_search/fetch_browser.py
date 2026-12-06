@@ -11,14 +11,16 @@ def sandbox_status(browser):
     page=browser.new_page()
     try:
         page.goto("chrome://sandbox",wait_until="domcontentloaded",timeout=6000)
+        page.get_by_text("Seccomp-BPF sandbox",exact=True).wait_for(timeout=5000)
         text=page.locator("body").inner_text(timeout=5000)
         # Chromium exposes actual Linux sandbox status, not merely a launch flag.
         normalized=re.sub(r"\s+"," ",text).lower()
         seccomp=bool(re.search(r"seccomp-bpf sandbox\s+yes",normalized))
-        namespace=bool(re.search(r"(?:namespace|suid) sandbox\s+yes",normalized))
-        if not (seccomp and namespace):
+        pidns=bool(re.search(r"pid namespaces\s+yes",normalized))
+        netns=bool(re.search(r"network namespaces\s+yes",normalized))
+        if not (seccomp and pidns and netns):
             raise FetchError("chromium_sandbox_unverified")
-        return {"seccomp":True,"namespace_or_suid":True}
+        return {"seccomp":True,"namespace_or_suid":True,"pid_namespace":True,"network_namespace":True}
     finally:
         page.close()
 
@@ -94,7 +96,7 @@ def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
                     if not seen_initial:
                         raise FetchError("render_navigation_timeout") from None
                     record("render_navigation_timeout")
-                if not seen_initial or page.url!=url:
+                if not seen_initial or target(page.url,profile).url!=url:
                     raise FetchError("render_navigation_blocked")
                 # Give ordinary synchronous/short asynchronous scripts a bounded chance.
                 page.wait_for_timeout(min(1200,max(0,int((deadline-time.monotonic())*1000))))
