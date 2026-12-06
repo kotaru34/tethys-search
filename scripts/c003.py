@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""C003 VM-side transaction. Does not modify the existing Caddy host."""
+import argparse
+import base64
+import grp
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import ssl
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+
+import c002 as base
+import c003_config as cfg
+import upstream_candidate as upstream
+
+STATE = Path(cfg.STATE)
+EXPORT = Path("/var/lib/tethys-search/ingress-export")
+DATA = Path("/var/lib/tethys-search/ingress")
+UNIT = Path("/etc/systemd/system/tethys-search-ingress.service")
+SERVICE = UNIT.name
+SETTINGS = base.STATE / "core-config/settings.yml"
+BASELINE = base.DEPLOY / "settings.wikidata.yml.example"
+RECEIPT = Path("/var/lib/tethys-search/acceptance/C003.json")
+GOOGLE = RECEIPT.with_name("C002G.json")
+NAMES = ("family1", "family2", "yuki")
+UNIT_TEXT = """[Unit]
+Description=Tethys Search dedicated authenticated TLS ingress
+After=network-online.target docker.service nftables.service
+Wants=network-online.target docker.service
+[Service]
+Type=simple
+RuntimeDirectory=tethys-search-ingress
+ExecStartPre=/usr/sbin/nft -f /etc/tethys-search/ingress/ingress.nft
+ExecStartPre=/usr/sbin/nginx -t -c /etc/tethys-search/ingress/nginx.conf
+ExecStart=/usr/sbin/nginx -c /etc/tethys-search/ingress/nginx.conf -g 'daemon off;'
+Restart=on-failure
+RestartSec=3
+MemoryMax=192M
+TasksMax=32
+LimitNOFILE=1024
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target
+"""
+EXCEPTIONS = (base.GateError, OSError, ValueError, KeyError, TypeError, RuntimeError,
+              subprocess.TimeoutExpired, http.client.HTTPException)
+
+def require(condition, label):
+    base.require(condition, label)
+
+def run(args, timeout=90, data=None):
+    p = subprocess.run(args, input=data, capture_output=True, timeout=timeout)
+    require(p.returncode == 0, Path(args[0]).name + " failed (exit " + str(p.returncode) + ")")
+    return p.stdout
+
+def system(*args):
+    return run(["systemctl", *args])
+
+def digest(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+def safe_receipt(path):
+    s = path.lstat()
+    require(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o022
+            and s.st_size <= 65536, "untrusted receipt")
+    return json.loads(path.read_text())
+
+def atomic(path, data, mode=0o600, uid=0, gid=0):
+    if isinstance(data, str):
+        data = data.encode()
+    fd, tmp = tempfile.mkstemp(prefix=".c003-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            os.fchmod(f.fileno(), mode)
+            os.fchown(f.fileno(), uid, gid)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+def write_settings(data):
+    s = SETTINGS.lstat()
+    require(stat.S_ISREG(s.st_mode), "settings not regular")
+    atomic(SETTINGS, data, stat.S_IMODE(s.st_mode), s.st_uid, s.st_gid)
+
+def preflight(args):
+    require(os.geteuid() == 0, "operator sudo required")
+    revision = base.check_target()
+    report = safe_receipt(GOOGLE)
+    require(report.get("revision") == "a364057dc6a93512390afbcab4970cbe13d19efc"
+            and report.get("status") == "google_unresolved"
+            and report.get("production_unchanged") is True
+            and report.get("image") == base.image_ref(), "C002G baseline evidence missing")
+    require(SETTINGS.read_bytes() == BASELINE.read_bytes(), "active settings differ from accepted template")
+    require(not any(p.exists() or p.is_symlink() for p in (STATE, EXPORT, DATA, UNIT, RECEIPT)),
+            "C003 state already exists; inspect receipt or use explicit rollback")
+    require(shutil.disk_usage("/").free >= 3 * 1024**3, "less than 3 GiB disk free")
+    edge = cfg.private_ipv4(args.caddy_ip)
+    routes = json.loads(run(["ip", "-j", "-4", "route", "get", edge]))
+    require(len(routes) == 1, "ambiguous Caddy route")
+    selected = routes[0].get("prefsrc")
+    bind = args.bind_ip or selected
+    require(bind == selected, "bind address must be the current route source toward Caddy")
+    values = cfg.inputs(bind, edge, args.family_host, args.api_host)
+    require(shutil.which("nft") and shutil.which("openssl"), "nftables/openssl unavailable")
+    for p in cfg.PORTS:
+        require(not run(["ss", "-H", "-ltn", "sport", "=", ":" + str(p)]).strip(),
+                "ingress port already in use")
+    require(subprocess.run(["nft", "list", "table", "inet", "tethys_c003"],
+                           capture_output=True).returncode != 0, "C003 firewall table already exists")
+    base.smoke.ready()
+    base.inspect_core()
+    p = run([sys.executable, str(base.ROOT / "scripts/offline_check.py")], timeout=60)
+    summary = json.loads(p)
+    require(summary["status"] == "passed", "offline suite failed")
+    return revision, values, summary
+
+def install_nginx():
+    # The dedicated service must not replace or reconfigure an existing nginx.
+    active = subprocess.run(["systemctl", "is-active", "--quiet", "nginx.service"]).returncode == 0
+    require(not active, "existing nginx service active; no automatic changes")
+    if not Path("/usr/sbin/nginx").exists():
+        # Prevent Debian package postinst from opening its default :80 listener.
+        system("mask", "nginx.service")
+        run(["apt-get", "update"], timeout=180)
+        run(["apt-get", "install", "-y", "--no-install-recommends", "nginx"], timeout=300)
+    enabled = subprocess.run(["systemctl", "is-enabled", "nginx.service"], capture_output=True).stdout.strip()
+    require(enabled in (b"masked", b"disabled", b"static", b"not-found"),
+            "distribution nginx service must not be enabled")
+    require(Path("/usr/sbin/nginx").exists(), "nginx unavailable")
+
+def certificate():
+    # Local private CA with one backend leaf; only the CA certificate is exported.
+    run(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-sha256",
+         "-days", "1095", "-subj", "/CN=Tethys Search C003 local CA",
+         "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+         "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+         "-keyout", str(STATE/"ca.key"), "-out", str(STATE/"ca.pem")])
+    run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
+         "-subj", "/CN=" + cfg.BACKEND_NAME,
+         "-keyout", str(STATE/"server.key"), "-out", str(STATE/"server.csr")])
+    atomic(STATE/"server.ext", "basicConstraints=critical,CA:FALSE\n"
+           "keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
+           "subjectAltName=DNS:" + cfg.BACKEND_NAME + ",IP:127.0.0.1\n")
+    run(["openssl", "x509", "-req", "-in", str(STATE/"server.csr"), "-CA", str(STATE/"ca.pem"),
+         "-CAkey", str(STATE/"ca.key"), "-CAcreateserial", "-out", str(STATE/"server.pem"),
+         "-days", "365", "-sha256", "-extfile", str(STATE/"server.ext")])
+    run(["openssl", "verify", "-CAfile", str(STATE/"ca.pem"), str(STATE/"server.pem")])
+
+def make_files(values):
+    www = grp.getgrnam("www-data").gr_gid
+    STATE.mkdir(mode=0o750)
+    os.chown(STATE, 0, www)
+    DATA.mkdir(mode=0o750)
+    for n in ("body", "proxy"):
+        p = DATA/n
+        p.mkdir(mode=0o700)
+        os.chown(p, __import__("pwd").getpwnam("www-data").pw_uid, www)
+    DATA.chmod(0o755)
+    EXPORT.mkdir(mode=0o755)
+    passwords = {n: secrets.token_urlsafe(27) for n in NAMES}
+    for role, names in (("family", NAMES[:2]), ("ai", NAMES[2:])):
+        lines = []
+        for n in names:
+            hashed = run(["openssl", "passwd", "-6", "-stdin"],
+                         data=(passwords[n] + "\n").encode()).decode().strip()
+            require(hashed.startswith("$6$"), "password hash generation failed")
+            lines.append(n + ":" + hashed)
+        atomic(STATE/(role+".htpasswd"), "\n".join(lines)+"\n", 0o640, gid=www)
+    atomic(STATE/"initial-credentials.json", json.dumps(passwords, indent=2)+"\n")
+    atomic(STATE/"operator.json", json.dumps(dict(zip(("bind", "edge", "family", "api"), values)))+"\n")
+    certificate()
+    atomic(STATE/"nginx.conf", cfg.nginx_config(*values))
+    atomic(STATE/"ingress.nft", cfg.nft_rules(values[0], values[1]))
+    atomic(EXPORT/"ca.pem", (STATE/"ca.pem").read_bytes(), 0o644)
+    atomic(EXPORT/"sites.caddy", cfg.caddy_sites(*values), 0o644)
+    atomic(EXPORT/"SHA256SUMS", "".join(digest(EXPORT/n)+"  "+n+"\n" for n in ("ca.pem", "sites.caddy")), 0o644)
+    atomic(UNIT, UNIT_TEXT, 0o644)
+    return passwords
+
+def request(port, host, path, auth=None, method="GET", body=None, edge=False, ca=None):
+    ctx = ssl.create_default_context(cafile=str(ca) if ca else (None if edge else str(STATE/"ca.pem")))
+    conn = http.client.HTTPSConnection(host if edge else "127.0.0.1", 443 if edge else port,
+                                      timeout=40, context=ctx)
+    headers = {"Host": host, "Connection": "close", "User-Agent": "Tethys-C003-acceptance"}
+    if auth:
+        headers["Authorization"] = "Basic " + base64.b64encode((":".join(auth)).encode()).decode()
+    if body is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    try:
+        conn.request(method, path, body=body, headers=headers)
+        resp = conn.getresponse()
+        data = resp.read(4*1024*1024+1)
+        require(len(data) <= 4*1024*1024, "smoke response too large")
+        return resp.status, resp.getheader("Content-Type",""), data
+    finally:
+        conn.close()
+
+def ingress_smoke(values, passwords, edge=False, ca=None, rate=True):
+    family, api = values[2:]
+    f1, f2, ai = [(n, passwords[n]) for n in NAMES]
+    def get(port, host, path, auth=None):
+        return request(port, host, path, auth, edge=edge, ca=ca)
+    query = "/search?" + urllib.parse.urlencode({"q":"FreeBSD documentation","engines":"bing","format":"json","language":"en"})
+    require(get(cfg.PORTS[0], family, "/")[0] == 401, "anonymous family access not denied")
+    require(get(cfg.PORTS[0], family, "/", ai)[0] == 401, "AI credentials accepted by family UI")
+    for auth in (f1, f2):
+        s, kind, html = get(cfg.PORTS[0], family, "/", auth)
+        require(s == 200 and "text/html" in kind and b"Tethys Search" in html,
+                "family HTML/auth gate failed")
+    s, kind, html = get(cfg.PORTS[0], family, "/preferences", f2)
+    require(s == 200 and "text/html" in kind, "preferences endpoint unavailable")
+    require(get(cfg.PORTS[0], family, "/image_proxy", f1)[0] == 404, "image proxy prematurely exposed")
+    require(get(cfg.PORTS[1], api, "/preferences", ai)[0] == 404, "AI path isolation failed")
+    require(get(cfg.PORTS[1], api, query)[0] == 401, "anonymous AI search not denied")
+    require(get(cfg.PORTS[1], api, query, f1)[0] == 401, "family credentials accepted by AI API")
+    s, kind, raw = get(cfg.PORTS[1], api, query, ai)
+    require(s == 200 and "application/json" in kind, "authenticated AI JSON gate failed")
+    rows = json.loads(raw).get("results", [])
+    require(any(isinstance(r, dict) and (r.get("engine") == "bing" or "bing" in r.get("engines", []))
+                for r in rows), "AI endpoint lacks Bing provenance")
+    if rate:
+        # Anonymous requests only: no extra upstream queries during the rate test.
+        statuses = [get(cfg.PORTS[1], api, query)[0] for _ in range(6)]
+        require(429 in statuses and set(statuses) <= {401,429}, "AI rate limit gate failed")
+    return {"family_accounts": 2, "ai_accounts": 1, "anonymous_denied": True,
+            "cross_role_denied": True, "preferences_html": True,
+            "image_proxy_blocked": True, "ai_json_results": len(rows),
+            "ai_rate_limit_observed": rate}
+
+def restore_core():
+    require((STATE/"settings.before").read_bytes() == BASELINE.read_bytes(), "rollback backup differs")
+    expected = cfg.settings_candidate(BASELINE.read_text()).encode()
+    require(SETTINGS.read_bytes() in (expected, BASELINE.read_bytes()), "unexpected active settings")
+    if SETTINGS.read_bytes() != BASELINE.read_bytes():
+        write_settings((STATE/"settings.before").read_bytes())
+        base.compose("restart", "core", timeout=90)
+    base.smoke.ready()
+    base.inspect_core()
+
+def apply(args):
+    revision, values, summary = preflight(args)
+    base.RECEIPT = RECEIPT
+    report = {"checkpoint":"C003", "revision":revision, "image":base.image_ref(),
+              "status":"in_progress", "offline_tests":summary}
+    base.save_receipt(report)
+    stage = "nginx_install"
+    made = False
+    changed = False
+    try:
+        install_nginx()
+        stage = "render"
+        made = True
+        passwords = make_files(values)
+        atomic(STATE/"settings.before", SETTINGS.read_bytes())
+        atomic(STATE/"secret.sha256", digest(base.STATE/"secret.env")+"\n")
+        Path("/run/tethys-search-ingress").mkdir(mode=0o755, exist_ok=True)
+        run(["/usr/sbin/nginx", "-t", "-c", str(STATE/"nginx.conf")])
+        run(["nft", "-c", "-f", str(STATE/"ingress.nft")])
+        stage = "core_settings"
+        write_settings(cfg.settings_candidate(BASELINE.read_text()))
+        changed = True
+        base.compose("restart", "core", timeout=90)
+        base.smoke.ready()
+        base.inspect_core()
+        inv = upstream.quality.get_json("/config")
+        names = {r["name"] for r in inv["engines"]}
+        require(not names.intersection({"google", "google cse"}), "deferred Google engines remain loaded")
+        require({"bing","duckduckgo","brave","wikipedia","wikidata"} <= names, "accepted engine missing")
+        report["controls"] = [upstream.web_probe(e, "FreeBSD documentation") for e in ("bing","duckduckgo","brave")]
+        require(all(r["status"] == "ok" for r in report["controls"]), "accepted engine regression")
+        require(digest(base.STATE/"secret.env") == (STATE/"secret.sha256").read_text().strip(),
+                "core secret changed")
+        stage = "ingress_start"
+        system("daemon-reload")
+        system("enable", "--now", SERVICE)
+        require(system("is-active", SERVICE).strip() == b"active", "ingress service not active")
+        stage = "local_acceptance"
+        report["ingress"] = ingress_smoke(values, passwords)
+        base.inspect_core()
+        report["status"] = "vm_ready_edge_pending"
+        report["completed_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())
+        base.save_receipt(report)
+        print(json.dumps(report,sort_keys=True),flush=True)
+        print("Public certificate and Caddy snippet: /var/lib/tethys-search/ingress-export")
+        print("Initial passwords (root-only; never paste into chat): /etc/tethys-search/ingress/initial-credentials.json")
+        return 0
+    except EXCEPTIONS as exc:
+        report.update(status="failed",failed_stage=stage,error_type=type(exc).__name__)
+        if isinstance(exc,base.GateError):
+            report["reason"] = str(exc)
+        if made:
+            subprocess.run(["systemctl","disable","--now",SERVICE],capture_output=True,timeout=60)
+            # Retain dedicated firewall drop rules and evidence on failure.
+        if changed:
+            try:
+                restore_core()
+                report["core_restored"] = True
+            except EXCEPTIONS:
+                report["core_restored"] = False
+        base.save_receipt(report)
+        print(json.dumps(report,sort_keys=True),flush=True)
+        return 1
+
+def verify():
+    report = safe_receipt(RECEIPT)
+    require(report["revision"] == base.check_target(), "receipt revision mismatch")
+    base.smoke.ready()
+    base.nonloopback_closed()
+    print(json.dumps(report,sort_keys=True),flush=True)
+    return 0 if report["status"] in ("vm_ready_edge_pending","edge_checked") else 1
+
+def verify_edge(args):
+    require(os.geteuid()==0, "operator sudo required for initial credentials")
+    base.RECEIPT = RECEIPT
+    report = safe_receipt(RECEIPT)
+    require(report["revision"] == base.check_target() and report["status"] in
+            ("vm_ready_edge_pending","edge_checked"), "VM stage not accepted")
+    p = json.loads((STATE/"operator.json").read_text())
+    values = cfg.inputs(p["bind"],p["edge"],p["family"],p["api"])
+    passwords = json.loads((STATE/"initial-credentials.json").read_text())
+    report["edge"] = ingress_smoke(values,passwords,edge=True,ca=args.edge_ca,rate=False)
+    report["status"] = "edge_checked"
+    # Independent negative source, browsers and category quality remain external gates.
+    base.save_receipt(report)
+    print(json.dumps(report,sort_keys=True),flush=True)
+    return 0
+
+def rollback():
+    require(os.geteuid()==0,"operator sudo required")
+    base.check_target()
+    require(STATE.is_dir() and UNIT.is_file(), "no managed C003 ingress")
+    system("disable","--now",SERVICE)
+    require(not any(run(["ss","-H","-ltn","sport","=",":"+str(p)]).strip() for p in cfg.PORTS),
+            "ingress listener still present")
+    if (STATE/"settings.before").exists():
+        restore_core()
+    # Do not delete other firewall tables, credentials, backups or packages.
+    if subprocess.run(["nft","list","table","inet","tethys_c003"],capture_output=True).returncode==0:
+        run(["nft","delete","table","inet","tethys_c003"])
+    base.RECEIPT = RECEIPT
+    report = safe_receipt(RECEIPT)
+    report["status"] = "rolled_back"
+    base.save_receipt(report)
+    print(json.dumps(report,sort_keys=True),flush=True)
+    return 0
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="action",required=True)
+    a = sub.add_parser("apply")
+    a.add_argument("--caddy-ip",required=True)
+    a.add_argument("--bind-ip")
+    a.add_argument("--family-host",required=True)
+    a.add_argument("--api-host",required=True)
+    sub.add_parser("verify")
+    e = sub.add_parser("verify-edge")
+    e.add_argument("--edge-ca",type=Path)
+    sub.add_parser("rollback")
+    args = parser.parse_args()
+    os.umask(0o077)
+    try:
+        return {"apply":lambda:apply(args),"verify":verify,
+                "verify-edge":lambda:verify_edge(args),"rollback":rollback}[args.action]()
+    except EXCEPTIONS as exc:
+        print("C003_FAILED",type(exc).__name__,str(exc) if isinstance(exc,base.GateError) else "",flush=True)
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())
