@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - name: Compile candidate
+        run: /usr/bin/python3 -m compileall -q src/tethys_evidence tests/evidence scripts/c006_c007.py scripts/c006_c007_smoke.py scripts/c006_c007_fixture.py scripts/c006_c007_visual_smoke.py
       - name: Install candidate parser dependencies (CI only)
         run: |
           sudo apt-get update
@@ -30,5 +32,3 @@ jobs:
         run: PYTHONPATH=src /usr/bin/python3 -m unittest discover -s tests/evidence -p 'test_*.py' -v
       - name: Real isolated systemd worker
         run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 scripts/c006_c007_fixture.py
-      - name: Compile candidate
-        run: /usr/bin/python3 -m compileall -q src/tethys_evidence tests/evidence scripts/c006_c007.py scripts/c006_c007_smoke.py scripts/c006_c007_fixture.py scripts/c006_c007_visual_smoke.py
