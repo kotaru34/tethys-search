@@ -2,12 +2,12 @@
 
 Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
 
-**Status:** C003 standard family/AI ingress operational per operator evidence; C004 IPv4-only private/Tor local recovery and search passed on the guest; external acceptance pending. C005 bounded HTTP fetch and offline Chromium candidate passed CI; operator deployment pending. See [C005 runbook](docs/c005-fetch.md). Native Google remains unresolved and explicitly deferred. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
+**Status:** C003 standard family/AI ingress operational per operator evidence. C004 IPv4-only local profile checks passed; external acceptance pending. C005 bounded Web Fetch locally accepted. C006 visual-reference retrieval and C007 deterministic Quick Lookup locally verified; exact item identification remains unverified. C008 persistent local services accepted (14/14); remote ingress preflight accepted (8/8), activation and actual AI host binding pending. See [CHECKPOINT.md](CHECKPOINT.md), [local gateway](docs/c008-local-gateway.md) and [remote transport](docs/c008-remote-transport.md). Native Google remains deferred.
 
 ## Goals
 
 - SearXNG personal/family search: quality engines, explicit selection, domain ranking, deduplication, images/video/news, dark/black UI, browser integration, image proxy.
-- Three model-facing tools: `search_web`, `fetch_url`, `quick_lookup`. Semantic categories instead of provider names; real reverse image search is required.
+- One model-facing tool: `search_web` with search, fetch, quick_lookup, pdf and reverse_image operations. Semantic categories, explicit profiles, bounded attachment ownership and consent; no provider credentials in model arguments.
 - HTTP-first fetch, algorithmic Markdown extraction, sandboxed Chromium fallback, default ad/tracker blocking.
 - Quick lookup: 1–3 sourced sentences, structured sources and extractive ranking, uncertainty, bounded TTL cache; no additional LLM or mandatory paid API.
 - Standard, private VPS, and Tor profiles, including onion search/fetch and experimental JS support; no cross-profile fallback.
