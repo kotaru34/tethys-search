@@ -21,7 +21,7 @@ sys.path.insert(0,str(ROOT/"src"))
 from tethys_evidence.gateway_backend import OperatorBackend,validate_backend
 from tethys_evidence.gateway_dispatch import MAX_RESPONSE
 from tethys_evidence.gateway_local import LocalGateway,LocalClient,serve
-from tethys_evidence.gateway_wire import exchange
+from tethys_evidence.gateway_wire import exchange,peer_uid,receive
 
 def require(ok,code):
     if not ok:
@@ -109,6 +109,15 @@ def stop_service(pid):
     except ChildProcessError:
         pass
 
+def denied_peer(path):
+    # The server rejects before reading; do not race the server's close by
+    # sending a request. Verify the actual peer and bounded rejection frame.
+    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as conn:
+        conn.settimeout(3)
+        conn.connect(path)
+        require(peer_uid(conn)==0,"fixture_server_uid")
+        return receive(conn,MAX_RESPONSE,3)
+
 def mock_backend(row):
     validate_backend(row)
     op=row["operation"]
@@ -156,9 +165,9 @@ def run(mode,revision):
             return call_as(consent_uid,lambda:client.request(user,chat,action,req))
         try:
             query={"operation":"search","profile":"standard","query":"FreeBSD documentation","category":"standard","max_results":5}
-            checks["unknown_peer_denied"]=call_as(unknown_uid,lambda:exchange(gw_path,{},expected_uid=0))["error"]=="peer_denied"
-            checks["model_direct_backend_denied"]=call_as(model_uid,lambda:exchange(be_path,{},expected_uid=0))["error"]=="peer_denied"
-            checks["consent_direct_backend_denied"]=call_as(consent_uid,lambda:exchange(be_path,{},expected_uid=0))["error"]=="peer_denied"
+            checks["unknown_peer_denied"]=call_as(unknown_uid,lambda:denied_peer(gw_path))["error"]=="peer_denied"
+            checks["model_direct_backend_denied"]=call_as(model_uid,lambda:denied_peer(be_path))["error"]=="peer_denied"
+            checks["consent_direct_backend_denied"]=call_as(consent_uid,lambda:denied_peer(be_path))["error"]=="peer_denied"
             checks["model_cannot_grant"]=call_as(model_uid,lambda:client.request("fixture_user","fixture_chat","attachment_grant",{}))["status"]=="blocked"
             checks["consent_cannot_execute"]=consent("execute",query)["status"]=="blocked"
             checks["private_not_downgraded"]=model(query|{"profile":"private"})["status"]=="blocked"
@@ -178,7 +187,7 @@ def run(mode,revision):
             else:
                 checks["unapproved_provider_denied"]=model(row|{"providers":["bing_visual"]})["status"]=="unsupported"
             checks["remove_attachment"]=consent("attachment_remove",{"profile":"standard","attachment_id":a})["status"]=="ok"
-            checks["removed_attachment_denied"]=model(row,user="fixture_user2")["status"]=="invalid_request"
+            checks["removed_attachment_denied"]=model(row,user="fixture_user",chat="fixture_chat")["status"]=="invalid_request"
             if not all(checks.values()):
                 return checks,probes
             if mode=="ci":
