@@ -27,9 +27,10 @@ def rank(rows,query,limit=10,*,category="standard"):
         if not isinstance(row,dict) or not isinstance(row.get("url"),str):
             continue
         key=url_key(row["url"])
-        if not key or key in seen:
+        dedup=(key,url_key(row.get("image_url"))) if category=="image" and row.get("image_url") else key
+        if not key or dedup in seen:
             continue
-        seen.add(key)
+        seen.add(dedup)
         title=terms(row.get("title",""))
         snippet=terms(row.get("snippet",row.get("content","")))
         p=urlsplit(key)

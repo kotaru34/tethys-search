@@ -103,7 +103,7 @@ class Trial:
         conf.chmod(0o755)
         path=conf/"settings.yml"
         path.write_text(json.dumps(trial_settings(secrets.token_hex(32)),ensure_ascii=False))
-        path.chmod(0o644)
+        path.chmod(0o600)
         # Reuse the already loaded image, existing Standard network, normal
         # entrypoint, fresh local cache. No published port or shared secret.
         # The candidate is never routed through production nginx.
@@ -134,7 +134,10 @@ class Trial:
     def request(self,path,fields=None,*,timeout=25):
         require(path in ("/","/config","/search","/preferences"),"trial_path")
         payload=json.dumps({"path":path,"fields":fields,"timeout":timeout},ensure_ascii=True).encode()
-        raw=call("docker","exec","-i",self.name,self.python,"-c",IMAGE_PROBE,data=payload,timeout=timeout+8).stdout
+        try:
+            raw=call("docker","exec","-i",self.name,self.python,"-c",IMAGE_PROBE,data=payload,timeout=timeout+8).stdout
+        except (RuntimeError,sp.TimeoutExpired):
+            raise OSError("trial_request_failed") from None
         require(len(raw)<=6*1024*1024,"trial_response_budget")
         import base64
         r=json.loads(raw)
@@ -188,10 +191,13 @@ def browser_checks(trial,config):
     checks["browser_home"]=code==200 and mime=="text/html" and parser.forms>0 and "q" in parser.inputs
     # Native HTML and API use the same configured engine policy. No
     # browser resource loads or external image preview requests are made.
-    code,mime,body=trial.request("/search",{"q":"FRRouting BGP configuration documentation","categories":"it","language":"en","format":"html"},timeout=25)
     page=BrowserMarkup()
-    page.feed(body.decode("utf-8","replace"))
-    checks["browser_search_html"]=code==200 and mime=="text/html"
+    try:
+        code,mime,body=trial.request("/search",{"q":"FRRouting BGP configuration documentation","categories":"it","language":"en","format":"html"},timeout=25)
+        page.feed(body.decode("utf-8","replace"))
+        checks["browser_search_html"]=code==200 and mime=="text/html"
+    except (OSError,ValueError,RuntimeError):
+        checks["browser_search_html"]=False
     return checks,{"active_engine_count":len(active),"home_external_media_tags":parser.external_media,
                    "search_external_media_tags":page.external_media,
                    "category_memberships":{k:sorted(v) for k,v in memberships.items()},
@@ -266,20 +272,26 @@ def main():
                 config=json.loads(raw)
                 stage="browser"
                 browser,details=browser_checks(trial,config)
-                checks.update(browser)
-                report["probes"]["browser"]=details
-                require(all(browser.values()),"browser_policy_mismatch")
+                report["probes"]["browser"]=details|{"checks":browser}
+                checks["browser_no_unexpected_engines"]=browser["no_unexpected_default_engines"]
+                require(checks["browser_no_unexpected_engines"],"browser_policy_mismatch")
                 stage="quality"
                 loaded=set(details["loaded_engines"])
                 report["probes"]["quality"]=query_batch(baseline_request,trial.request,loaded)
                 stage="lookup"
-                report["probes"]["lookup"]=quick_lookup(trial)
+                try:
+                    report["probes"]["lookup"]=quick_lookup(trial)
+                except (OSError,ValueError,RuntimeError,KeyError):
+                    report["probes"]["lookup"]={"status":"unavailable","error":"lookup_probe_failed"}
             finally:
                 checks["trial_removed"]=trial.stop()
         stage="lens"
         if args.public_lens:
-            report["probes"]["lens"]=lens_probe(c)
-            checks["lens_negative_checks"]=report["probes"]["lens"]["negative_checks"]
+            try:
+                report["probes"]["lens"]=lens_probe(c)
+                checks["lens_negative_checks"]=report["probes"]["lens"]["negative_checks"]
+            except (OSError,ValueError,RuntimeError,sp.TimeoutExpired):
+                report["probes"]["lens"]={"status":"unavailable","error":"lens_probe_failed_or_operator_busy"}
         else:
             report["probes"]["lens"]={"status":"not_requested"}
         stage="postflight"

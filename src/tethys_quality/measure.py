@@ -4,7 +4,10 @@ import json
 import time
 from .policy import POOLS,fields,repo_name,MARKETS
 from .rank import rank,compact_rows,exact_repository
-from tethys_evidence.visual_normalize import clean_text,source_url
+from tethys_evidence.visual_normalize import clean_text
+from tethys_search.fetch_policy import target,FetchError
+from tethys_remote.quality import url_key
+import subprocess
 
 # These are navigation targets, not a complete set of relevant documents.
 # Path criteria prevent counting unrelated pages of a known vendor as hits.
@@ -28,6 +31,15 @@ BASELINE={
 # Avoid retesting previously blocked Brave/DDG media without a new hypothesis.
 BLOCK_MARKERS=("captcha","too many requests","rate limit","429","403","access denied","blocked","suspended")
 
+def public_reference(raw):
+    try:
+        if isinstance(raw,str) and raw.startswith("//"):
+            raw="https:"+raw
+        t=target(raw,"standard")
+        return t.url if not t.literal and not t.onion else None
+    except (ValueError,TypeError,FetchError):
+        return None
+
 def normalize(payload,allowed,category="standard",market=None):
     if not isinstance(payload,dict) or not isinstance(payload.get("results"),list):
         raise ValueError("search_schema")
@@ -44,27 +56,30 @@ def normalize(payload,allowed,category="standard",market=None):
         if not names or not names<=allowed:
             foreign+=1
             continue
-        url=source_url(hit.get("url"))
+        url=public_reference(hit.get("url"))
+        image=public_reference(hit.get("img_src")) if category=="image" else None
+        key=(url_key(url),url_key(image)) if image else url_key(url)
         title=clean_text(hit.get("title"),300)
-        if not url or not title or url in seen:
+        if not url or not title or key in seen:
             continue
         if market:
             domain=MARKETS[market]
             host=urlsplit(url).hostname or ""
             if host!=domain and not host.endswith("."+domain):
                 continue
-        seen.add(url)
+        seen.add(key)
         row={"url":url,"title":title,"snippet":clean_text(hit.get("content"),800),
              "engines":sorted(names),"profile":"standard"}
-        if category=="image" and (image:=source_url(hit.get("img_src"))):
+        if image:
             row["image_url"]=image
         if market:
             row.update(market=market,identity_verified=False,availability_verified=False)
         rows.append(row)
     errors=payload.get("unresponsive_engines")
+    malformed_errors=not isinstance(errors,list)
     errors=errors[:40] if isinstance(errors,list) else []
     blocked=set()
-    kinds=set()
+    kinds={"unknown"} if malformed_errors else set()
     for e in errors:
         if not isinstance(e,(list,tuple)) or len(e)<2 or not isinstance(e[0],str) or not isinstance(e[1],str):
             kinds.add("unknown")
@@ -120,7 +135,7 @@ def assess(request,case,engines,*,candidate=True,market=None):
                       unique_hosts_top5=len({urlsplit(x["url"]).hostname for x in ranked[:5]}),
                       native_chars=len(json.dumps(original[:5],ensure_ascii=False,separators=(",",":"))),
                       compact_chars=len(json.dumps(compact,ensure_ascii=False,separators=(",",":"))))
-    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+    except (OSError,ValueError,TypeError,KeyError,RecursionError,RuntimeError,subprocess.TimeoutExpired):
         report.update(status="unavailable",error="search_request_failed",results=0)
     report["elapsed_ms"]=round((time.monotonic()-start)*1000)
     return report
@@ -159,6 +174,13 @@ def query_batch(baseline,trial,loaded):
                 out.setdefault("with_experiment",{})[label]=x
                 blocked.update(x.get("blocked_engines",[]))
         time.sleep(0.5)
+    # Explicit regional merchant references, never claims of stock/identity.
+    market_case=("market_bottle","Nalgene Tritan wide mouth 32 oz water bottle","standard","de",(),())
+    out["market"]={}
+    for market in ("amazon_de","ebay_de","aliexpress"):
+        r=assess(trial,market_case,tuple(e for e in POOLS["standard"] if e in loaded and e not in blocked and e not in ("wikipedia","wikidata")),market=market)
+        out["market"][market]=r
+        blocked.update(r.get("blocked_engines",[]))
     out["blocked_baseline"]=sorted(base_blocked)
     out["blocked_candidate"]=sorted(blocked)
     return out

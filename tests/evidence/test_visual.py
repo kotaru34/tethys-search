@@ -348,7 +348,7 @@ class TransportTests(unittest.TestCase):
             visual_upload(req("bing_visual"),self.t)
         self.assertEqual(self.conn.call_count,1)
     def test_invalid_requests_never_connect(self):
-        for change in ({"consent":False},{"profile":"private"},{"provider":"google_lens"},{"sha256":"bad"},{"mode":"auto"},{"api_key":"secret"}):
+        for change in ({"consent":False},{"profile":"private"},{"provider":"unknown"},{"sha256":"bad"},{"mode":"auto"},{"api_key":"secret"}):
             with self.assertRaises(FetchError):
                 visual_upload(req()|change,self.t)
         self.conn.assert_not_called()

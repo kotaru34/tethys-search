@@ -1,0 +1,81 @@
+"""Candidate API functions sharing the native trial policy and existing lookup.
+The caller supplies the approved Standard request transport. Not a new daemon.
+"""
+import json
+from .policy import fields,POOLS,WEB
+from .measure import normalize
+from .rank import compact_rows,rank
+from tethys_evidence.lookup import lookup
+from tethys_evidence.lookup_ingest import structured_rows,wiki_entity
+
+def execute(request,args,*,fetch_document=None):
+    if not isinstance(args,dict) or args.get("operation") not in ("search","quick_lookup"):
+        return {"status":"invalid_request","error":"invalid_operation"}
+    profile=args.get("profile","standard")
+    if profile not in ("standard","private","tor"):
+        return {"status":"invalid_request","error":"invalid_profile"}
+    if profile!="standard":
+        return {"status":"blocked","profile":profile,"error":"profile_not_admitted"}
+    op=args["operation"]
+    common={"operation","profile","query","category","language","max_results","max_chars"}
+    if not set(args)<=common|({"market"} if op=="search" else {"fetch_top"}):
+        return {"status":"invalid_request","error":"unexpected_fields"}
+    try:
+        q=args["query"]
+        category=args.get("category","standard")
+        market=args.get("market")
+        limit=args.get("max_results",10)
+        budget=args.get("max_chars",12000 if op=="search" else 2400)
+        fetch_top=args.get("fetch_top",0)
+        if type(limit) is not int or not 1<=limit<=20:
+            raise ValueError("invalid_limit")
+        if type(budget) is not int or not (1000<=budget<=48000 if op=="search" else 300<=budget<=6000):
+            raise ValueError("invalid_budget")
+        if type(fetch_top) is not int or not 0<=fetch_top<=2 or fetch_top and fetch_document is None:
+            raise ValueError("fetch_not_available")
+        if op=="quick_lookup" and category in ("image","video"):
+            raise ValueError("invalid_lookup_category")
+        params=fields(q,category,args.get("language","auto"),market)
+    except (ValueError,TypeError,KeyError):
+        return {"status":"invalid_request","error":"invalid_search_arguments"}
+    try:
+        status,mime,raw=request("/search",params,timeout=25)
+        if status!=200 or mime!="application/json":
+            raise ValueError("search_response")
+        payload=json.loads(raw)
+        allowed=set(WEB if market else POOLS[category])
+        rows,meta=normalize(payload,allowed,category,market)
+        if op=="search":
+            results=compact_rows(rows,q,limit,category=category,max_chars=budget)
+            result=meta|{"profile":"standard","category":category,"language":params["language"],"results":results,
+                         "candidate_count":len(rows),"returned_count":len(results)}
+            if rows and not results:
+                result["status"]="insufficient"
+            if market:
+                result.update(market=market,result_kind="market_references",identity_verified=False,availability_verified=False)
+            return result
+        candidates=rank(rows,q,12,category=category)
+        sources=[{"profile":"standard","url":r["url"],"title":r["title"],"kind":"snippet","text":r["snippet"]}
+                 for r in candidates if r["snippet"]]
+        boxes=structured_rows(payload,category,q)
+        sources+=boxes
+        targets={r["url"]:r for r in candidates}
+        for r in boxes:
+            targets.setdefault(r["url"],r)
+        order=list(targets.values())
+        if category=="wiki":
+            order.sort(key=lambda r:wiki_entity(r["url"]) is None)
+        fetched=0
+        for row in order[:fetch_top]:
+            try:
+                doc=fetch_document(row["url"])
+                if doc.get("status")=="ok" and isinstance(doc.get("markdown"),str) and doc["markdown"].strip():
+                    sources.append({"profile":"standard","url":row["url"],"title":row["title"],"kind":"document","text":doc["markdown"][:16000]})
+                    fetched+=1
+            except (OSError,ValueError,RuntimeError,TypeError):
+                continue
+        result=lookup(q,sources,max_chars=budget)
+        return result|{"language":params["language"],"search_sources":len(targets),"structured_sources":len(boxes),
+                       "fetched_documents":fetched,"search_status":meta["status"]}
+    except (OSError,ValueError,KeyError,TypeError,RuntimeError,RecursionError):
+        return {"status":"unavailable","profile":"standard","error":"search_backend_failed"}
