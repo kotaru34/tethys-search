@@ -21,7 +21,7 @@ class C004Tests(unittest.TestCase):
                         ("gateway","192.0.2.4"),("gateway","192.0.2.2"),
                         ("address","198.19.240.2/30"),("address","2001:db8::1/64"),
                         ("dns","192.168.1.1"),("dns","::1"),("expected_exit","100.64.0.1"),
-                        ("router_fail_closed_confirmed",False),
+                        ("router_fail_closed_confirmed",False),("mtu",0),("mtu","1400"),("mtu",True),
                         ("blocked_public",["9.9.9.0/24"])):
             with self.subTest(k=k,value=value),self.assertRaises(ValueError):
                 cfg.validate(dict(RAW,**{k:value}))
@@ -106,3 +106,7 @@ class C004Tests(unittest.TestCase):
         with patch.object(rt,"container_exit",return_value="1.1.1.1"):
             with self.assertRaisesRegex(rt.Gate,"exit IPv4 mismatch"):
                 rt.private_exit(V)
+
+    def test_path_mtu_default_and_validation(self):
+        self.assertEqual(cfg.validate(RAW)["mtu"],1400)
+        self.assertEqual(cfg.validate(dict(RAW,mtu=1280))["mtu"],1280)
