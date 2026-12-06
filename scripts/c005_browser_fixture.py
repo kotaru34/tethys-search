@@ -2,6 +2,7 @@
 """Real systemd offline Chromium + Unix broker fixture, no real web requests."""
 import json
 import os
+import grp
 from pathlib import Path
 import shutil
 import subprocess as sp
@@ -17,6 +18,7 @@ from tethys_search.fetch_transport import Transport,Reply
 from tethys_search.fetch_policy import FetchError
 from tethys_search.fetch_snapshot import download_snapshot
 from playwright.sync_api import sync_playwright
+from c005 import COMMON
 
 HTML=b"""<!doctype html><html><head><title>C005 fixture</title></head><body>
 <main><h1>Fixture</h1><p id="out">Loading</p></main>
@@ -52,7 +54,9 @@ def main():
     snap=download_snapshot()
     assert len(snap["domains"])>=1000
     with tempfile.TemporaryDirectory(prefix="c005-fixture-",dir="/run") as tmp:
-        path=Path(tmp);path.chmod(0o755)
+        path=Path(tmp)
+        gid=grp.getgrnam("nogroup").gr_gid
+        os.chown(path,0,gid);path.chmod(0o750)
         shutil.copytree(ROOT/"src",path/"src")
         for d in (path/"src",path/"src/tethys_search"):
             d.chmod(0o755)
@@ -61,19 +65,17 @@ def main():
         sock=path/"broker.sock"
         transport=SyntheticTransport()
         with Broker(sock,transport) as broker:
-            sock.chmod(0o666) # disposable runner fixture ONLY
+            os.chown(sock,0,gid);sock.chmod(0o660)
             thread=threading.Thread(target=broker.serve_forever,daemon=True);thread.start()
             name=path.name+"-job"
             try:
                 with sync_playwright() as pw:
                     chromium=pw.chromium.executable_path
                 assert Path(chromium).is_file()
-                props=["DynamicUser=yes","PrivateNetwork=yes","ProtectSystem=strict","ProtectHome=yes",
-                       "NoNewPrivileges=yes","PrivateTmp=yes","PrivateDevices=yes","ProtectProc=invisible",
-                       "ProtectKernelTunables=yes","ProtectKernelModules=yes","ProtectControlGroups=yes",
-                       "RestrictSUIDSGID=yes","LimitCORE=0","MemorySwapMax=0","UMask=0077","KillMode=control-group",
+                props=COMMON+["DynamicUser=yes","SupplementaryGroups=nogroup","PrivateNetwork=yes",
                        "RuntimeDirectory="+name,"RuntimeDirectoryMode=0700","MemoryMax=768M","TasksMax=192",
-                       "RuntimeMaxSec=95","RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK"]
+                       "CPUQuota=150%","RuntimeMaxSec=95","RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK"]
+                props=[x+" -/run/netns" if x.startswith("InaccessiblePaths=") else x for x in props]
                 cmd=["systemd-run","--quiet","--collect","--wait","--pipe","--unit="+name,"--service-type=exec",
                      "--setenv=PYTHONPATH="+str(path/"src"),"--setenv=HOME=/run/"+name,
                      "--setenv=XDG_CACHE_HOME=/run/"+name+"/cache","--setenv=PLAYWRIGHT_BROWSERS_PATH="+os.environ["PLAYWRIGHT_BROWSERS_PATH"]]
@@ -93,7 +95,7 @@ def main():
                 assert reasons.get("method_blocked",0)>=1 and reasons.get("media_budget",0)>=1
                 assert not any("doubleclick" in u or "127.0.0.1" in u or "/write" in u for u in transport.requested)
                 print(json.dumps({"status":"passed","real_systemd_private_network":True,"sandbox_verified":True,
-                    "real_chromium_js":True,"unix_broker":True,"ssrf_subresources":True,"adblock":True,
+                    "real_chromium_js":True,"unix_broker":True,"unix_group_access":True,"ssrf_subresources":True,"adblock":True,
                     "post_blocked":True,"media_blocked":True,"filter_domains":len(snap["domains"])}))
             finally:
                 broker.shutdown();thread.join(timeout=5)
