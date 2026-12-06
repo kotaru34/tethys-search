@@ -6,12 +6,14 @@ on:
       - 'src/tethys_evidence/**'
       - 'tests/evidence/**'
       - 'scripts/c006_c007*.py'
+      - 'deploy/c008/**'
       - '.github/workflows/c006-c007-evidence.yml'
   pull_request:
     paths:
       - 'src/tethys_evidence/**'
       - 'tests/evidence/**'
       - 'scripts/c006_c007*.py'
+      - 'deploy/c008/**'
       - '.github/workflows/c006-c007-evidence.yml'
   workflow_dispatch:
 permissions:
@@ -34,3 +36,5 @@ jobs:
         run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 scripts/c006_c007_fixture.py
       - name: Real Linux peer credential gateway fixture
         run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 scripts/c006_c007_gateway_fixture.py --ci
+      - name: Verify candidate socket units (not installed)
+        run: systemd-analyze verify deploy/c008/*.socket deploy/c008/*.service
