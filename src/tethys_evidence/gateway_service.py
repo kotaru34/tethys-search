@@ -48,9 +48,11 @@ def activated_socket():
 
 def main():
     os.umask(0o077)
+    stage="arguments"
     try:
         if len(sys.argv)!=2 or sys.argv[1] not in ("gateway","backend"):
             raise ValueError("invalid_role")
+        stage="configuration"
         cfg=load_config()
         role=sys.argv[1]
         if role=="backend":
@@ -58,7 +60,9 @@ def main():
                 raise ValueError("backend_uid")
             backend=OperatorBackend(cfg["revision"])
             # Refuse service startup on an unexpected checkout revision.
+            stage="backend_revision"
             backend.check_revision()
+            stage="backend_listener"
             with activated_socket() as listener:
                 serve(listener,{cfg["gateway_uid"]:"gateway"},lambda _,row:backend(row))
         else:
@@ -66,13 +70,14 @@ def main():
                 raise ValueError("gateway_uid")
             def backend(row):
                 return exchange(BACKEND_SOCKET,row,expected_uid=0,wait=350)
+            stage="gateway_listener"
             gateway=LocalGateway(backend)
             with activated_socket() as listener:
                 serve(listener,{cfg["model_uid"]:"model",cfg["consent_uid"]:"consent"},
                       gateway.handle,reply_limit=MAX_RESPONSE,prune=gateway.prune)
-    except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+    except Exception:
         # Fixed startup failure; no paths, tokens or payload diagnostics.
-        sys.stderr.write("c008_service_failed\n")
+        sys.stderr.write("c008_service_failed stage="+stage+"\n")
         return 1
     return 0
 
