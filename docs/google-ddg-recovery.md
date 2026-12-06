@@ -33,3 +33,17 @@ Date: 2026-12-06. Keep accepted Wikimedia configuration at C002WD. Do not apply 
 - https://developers.google.com/custom-search/v1/overview
 
 Sources inspected 2026-12-06. Provider-internal risk scores are not observable; do not claim a precise hidden classification rule or a guaranteed repair.
+
+
+## C002A live operator audit — 2026-12-06
+
+Revision 9b2c24a174aed10ab37ef1f3e354684de9b030e7, supplied by operator. 45 offline tests passed. C002WD settings digest and core identity verified unchanged. No new upstream search queries. Inventory: Google and DDG Web registered but disabled by upstream defaults; DDG HTML registered/enabled; Wikipedia and Wikidata registered/enabled. Retained provider logs: Google two HTTP 403 observations and two access-denied/suspended observations; DDG HTML nine CAPTCHA/suspended log lines; DDG Web one HTTP 202 and one missing-first-page-link log line. Local metrics contain zero contexts for these engines after prior restarts. Counts are log observations, not independent request counts; the retained logs do not establish which internal origin risk signal triggered a rejection. DDG Web 202 and missing bootstrap resource are evidence of the upstream response not matching its expected success contract, not proof of an HTML parser defect.
+
+Compared upstream master to pinned e734a72f5 on 2026-12-06 using GitHub blob identifiers:
+- google.py identical (afa863a4f9a7e5ae680a0e76e39df228a24d1a56).
+- duckduckgo_web.py identical (437b975431424706b723d0711128fc96900d95f3).
+- duckduckgo.py changed (pinned 752341c2ff78d89134e44d57363b779ef735d3a2, master 947a02936ce5cf340c39cccdb8bc0cf975a828a6); differences concern header construction. No verified fix for this deployment. Do not upgrade the production image solely on this evidence. Upstream #6835 and #6986 remain open as of this date.
+
+### Next decision gate
+
+No more repeated automated search probes against the rejected providers until there is new evidence of restored access or a reviewed applicable provider-compatible fix. First compare the actual public IPv4 egress from the guest with the operator's ordinary laptop browser using the same IP-check endpoint; only report whether they match, not the IP itself. If different, diagnose the intended standard routing separately (do not change exits to evade an origin restriction). If the same, use the normal browser on that connection to confirm a public test query and any provider-offered interactive verification, then check whether the provider permits automated access. Human browser success alone does not establish that automated access is permitted or will succeed. Only then perform bounded isolated native first-page tests as documented above. If access remains denied, require a supported provider API/arrangement or an explicit operator decision about scope, rather than more speculative configuration changes. Google full web search access inquiry is linked by the official Custom Search API overview; no new public signup for the retiring JSON API. No verified full organic DDG API or provider-supported replacement has been identified. No changes to working Wikimedia or other providers in this audit.
