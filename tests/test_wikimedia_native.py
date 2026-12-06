@@ -36,7 +36,20 @@ class NativeWikimediaTests(unittest.TestCase):
         with patch.object(w.quality, "get_json", return_value=obj):
             row = w.wiki_probe("wikipedia", "FreeBSD", "en")
             self.assertEqual(row["results"], 1)
+            self.assertEqual(row["foreign_results"], 1)
+            self.assertEqual(row["status"], "failed")
+
+    def test_isolated_wikipedia_filters_spoofed_host(self):
+        obj = {"results": [
+            {"title":"ok", "url":"https://en.wikipedia.org/wiki/FreeBSD", "engines":["wikipedia"]},
+            {"title":"spoof", "url":"https://wikipedia.org.example.com/a", "engine":"wikipedia"}],
+            "infoboxes": [], "unresponsive_engines": []}
+        with patch.object(w.quality, "get_json", return_value=obj):
+            row = w.wiki_probe("wikipedia", "FreeBSD", "en")
+            self.assertEqual(row["results"], 1)
+            self.assertEqual(row["foreign_results"], 0)
             self.assertEqual(row["status"], "ok")
+
     def test_infobox_does_not_replace_required_list(self):
         obj = {"results": [], "infoboxes":[{"engine":"wikipedia",
                 "urls":[{"url":"https://en.wikipedia.org/wiki/FreeBSD"}]}],
