@@ -409,8 +409,10 @@ def smoke(report):
             url="https://check.torproject.org/api/ip" if role=="tor" else "https://api.ipify.org?format=json"
             result=fixed(role,url,"full")
             report["probes"][role+"_exit"]=summary(result)
-            save(report)
-            require(result.get("status")=="ok",role+" fetch exit probe failed")
+            report["checks"][role+"_exit"]=False
+            if result.get("status")!="ok":
+                save(report)
+                continue
             row=json.loads(result["markdown"])
             observed=public_ipv4(row["IP"] if role=="tor" else row["ip"])
             require((row.get("IsTor") is True) if role=="tor" else
@@ -419,25 +421,25 @@ def smoke(report):
             report["checks"][role+"_exit"]=True
             result=fixed(role,"https://example.com/","documentation")
             report["probes"][role+"_html"]=summary(result)
+            report["checks"][role+"_html"]=result.get("status")=="ok" and "Example Domain" in result.get("markdown","")
             save(report)
-            require(result.get("status")=="ok" and "Example Domain" in result.get("markdown",""),role+" HTML extraction failed")
-            report["checks"][role+"_html"]=True
-        result=fixed("standard","https://docs.python.org/3/library/ipaddress.html","documentation")
-        report["probes"]["documentation"]=summary(result)
-        report["checks"]["documentation"]=result.get("status")=="ok" and len(result.get("markdown",""))>=1000
-        require(report["checks"]["documentation"],"structured documentation extraction failed")
-        result=fixed("standard","https://www.google-analytics.com/analytics.js","full")
-        report["probes"]["adblock"]=summary(result)
-        require(result.get("status")=="blocked" and result.get("error")=="tracker_domain","default tracker filter failed")
-        report["checks"]["adblock"]=True
+        if report["checks"].get("standard_exit"):
+            result=fixed("standard","https://docs.python.org/3/library/ipaddress.html","documentation")
+            report["probes"]["documentation"]=summary(result)
+            report["checks"]["documentation"]=result.get("status")=="ok" and len(result.get("markdown",""))>=1000
+            result=fixed("standard","https://www.google-analytics.com/analytics.js","full")
+            report["probes"]["adblock"]=summary(result)
+            report["checks"]["adblock"]=result.get("status")=="blocked" and result.get("error")=="tracker_domain"
+            save(report)
         for role in PROFILES:
+            if not report["checks"].get(role+"_html"):
+                continue
             result=fixed(role,"https://example.com/","rendered")
             report["probes"][role+"_chromium"]=summary(result)
+            report["checks"][role+"_chromium"]=result.get("status")=="ok" and result.get("render",{}).get("sandbox",{}).get("seccomp") is True and result.get("render",{}).get("sandbox",{}).get("namespace_or_suid") is True
             save(report)
-            require(result.get("status")=="ok" and result.get("render",{}).get("sandbox",{}).get("seccomp") is True
-                    and result.get("render",{}).get("sandbox",{}).get("namespace_or_suid") is True,
-                    role+" sandboxed Chromium failed")
-            report["checks"][role+"_chromium"]=True
+        expected={r+"_"+g for r in PROFILES for g in ("exit","html","chromium")}|{"documentation","adblock"}
+        require(all(report["checks"].get(k) is True for k in expected),"one or more C005 acceptance gates failed")
         require(base.inspect_core()==cid and base.fingerprint()==fingerprint,"standard core changed")
         report["checks"]["standard_unchanged"]=True
         report["status"]="local_fetch_ready_external_gates_pending"
