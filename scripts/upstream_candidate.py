@@ -279,15 +279,39 @@ def apply():
         print(json.dumps(report,sort_keys=True),flush=True)
         return 1
 
+def verify():
+    revision = base.check_target()
+    st = RECEIPT.lstat()
+    base.require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022
+                 and st.st_size <= 16384, "invalid C002U receipt")
+    report = json.loads(RECEIPT.read_text())
+    base.require(report.get("revision") == revision and report.get("checkpoint") == "C002U",
+                 "receipt metadata differs")
+    print(json.dumps(report,sort_keys=True),flush=True)
+    base.smoke.ready()
+    base.nonloopback_closed()
+    if report.get("status") != "promoted":
+        return 1
+    base.require(report.get("candidate",{}).get("image") == PIN and
+                 report.get("ddg_accepted") is True and report.get("production_changed") is True,
+                 "missing promotion evidence")
+    w.inventory_gate()
+    w.wiki_gate()
+    row = web_probe("duckduckgo","Python documentation")
+    print(json.dumps(row,sort_keys=True),flush=True)
+    base.require(row["status"] == "ok", "independent DuckDuckGo query failed")
+    print("C002U_INDEPENDENT_OK",flush=True)
+    return 0
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("registry","apply"))
+    parser.add_argument("action", choices=("registry","apply","verify"))
     args = parser.parse_args()
     try:
         if args.action == "registry":
             print(json.dumps(registry(),sort_keys=True),flush=True)
             return 0
-        return apply()
+        return verify() if args.action == "verify" else apply()
     except EXCEPTIONS as exc:
         print("C002U_FAILED",str(exc) if isinstance(exc,base.GateError) else type(exc).__name__,flush=True)
         return 1
