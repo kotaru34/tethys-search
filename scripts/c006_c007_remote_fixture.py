@@ -22,6 +22,7 @@ from tethys_remote.ingress import extend_config,AUTH_DIR,RUN
 from tethys_remote.http_bridge import handle
 from tethys_remote.client import RemoteClient
 from unittest.mock import patch
+from types import SimpleNamespace
 
 IP="10.231.254.10"
 SOURCE="10.231.254.12"
@@ -142,7 +143,11 @@ def main():
             original=http.client.HTTPSConnection
             def fixture_connection(*args,**kwargs):
                 return original(*args,**kwargs,source_address=("127.0.0.1",0))
-            with patch("tethys_remote.client.http.client.HTTPSConnection",side_effect=fixture_connection):
+            # Do not replace stdlib HTTPSConnection itself: CPython's
+            # constructor references that class in super(HTTPSConnection,...).
+            fixture_http=SimpleNamespace(client=SimpleNamespace(HTTPSConnection=fixture_connection,
+                                              HTTPException=http.client.HTTPException))
+            with patch("tethys_remote.client.http",fixture_http):
                 client=RemoteClient(IP,d/"server.pem","model",passwords["model"])
                 result=client.search_web("fixture_user","fixture_chat",ROW["request"])
             checks["real_tls_client"]=result.get("fixture_role")=="model" and result.get("status")=="ok"
