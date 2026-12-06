@@ -19,6 +19,7 @@ LABEL="org.tethys-search.checkpoint=C004"
 NAMES={r:"tethys-search-c004-"+r for r in cfg.HOST}
 HOST_TABLE="tethys_c004"
 STOP=False
+STAGE="startup"
 
 class Gate(RuntimeError):
     pass
@@ -268,21 +269,39 @@ def stop_signal(*_):
     global STOP
     STOP=True
 
+def runtime_report(status,reason=None):
+    row={"stage":STAGE,"status":status}
+    if reason:
+        row["reason"]=reason
+    target=STATE/"last-runtime.json"
+    temp=STATE/(".runtime-"+str(os.getpid()))
+    if temp.exists():
+        temp.unlink()
+    settings_file(temp,json.dumps(row,sort_keys=True)+"\n")
+    os.replace(temp,target)
+
 def supervise():
+    global STAGE
     meta=json.loads((STATE/"runtime.json").read_text())
     v=cfg.validate(meta["config"])
     image=meta["image"]
     bridge=meta["standard_bridge"]
+    STAGE="preflight"
     clean_start(v)
+    runtime_report("starting")
     # No unrelated objects are removed if the initial collision checks failed.
     tor=None
     try:
+        STAGE="worker_network_none"
         for role in cfg.HOST:
             setup_worker(role,image,meta["entry"],v)
         ip("netns","add",cfg.NS["uplink"])
         setup_probe_dns(v)
+        STAGE="namespace_wiring"
         wire(v,bridge)
+        STAGE="private_exit"
         private_exit(v)
+        STAGE="tor_bootstrap"
         account=pwd.getpwnam("debian-tor")
         torrc=RUN/"torrc"
         settings_file(torrc,cfg.torrc(DATA/"tor"),0o644)
@@ -298,10 +317,13 @@ def supervise():
             time.sleep(3)
         else:
             raise Gate("Tor bootstrap or verified exit probe failed")
+        STAGE="worker_readiness"
         for role in cfg.HOST:
             settings_file(RUN/role/"ready","ready\n",0o444)
         for role in cfg.HOST:
             ready_http(role)
+        STAGE="running"
+        runtime_report("ready")
         call("systemd-notify","--ready")
         while not STOP:
             require(tor.poll() is None,"Tor process exited; stopping private profiles")
@@ -327,5 +349,9 @@ if __name__=="__main__":
         supervise()
     except (Gate,OSError,ValueError,KeyError,TypeError,sp.TimeoutExpired) as exc:
         # Gate messages are controlled labels. Never print raw config or process stderr.
+        try:
+            runtime_report("failed",str(exc) if isinstance(exc,Gate) else type(exc).__name__)
+        except (OSError,ValueError):
+            pass
         print("C004 runtime failed",type(exc).__name__,str(exc) if isinstance(exc,Gate) else "",flush=True)
         sys.exit(1)
