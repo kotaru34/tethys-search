@@ -1,6 +1,6 @@
 # C002 — standard SearXNG accepted
 
-Date: 2026-12-06. C000–C002 accepted. C002W2 and C002WD Wikimedia operator tests passed; C002A operator audit passed; exact HTTP failure evidence recorded; provider access recovery pending. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
+Date: 2026-12-06. C000–C002 accepted. C002W2 and C002WD Wikimedia operator tests passed; C002A operator audit passed; guest and laptop public IPv4 match; provider access recovery pending. C003 waits for real Google, DuckDuckGo and Wikipedia acceptance, not their removal. Evidence: [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md).
 
 ## Current baseline
 
@@ -46,6 +46,10 @@ Google/DDG source-level diagnosis and recovery decision tree: [Google/DDG recove
 ## C002A result — access recovery decision gate
 
 Operator audit passed: 45/45 offline tests, working Wikimedia settings verified, zero new upstream searches. Google HTTP 403 (two log observations), native DDG CAPTCHA (nine log lines), DDG Web HTTP 202 and missing bootstrap link. No retained error metrics contexts. Compared current upstream engine files: Google and DDG Web identical, DDG HTML changed header construction but no verified repair. See [recovery plan and live audit evidence](docs/google-ddg-recovery.md). Next: compare actual public egress of guest and ordinary laptop browser, verify provider-supported access in the ordinary browser, and only then bounded isolated revalidation if access restored. No speculative container upgrade or more repeated failing requests. Neither provider is accepted, and C003 remains gated. Documentation only; no new deployment command needed yet. Independent verification remains pending.
+
+## Standard IPv4 comparison
+
+Operator confirmed identical public IPv4 from guest curl and laptop browser via the same IP-check endpoint. Address intentionally omitted. No evidence that standard IPv4 routing needs repair. Provider-specific request/session differences remain; exact upstream risk criterion unverified. Next diagnostic lead is the exact previously successful DDGS CLI invocation, version and backend (not auto success alone). See updated recovery plan for supported provider access references. No new deployment command or runtime change. C002Q remains open.
 
 ## After C002Q — C003
 
