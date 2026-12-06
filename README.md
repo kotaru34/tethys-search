@@ -2,7 +2,7 @@
 
 Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
 
-**Status:** C003 — authenticated family/AI standard ingress prepared; operator apply and edge acceptance pending. Native Google remains unresolved and explicitly deferred. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
+**Status:** C003 standard family/AI ingress operational per operator evidence; C004 IPv4-only private/Tor candidate prepared and synthetic integration tested. Native Google remains unresolved and explicitly deferred. See [CHECKPOINT.md](CHECKPOINT.md) for the next action and [architecture](docs/architecture.md) for design boundaries.
 
 ## Goals
 
@@ -17,7 +17,7 @@ Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and
 
 One Debian 13 amd64 QEMU/KVM VM on Proxmox VE; 4 vCPU (host), **6 GiB RAM, 24 GB disk**, two VirtIO NICs, Docker Compose, QEMU guest agent. Host placement: operator-selected Proxmox laptop. Guest resource allocation and standard connectivity verified; host-level capacity, backup and power checks remain operator-owned. Existing Caddy reverse proxy and optional external PostgreSQL are reused; no new Caddy or PostgreSQL instance.
 
-Family users share the standard UI with access control; AI API is independently authorized. All outbound work is bound to the selected profile. Tor rides the private transport. Identical images and source are shared, isolated runtime state is not.
+Family users share the standard UI with access control; AI API is independently authorized. All outbound work is bound to the selected profile. Tor rides the private transport. IPv6 is unsupported and rejected by design. See [C004 runbook](docs/c004-ipv4-profiles.md). Identical images and source are shared, isolated runtime state is not.
 
 ## Repository layout (planned)
 
