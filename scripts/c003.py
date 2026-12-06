@@ -137,11 +137,13 @@ def install_nginx():
         # Prevent Debian package postinst from opening its default :80 listener.
         system("mask", "nginx.service")
         run(["apt-get", "update"], timeout=180)
-        run(["apt-get", "install", "-y", "--no-install-recommends", "nginx"], timeout=300)
+        run(["apt-get", "install", "-y", "--no-install-recommends", "nginx", "apache2-utils"], timeout=300)
     enabled = subprocess.run(["systemctl", "is-enabled", "nginx.service"], capture_output=True).stdout.strip()
     require(enabled in (b"masked", b"disabled", b"static", b"not-found"),
             "distribution nginx service must not be enabled")
     require(Path("/usr/sbin/nginx").exists(), "nginx unavailable")
+    if not shutil.which("htpasswd"):
+        run(["apt-get", "install", "-y", "--no-install-recommends", "apache2-utils"], timeout=180)
 
 def certificate():
     # Local private CA with one backend leaf; only the CA certificate is exported.
@@ -172,25 +174,27 @@ def make_files(values):
         p.mkdir(mode=0o700)
         os.chown(p, __import__("pwd").getpwnam("www-data").pw_uid, www)
     DATA.chmod(0o755)
-    EXPORT.mkdir(mode=0o755)
-    EXPORT.chmod(0o755)
+    EXPORT.mkdir(mode=0o700)
     passwords = {n: secrets.token_urlsafe(27) for n in NAMES}
+    hashes = {}
     for role, names in (("family", NAMES[:2]), ("ai", NAMES[2:])):
         lines = []
         for n in names:
-            hashed = run(["openssl", "passwd", "-6", "-stdin"],
-                         data=(passwords[n] + "\n").encode()).decode().strip()
-            require(hashed.startswith("$6$"), "password hash generation failed")
-            lines.append(n + ":" + hashed)
+            line = run(["htpasswd", "-n", "-i", "-B", "-C", "10", n],
+                       data=(passwords[n] + "\n").encode()).decode().strip()
+            name, hashed = line.split(":", 1)
+            require(name == n and hashed.startswith(("$2y$10$", "$2b$10$", "$2a$10$")), "bcrypt generation failed")
+            hashes[n] = hashed
+            lines.append(line)
         atomic(STATE/(role+".htpasswd"), "\n".join(lines)+"\n", 0o640, gid=www)
     atomic(STATE/"initial-credentials.json", json.dumps(passwords, indent=2)+"\n")
     atomic(STATE/"operator.json", json.dumps(dict(zip(("bind", "edge", "family", "api"), values)))+"\n")
     certificate()
     atomic(STATE/"nginx.conf", cfg.nginx_config(*values))
     atomic(STATE/"ingress.nft", cfg.nft_rules(values[0], values[1]))
-    atomic(EXPORT/"ca.pem", (STATE/"ca.pem").read_bytes(), 0o644)
-    atomic(EXPORT/"sites.caddy", cfg.caddy_sites(*values), 0o644)
-    atomic(EXPORT/"SHA256SUMS", "".join(digest(EXPORT/n)+"  "+n+"\n" for n in ("ca.pem", "sites.caddy")), 0o644)
+    atomic(EXPORT/"ca.pem", (STATE/"ca.pem").read_bytes(), 0o600)
+    atomic(EXPORT/"sites.caddy", cfg.caddy_sites(*values, hashes), 0o600)
+    atomic(EXPORT/"SHA256SUMS", "".join(digest(EXPORT/n)+"  "+n+"\n" for n in ("ca.pem", "sites.caddy")), 0o600)
     atomic(UNIT, UNIT_TEXT, 0o644)
     return passwords
 
@@ -298,7 +302,7 @@ def apply(args):
         report["completed_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())
         base.save_receipt(report)
         print(json.dumps(report,sort_keys=True),flush=True)
-        print("Public certificate and Caddy snippet: /var/lib/tethys-search/ingress-export")
+        print("Private edge bundle (bcrypt hashes; transfer securely): /var/lib/tethys-search/ingress-export")
         print("Initial passwords (root-only; never paste into chat): /etc/tethys-search/ingress/initial-credentials.json")
         return 0
     except EXCEPTIONS as exc:
