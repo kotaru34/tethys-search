@@ -129,6 +129,7 @@ def uplink_rules(v):
         oifname "lo" accept
         oifname "{tg}" ip saddr {g} ip daddr {t} tcp sport 9050 ct state established accept
         oifname "{n}" ip daddr {{ {denied(v)} }} counter reject
+        oifname "{n}" tcp dport 53 counter reject
         oifname "{n}" meta nfproto ipv4 meta l4proto tcp accept
         counter reject
     }}
