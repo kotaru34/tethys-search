@@ -1,0 +1,206 @@
+"""Experimental Google Lens HTTP flow, adapted to the inspected public markup.
+One sanitized JPEG POST, at most three result GETs; no cookie replay, JS,
+CAPTCHA automation or arbitrary navigation. Only Standard is admitted.
+"""
+from html.parser import HTMLParser
+from urllib.parse import urljoin,urlsplit,parse_qs
+from tethys_search.fetch_policy import FetchError,target
+from .visual_normalize import MAX_HTML,result_row,source_url,clean_text
+
+UPLOAD="https://lens.google.com/v3/upload"
+TAB={"product":"37","visual_similarity":"44","duplicate":"48"}
+RESULT_HOSTS=("www.google.com","lens.google.com")
+VOID=frozenset(("area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"))
+
+def result_location(base,raw):
+    if not isinstance(raw,str) or not 1<=len(raw)<=4096:
+        raise FetchError("provider_redirect_blocked")
+    t=target(urljoin(base,raw),"standard")
+    p=urlsplit(t.url)
+    if t.scheme!="https":
+        raise FetchError("provider_redirect_blocked")
+    if t.host=="consent.google.com" or "/consent" in p.path:
+        raise FetchError("provider_consent_required")
+    if t.host=="accounts.google.com" or "/signin" in p.path:
+        raise FetchError("provider_login_required")
+    if "/sorry/" in p.path or "captcha" in p.path.casefold():
+        raise FetchError("provider_challenge")
+    if t.host not in RESULT_HOSTS or p.path!="/search" or not p.query or p.fragment:
+        raise FetchError("provider_redirect_blocked")
+    # Reject generic Google text search redirects. Lens navigation must
+    # carry provider-issued image-search state; never manufacture it.
+    params=parse_qs(p.query,max_num_fields=100)
+    if not any(k in params for k in ("vsrid","lns_surface","lns_mode","vsint","visual_query","gsessionid","image_url","ep","re","sbi")):
+        raise FetchError("provider_text_search_redirect")
+    return t.url
+
+def source(raw):
+    url=source_url(raw)
+    if not url:
+        return None
+    p=urlsplit(url)
+    h=p.hostname or ""
+    if h in RESULT_HOSTS or h.endswith((".google.com",".gstatic.com",".googleusercontent.com")) or h in ("google.com","gstatic.com","googleusercontent.com"):
+        return None
+    if p.path.casefold().endswith((".jpg",".jpeg",".png",".webp",".gif",".avif",".svg")):
+        return None
+    return url
+
+class LensParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack=[]
+        self.anchor=None
+        self.title_depth=None
+        self.title=[]
+        self.rows=[]
+        self.tabs={}
+        self.flags=set()
+        self.page_title=[]
+        self.page_title_depth=None
+        self.scripts=0
+        self.known_cards=0
+        self.related=[]
+    def handle_starttag(self,tag,attrs):
+        attrs=dict(attrs)
+        cls=set((attrs.get("class") or "").split())
+        if len(self.stack)>256:
+            raise FetchError("visual_schema_changed")
+        if tag=="script":
+            self.scripts+=1
+        if tag=="form":
+            action=attrs.get("action") or ""
+            if "/sorry/" in action or "captcha" in action.casefold():
+                self.flags.add("challenge")
+            if "consent.google" in action:
+                self.flags.add("consent")
+            if "accounts.google" in action:
+                self.flags.add("login")
+        if tag=="a":
+            href=attrs.get("href")
+            if isinstance(href,str) and len(href)<=4096:
+                try:
+                    p=urlsplit(href)
+                    if p.path=="/search":
+                        tab=parse_qs(p.query,max_num_fields=100).get("udm",[])
+                        if len(tab)==1 and tab[0] in TAB.values():
+                            self.tabs.setdefault(tab[0],href)
+                except ValueError:
+                    pass
+            if cls.intersection(("LBcIee","ngTNl")):
+                self.known_cards+=1
+                self.anchor={"href":href,"kind":"duplicate" if "ngTNl" in cls else "visual_similarity","depth":len(self.stack)}
+                self.title=[]
+                self.title_depth=None
+        if self.anchor is not None and cls.intersection(("Yt787","ZhosBf")):
+            self.title_depth=len(self.stack)
+        if tag=="title":
+            self.page_title_depth=len(self.stack)
+        if tag not in VOID:
+            self.stack.append(tag)
+    def handle_startendtag(self,tag,attrs):
+        self.handle_starttag(tag,attrs)
+        if tag not in VOID:
+            self.handle_endtag(tag)
+    def handle_data(self,data):
+        if self.page_title_depth is not None and len(self.page_title)<32:
+            self.page_title.append(data[:300])
+        if self.anchor is not None and self.title_depth is not None and len(self.title)<64:
+            self.title.append(data[:500])
+    def handle_endtag(self,tag):
+        if tag in VOID or tag not in self.stack:
+            return
+        i=len(self.stack)-1-self.stack[::-1].index(tag)
+        if self.title_depth is not None and i<=self.title_depth:
+            self.title_depth=None
+        if self.page_title_depth is not None and i<=self.page_title_depth:
+            self.page_title_depth=None
+        if self.anchor is not None and i<=self.anchor["depth"]:
+            if len(self.rows)<60:
+                self.rows.append((self.anchor["href"],self.anchor["kind"],clean_text(" ".join(self.title))))
+            self.anchor=None
+            self.title_depth=None
+        del self.stack[i:]
+
+def parse_page(raw):
+    if not isinstance(raw,bytes) or len(raw)>MAX_HTML:
+        raise FetchError("visual_body_budget")
+    parser=LensParser()
+    parser.feed(raw.decode("utf-8","replace"))
+    parser.close()
+    title=" ".join(parser.page_title).casefold()
+    if "unusual traffic" in title or "captcha" in title or "challenge" in parser.flags:
+        raise FetchError("provider_challenge")
+    if "before you continue" in title or "consent" in parser.flags:
+        raise FetchError("provider_consent_required")
+    if "sign in" in title or "login" in parser.flags:
+        raise FetchError("provider_login_required")
+    return parser
+
+def normalize(parser,mode,tab_verified=False):
+    matches=[]
+    hints=[]
+    seen=set()
+    for raw,kind,title in parser.rows:
+        if mode=="duplicate" and (kind!="duplicate" or not tab_verified):
+            continue
+        if mode!="duplicate" and kind=="duplicate":
+            continue
+        # A visual tile on product tab is a provider reference, not a
+        # verified merchant listing or evidence of exact item identity.
+        kind="product" if mode=="product" and tab_verified else kind
+        url=source(raw)
+        if not title:
+            continue
+        if not url:
+            if kind!="duplicate" and len(hints)<10:
+                hints.append({"provider":"google_lens","match_type":"visual_similarity","provider_rank":len(hints)+1,"title":title,"identity_verified":False})
+            continue
+        if url in seen:
+            continue
+        seen.add(url)
+        matches.append(result_row("google_lens",kind,len(matches)+1,url,title))
+    if not matches and not hints:
+        raise FetchError("visual_schema_changed")
+    return {"status":"ok" if matches and (mode!="product" or tab_verified) else "partial",
+            "matches":matches,"image_hints":hints,"source_evidence":[],
+            "identity_verified":False,"direct_product_count":sum(x["match_type"]=="product" for x in matches),
+            "similar_count":sum(x["match_type"]=="visual_similarity" for x in matches)}
+
+def lens(transport,data,mode,trace):
+    from .visual_transport import exchange,multipart
+    body,mime=multipart([("encoded_image",data,"image.jpg","image/jpeg")])
+    url=UPLOAD
+    status,loc,typ,raw=exchange(transport,url,"POST",body,mime,trace)
+    visited={url}
+    gets=0
+    def follow():
+        nonlocal url,status,loc,typ,raw,gets
+        while status in (301,302,303):
+            nxt=result_location(url,loc)
+            if nxt in visited or gets>=3:
+                raise FetchError("provider_redirect_budget")
+            visited.add(nxt)
+            gets+=1
+            url=nxt
+            status,loc,typ,raw=exchange(transport,url,"GET",trace=trace)
+        if status!=200:
+            raise FetchError("provider_redirect_blocked")
+        if typ not in ("text/html","application/xhtml+xml"):
+            raise FetchError("provider_content_type")
+    follow()
+    page=parse_page(raw)
+    tab=TAB[mode]
+    verified=parse_qs(urlsplit(url).query,max_num_fields=100).get("udm")==[tab]
+    if not verified and tab in page.tabs:
+        nxt=result_location(url,page.tabs[tab])
+        if parse_qs(urlsplit(nxt).query,max_num_fields=100).get("udm")!=[tab] or nxt in visited or gets>=3:
+            raise FetchError("provider_redirect_budget")
+        url=nxt
+        visited.add(url)
+        gets+=1
+        status,loc,typ,raw=exchange(transport,url,"GET",trace=trace)
+        follow()
+        page=parse_page(raw)
+        verified=parse_qs(urlsplit(url).query,max_num_fields=100).get("udm")==[tab]
+    return normalize(page,mode,verified)|{"http_status":200}
