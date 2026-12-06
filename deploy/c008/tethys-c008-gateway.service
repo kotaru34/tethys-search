@@ -1,0 +1,34 @@
+[Unit]
+Description=Tethys C008 unprivileged local gateway (candidate)
+Requires=tethys-c008-backend.socket
+After=tethys-c008-backend.socket
+
+[Service]
+Type=exec
+User=tethys-c008-gateway
+Group=tethys-c008-gateway
+WorkingDirectory=/
+Environment=PYTHONPATH=/opt/tethys-search-evidence/src
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B -m tethys_evidence.gateway_service gateway
+UMask=0077
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+InaccessiblePaths=-/run/docker.sock -/run/dbus -/run/netns -/run/user -/run/tethys-c005-control -/etc/tethys-search -/var/lib/tethys-search
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=16
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+TimeoutStopSec=15
+Restart=no
