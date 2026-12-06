@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock,patch
 from tethys_remote.quality import rerank,compact,url_key,terms
-from tethys_remote.search_web import SearchWeb
+from tethys_remote.search_web import SearchWeb,TOOL
 
 def hit(url,title,snippet=""):
     return {"url":url,"title":title,"snippet":snippet,"engines":["duckduckgo"]}
@@ -97,3 +97,12 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(r["status"],"blocked")
         self.model.search_web.assert_not_called()
         self.consent.remove_attachment.assert_called_once()
+
+    def test_single_schema_and_anime_result_limit(self):
+        self.assertEqual(TOOL["function"]["name"],"search_web")
+        self.assertNotIn("attachment_id",TOOL["function"]["parameters"]["properties"])
+        self.model.search_web.return_value={"status":"ok","matches":[{"title":str(i)} for i in range(10)]}
+        r=self.tool.execute({"operation":"reverse_image","mode":"anime_scene","max_results":2},
+                            user="u",chat="c",attachment=b"x",mime="image/jpeg",allow_upload=True)
+        self.assertEqual(len(r["matches"]),2)
+        self.consent.grant_visual.assert_called_once_with("u","c","img_fixture","anime_scene",["trace.moe"],None)
