@@ -25,12 +25,17 @@ class RemoteInstallTests(unittest.TestCase):
             reload.assert_called_once()
             probe.assert_called_once_with(("10.0.0.1",))
     def test_credential_hash_receives_secret_only_on_stdin(self):
-        with patch.object(install.secrets,"token_urlsafe",return_value="x"*40),patch.object(install,"command",return_value=b"c008-model:$2y$10$fixture\n") as cmd:
+        with patch.object(install.secrets,"token_urlsafe",return_value="x"*40),patch.object(install,"command",return_value=b"c008-model:$2y$10$"+b"A"*53+b"\n\n") as cmd:
             password,line=install.auth_pair("model")
             self.assertEqual(password,"x"*40)
-            self.assertTrue(line.startswith(b"c008-model:"))
+            self.assertEqual(line,b"c008-model:$2y$10$"+b"A"*53+b"\n")
             self.assertNotIn(password,str(cmd.call_args.args))
             self.assertEqual(cmd.call_args.kwargs["data"],(password+"\n").encode())
+    def test_invalid_bcrypt_output_denied(self):
+        for line in (b"c008-model:$2y$10$bad",b"wrong:$2y$10$"+b"A"*53,b"c008-model:$2y$05$"+b"A"*53,b"c008-model:$2y$10$"+b"A"*53+b"\nextra"):
+            with patch.object(install,"command",return_value=line):
+                with self.assertRaisesRegex(RuntimeError,"bcrypt_output"):
+                    install.auth_pair("model")
     def test_no_overwrite_existing_files(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"file"
