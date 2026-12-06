@@ -85,7 +85,15 @@ def build_worker_fixture(directory):
         rt.settings_file(p/"settings/index.html","fixture",0o644)
         rt.settings_file(p/"secret.env","FIXTURE=1\n")
 
+def fixture_nft(ns,body):
+    prefix=("ip","netns","exec",ns) if ns else ()
+    for args in (("-c","-f","-"),("-f","-")):
+        p=rt.call(*prefix,"nft",*args,data=body.encode(),check=False)
+        if p.returncode:
+            raise AssertionError("synthetic nft diagnostic: "+p.stderr.decode(errors="replace"))
+
 def main():
+    rt.nft=fixture_nft
     require(os.geteuid()==0,"isolated root CI runner required")
     require(UP not in rt.namespaces(),"fixture collision")
     processes=[]
