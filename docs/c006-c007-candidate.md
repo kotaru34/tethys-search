@@ -67,13 +67,36 @@ All twelve original test dimensions have now succeeded across separate guest run
 - Acceptance: an independently photographed known object (not a copied catalog image), visually similar product results with independently verified links and model/brand where present; a custom-decorated object where base model and design are separate; an unknown item/no-result or provider failure case. No synthetic fixtures alone can close this requirement. Public or expressly consented test photos only.
 - Sources: https://www.bing.com/visualsearch ; https://www.yandex.com/support/browser-mobile-android-phone/en/useful-features/search-image ; https://help.tineye.com/article/235-can-tineye-find-similar-images-does-tineye-do-facial-recognition ; https://pic-image-search.kituin.fun/engines/bing/ ; https://pic-image-search.kituin.fun/engines/yandex/ .
 
+## Accountless visual search candidate (C006)
+
+Implemented a separate `visual_search` root operator operation, not a public API.
+Accepts one image input (bounded public HTTPS URL or base64 attachment), explicit list of one or two providers (`yandex_cbir`, `bing_visual`), Standard profile, explicit consent, mode (duplicate / visual_similarity / product), optional crop in integer thousandths after EXIF orientation, optional text hint, and max_results 1–20.
+The original file is decoded only by the offline worker. Crop/normalize once, then upload the cleaned JPEG only to explicitly selected providers. A C005 guard and lock protect each network operation. No automatic account creation, paid endpoint, cookie persistence, public staging, signature synthesis or CAPTCHA bypass. Yandex permits one provider-origin /images/search GET after 302/303 only. Bing permits one scoped result-page GET and a fixed insights POST with a provider-issued token; if the page requires an image signature, stop and report provider_signature_required. Provider endpoints are experimental, and neither guest availability nor result schema is assumed. The provider-policy registry distinguishes candidates from guest-verified trace.moe and TinEye URL lookup.
+
+The parser recognizes Yandex initialState.cbirSites, cbirSimilar and cbirMarketProducts and Bing PagesIncluding, VisualSearch and product action sections. Unknown/missing schemas are not accepted as empty results; image expired, CAPTCHA, login, rate limiting, off-origin redirects and malformed replies are classified. No JS or third-party HTML execution. Only explicit page/merchant URLs are returned; no thumbnail fetch, opaque click-wrapper resolution or automatic source navigation. Some upstream results may be omitted where page URL fields are absent. Reciprocal-rank fusion deduplicates URLs, preserves provider attribution, promotes product candidates and optional text-hint overlap. Result scores are heuristic, not calibrated similarity, and identity_verified is always false.
+
+Guest probe: `sudo python3 -B scripts/c006_c007_visual_smoke.py --public-photo`. The operator flag explicitly consents to sending a public CC BY photo to Yandex and Bing. Fixture: Nalgene Wide Mouth water bottle, photo by Olgierd, 24 Aug 2019, CC BY 2.0; https://commons.wikimedia.org/wiki/File:Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg ; license https://creativecommons.org/licenses/by/2.0/ . The original is cropped to the bottle and re-encoded, not a catalog image. No text hint is passed; a Nalgene title is an informative signal, not independently verified identity. The probe emits at most ten public candidate links and titles, provider outcomes, rejection checks and C005 before/after status. It never uses an operator's personal photo, paid key or repeated automatic attempts. New unindexed and custom-decorated object gates still require expressly consented photos and independent review. An unavailable provider is not a successful visual search. No new dependencies are required on the accepted guest.
+
+Implementation references (public client protocols, not copied libraries):
+https://github.com/kitUIN/PicImageSearch/blob/main/PicImageSearch/engines/yandex.py
+https://github.com/kitUIN/PicImageSearch/blob/main/PicImageSearch/engines/bing.py
+https://github.com/ScrapingBee/yandex-reverse-image-api/blob/main/README.md
+https://github.com/kitUIN/PicImageSearch/blob/main/PicImageSearch/model/bing.py
+The ScrapingBee service itself is not used.
+
+## C008 preliminary trust contract
+
+The new gateway_contract module is an internal, executable request planner, not a daemon, authentication layer or root executor. The future authenticated gateway creates a trusted Principal (user/chat/profile ACL) independently of the model arguments. The in-memory attachment vault admits at most 16 objects and 32 MiB, 8 MiB each, for 10 minutes. A trusted user-facing path issues 2-minute single-use grants bound to the exact attachment digest, owner/chat, profile, mode, provider set and crop. The planner consumes the grant atomically before handing bytes to an internal backend. Removing or expiring an attachment revokes its grants. RAM lifetime is bounded by lazy pruning on vault operations; not a secure-memory erasure guarantee.
+
+Supported planned operations: search, quick_lookup, fetch, pdf, reverse_image. Categories: standard/wiki/git/tech/image/video. Profile names are explicit; only Standard is admitted until the remaining C004/C005 external and gateway gates pass. No automatic downgrade. Tool JSON cannot assert user identity, consent=true, raw filesystem paths, arbitrary API keys or raw attachment bytes. Consent IDs must originate from the trusted user-facing consent path. Model does not receive root privileges. Actual authenticated listener, transport authentication, persistent service isolation, rate limits, trusted Telegram/OWUI attachment ingestion, category-to-engine mapping and backend dispatch are still outstanding. Do not expose the root operator CLI directly to an AI tool.
+
 ## Remaining production gates
 
 1. Hash-lock parser wheels for Debian 13 CPython 3.13 amd64 and test resource-limited offline systemd worker against malformed and expansion-bomb fixtures.
 2. Safe attachment ID ownership, lifecycle, profile binding, no payload logs, no public staging.
 3. Verify free general attachment reverse and visual/product similarity; paid TinEye is disabled at live boundaries. Verify timeout/rate limits, no redirects and fail-closed paths on guest.
 4. Standard core smoke passed; structured source provenance and evaluation on heterogeneous sources remain open.
-5. One JSON search_web interface in C008, explicit profile identifiers; no standalone extra model or public root interface.
+5. C008 internal contract and consent vault implemented; actual authenticated gateway/backend dispatch and Yuki integration remain outstanding.
 6. Separate-checkout coexistence passed before/after C005 verify; production install/rollback/verify and revision migration remain open.
 
 Candidate CI and guest smoke use distribution parser packages; this is not a production dependency lock.
