@@ -2,6 +2,7 @@
 from html.parser import HTMLParser
 import json
 import re
+import unicodedata
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from tethys_search.fetch_policy import FetchError,target
 from .lookup import tokens
@@ -49,7 +50,10 @@ def source_url(raw):
             return None
         p=urlsplit(t.url)
         fields=parse_qsl(p.query,keep_blank_values=True,max_num_fields=100)
-        fields=[(k,v) for k,v in fields if not k.lower().startswith("utm_") and k.lower() not in TRACKING]
+        host=p.hostname or ""
+        ebay=host=="ebay.com" or host.endswith(".ebay.com")
+        fields=[(k,v) for k,v in fields if not k.lower().startswith("utm_") and k.lower() not in TRACKING
+                and not (ebay and k.lower() in ("_trkparms","_trksid"))]
         return urlunsplit((p.scheme,p.netloc,p.path,urlencode(fields),""))
     except (ValueError,TypeError,FetchError):
         return None
@@ -78,6 +82,76 @@ def similar_page(item):
             if p.hostname in ("yandex.com","yandex.ru","www.yandex.com","www.yandex.ru","avatars.mds.yandex.net") or p.path.lower().endswith((".jpg",".jpeg",".png",".webp",".gif",".avif",".svg")):
                 continue
             return url
+    return None
+
+def title_key(value):
+    # Compare complete titles, never their truncated display strings.
+    if not isinstance(value,str) or not 1<=len(value)<=1500:
+        return None
+    if any(not c.isprintable() and not c.isspace() for c in value):
+        return None
+    key=" ".join(unicodedata.normalize("NFC",value).casefold().split())
+    return key if len(key)>=12 and len(key.split())>=3 else None
+
+def image_key(value):
+    # Literal URL equality only, including query. No dereference, no
+    # perceptual similarity or removal of potentially meaningful parameters.
+    if not isinstance(value,str) or not 1<=len(value)<=4096:
+        return None
+    try:
+        t=target("https:"+value if value.startswith("//") else value,"standard")
+        if t.literal or t.onion:
+            return None
+        return t.url
+    except (FetchError,ValueError,TypeError):
+        return None
+
+def yandex_source_index(state):
+    by_image={}
+    by_title={}
+    # Work within one state only; include full and abbreviated site lists.
+    # Limit index to a bounded 120 source rows from each known section.
+    for section in ("cbirSites","cbirSitesList"):
+        rows=rows_at(state,section,"sites")
+        for rank,item in enumerate((rows or [])[:120],1):
+            if not isinstance(item,dict):
+                continue
+            url=source_url(item.get("url"))
+            if not url or rank>120:
+                continue
+            p=urlsplit(url)
+            if p.hostname in ("yandex.com","yandex.ru","www.yandex.com","www.yandex.ru","avatars.mds.yandex.net") or p.path.lower().endswith((".jpg",".jpeg",".png",".webp",".gif",".avif",".svg")):
+                continue
+            for key in {image_key(item.get("originalImage")),image_key(dict_at(item,"originalImage","url")),
+                        image_key(dict_at(item,"thumb","url"))}-{None}:
+                dst=by_image.setdefault(key,{})
+                dst[url]=min(rank,dst.get(url,rank))
+            key=title_key(item.get("title"))
+            if key:
+                dst=by_title.setdefault(key,{})
+                dst[url]=min(rank,dst.get(url,rank))
+    return by_image,by_title
+
+def correlate_source(item,index):
+    by_image,by_title=index
+    image=image_key(item.get("imageUrl"))
+    title=title_key(item.get("title"))
+    images=by_image.get(image,{})
+    titles=by_title.get(title,{})
+    # If both keys yield evidence, they must agree on exactly one page.
+    # An ambiguous image or title alone never invents a source association.
+    if images and titles:
+        common=set(images)&set(titles)
+        if len(common)!=1:
+            return None
+        url=next(iter(common))
+        return url,min(images[url],titles[url]),"image_url_and_title_exact"
+    if len(images)==1:
+        url,rank=next(iter(images.items()))
+        return url,rank,"image_url_exact"
+    if len(titles)==1 and not images:
+        url,rank=next(iter(titles.items()))
+        return url,rank,"title_exact"
     return None
 
 def rows_at(obj,*keys):
@@ -240,7 +314,9 @@ def yandex_results(body,mode,diagnostic=None):
     direct_count=0
     similar_count=0
     source_count=0
+    linked_count=0
     for state in states:
+        index=yandex_source_index(state) if mode in ("product","visual_similarity") else ({},{})
         preview=state.get("cbirPreview")
         if isinstance(preview,dict) and (preview.get("imageExpired") is True or preview.get("imageWidth")==0):
             raise FetchError("provider_image_unavailable")
@@ -276,8 +352,17 @@ def yandex_results(body,mode,diagnostic=None):
                 if kind=="product" and not link:
                     link=item.get("url")
                 name=item.get("title") or item.get("name") or dict_at(item,"source","title")
+                association=None
+                if kind=="visual_similarity" and not link:
+                    association=correlate_source(item,index)
+                    if association:
+                        link=association[0]
                 r=result_row("yandex_cbir",kind,i,link,name,item.get("description",""))
                 if r:
+                    if association:
+                        r["link_basis"]=association[2]
+                        r["source_rank"]=association[1]
+                        linked_count+=1
                     if kind=="duplicate" and mode!="duplicate":
                         source_evidence.append(r)
                     else:
@@ -299,6 +384,7 @@ def yandex_results(body,mode,diagnostic=None):
     return {"status":status,"provider":"yandex_cbir","matches":matches,
             "source_evidence":source_evidence[:60],"image_hints":image_hints,
             "direct_product_count":direct_count,"similar_count":similar_count,"source_count":source_count,
+            "linked_visual_count":linked_count,
             "unparsed_items":malformed}
 
 def bing_results(payload,mode):
@@ -355,7 +441,7 @@ def merge_visual(results,mode,hint="",max_results=10):
         if provider not in (*PROVIDERS,"tineye_searxng"):
             raise ValueError("visual_provider")
         status_row={k:result[k] for k in ("provider","status","error","http_status","unparsed_items") if k in result}
-        for k in ("direct_product_count","similar_count","source_count"):
+        for k in ("direct_product_count","similar_count","source_count","linked_visual_count"):
             if type(result.get(k)) is int and 0<=result[k]<=100000:
                 status_row[k]=result[k]
         trace=result.get("http_trace")
@@ -435,11 +521,21 @@ def merge_visual(results,mode,hint="",max_results=10):
             if kind=="product":
                 obj["match_type"]="product"
             prev=obj["evidence"].get(provider)
-            if prev is None or rank<prev["rank"]:
-                obj["evidence"][provider]={"rank":rank,"match_type":kind}
+            basis=row.get("link_basis")
+            source_rank=row.get("source_rank")
+            evidence={"rank":rank,"match_type":kind}
+            if provider=="yandex_cbir" and kind=="visual_similarity" and basis in ("image_url_exact","title_exact","image_url_and_title_exact") and type(source_rank) is int and 1<=source_rank<=120:
+                evidence["link_basis"]=basis
+                evidence["source_rank"]=source_rank
+            # Prefer an explicit page association over a heuristic for the
+            # same provider and kind, then the better provider rank.
+            if prev is None or (kind=="product" and prev["match_type"]!="product") or (
+                kind==prev["match_type"] and (("link_basis" in evidence,rank)<("link_basis" in prev,prev["rank"]))) or (
+                kind!=prev["match_type"] and prev["match_type"]!="product" and rank<prev["rank"]):
+                obj["evidence"][provider]=evidence
     for obj in candidates.values():
         hits=query&set(tokens(obj["title"]+" "+obj["description"]))
-        obj["rank_score"]=round(sum(1/(20+x["rank"]) for x in obj["evidence"].values())+
+        obj["rank_score"]=round(sum((0.85 if x.get("link_basis")=="title_exact" else 0.95 if "link_basis" in x else 1)/(20+x["rank"]) for x in obj["evidence"].values())+
                                 (0.025 if obj["match_type"]=="product" else 0)+0.02*len(hits)/max(1,len(query)),6)
         obj["evidence"]=[{"provider":p,**e} for p,e in sorted(obj["evidence"].items())]
     ranked=sorted(candidates.values(),key=lambda x:(-x["rank_score"],x["source_url"]))[:max_results]
