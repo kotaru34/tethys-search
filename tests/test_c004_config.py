@@ -146,3 +146,30 @@ class C004HTTPTests(unittest.TestCase):
         self.assertTrue(c004.supported_recovery(old))
         self.assertFalse(c004.supported_recovery(dict(old,service_stopped=False)))
         self.assertFalse(c004.supported_recovery(dict(old,reason="unrelated error")))
+
+class C004SupervisorTests(unittest.TestCase):
+    def test_notify_socket_removed_from_child_environment(self):
+        import os
+        with patch.dict(os.environ,{"NOTIFY_SOCKET":"/tmp/fixture-notify"}):
+            self.assertEqual(rt.take_notify_socket(),"/tmp/fixture-notify")
+            self.assertNotIn("NOTIFY_SOCKET",os.environ)
+
+    def test_ready_sent_by_main_socket(self):
+        from unittest.mock import MagicMock
+        sock=MagicMock()
+        sock.__enter__.return_value=sock
+        with patch.object(rt.socket,"socket",return_value=sock):
+            rt.notify_ready("@fixture")
+        sock.connect.assert_called_once_with("\0fixture")
+        sock.sendall.assert_called_once_with(b"READY=1")
+
+    def test_unit_only_main_notifies_and_post_stop_cleanup(self):
+        self.assertIn("NotifyAccess=main\n",c004.UNIT_TEXT)
+        self.assertNotIn("NotifyAccess=all",c004.UNIT_TEXT)
+        self.assertIn("c004_runtime.py cleanup\n",c004.UNIT_TEXT)
+
+    def test_post_stop_without_ownership_marker_does_not_cleanup(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(rt,"OWNER",Path(d)/"absent"),patch.object(rt,"cleanup") as cleanup:
+                rt.stop_post()
+                cleanup.assert_not_called()
