@@ -43,3 +43,19 @@ class LookupIngestTests(unittest.TestCase):
         self.assertEqual(rows,[])
         self.assertEqual(len(targets),1)
         self.assertEqual(lookup("FreeBSD",rows)["status"],"insufficient")
+
+    def test_exact_entity_title_allows_description_without_repeated_name(self):
+        rows=structured_rows({"infoboxes":[BOX|{"content":"A Unix-like operating system."}]},"wiki","FreeBSD")
+        evidence=lookup("FreeBSD",rows)["evidence"]
+        self.assertEqual(evidence[0]["match_basis"],"exact_structured_entity_title")
+        self.assertEqual(evidence[0]["query_coverage"],0)
+        rows[0]["kind"]="snippet"
+        self.assertEqual(lookup("FreeBSD",rows)["status"],"insufficient")
+
+    def test_query_bearing_document_preferred_to_infobox(self):
+        rows=structured_rows({"infoboxes":[BOX]},"wiki","FreeBSD")
+        rows.append({"url":URL,"title":"FreeBSD","kind":"document","profile":"standard",
+                     "text":"FreeBSD is an operating system. This is a fetched document."})
+        result=lookup("FreeBSD",rows)
+        self.assertEqual(result["evidence"][0]["kind"],"document")
+        self.assertEqual(result,lookup("FreeBSD",list(reversed(rows))))
