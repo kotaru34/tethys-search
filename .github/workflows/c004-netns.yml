@@ -1,7 +1,7 @@
 name: C004 namespace and Docker fixture
 on:
   push:
-    branches: [main, c004-ipv4-profiles, c004-transit-mtu, c004-http-recovery]
+    branches: [main, c004-ipv4-profiles, c004-transit-mtu, c004-http-recovery, c004-supervisor-recovery]
     paths:
       - 'scripts/c004*.py'
       - 'tests/test_c004*.py'
@@ -24,3 +24,5 @@ jobs:
           sudo apt-get install -y --no-install-recommends nftables iproute2 tcpdump tor busybox-static curl iputils-arping
       - name: Real isolated namespaces, Docker and packet capture
         run: sudo python3 scripts/c004_netns_fixture.py
+      - name: Real systemd readiness and crash post-stop
+        run: sudo python3 scripts/c004_systemd_fixture.py
