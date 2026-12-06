@@ -61,7 +61,7 @@ def ipv4_only(ns):
         if Path(path).exists():
             nex(ns,"sysctl","-qw","net.ipv6.conf."+scope+".disable_ipv6=1")
 
-def make_pair(a,ans,b,bns,addr_a,addr_b):
+def make_pair(a,ans,b,bns,addr_a,addr_b,mtu):
     # Unique temporary names; no interfaces go up before all filters are loaded.
     ip("link","add",a,"type","veth","peer","name",b)
     if ans:
@@ -69,6 +69,7 @@ def make_pair(a,ans,b,bns,addr_a,addr_b):
     if bns:
         ip("link","set",b,"netns",bns)
     for ns,dev,addr in ((ans,a,addr_a),(bns,b,addr_b)):
+        (nip(ns,"link","set",dev,"mtu",str(mtu)) if ns else ip("link","set",dev,"mtu",str(mtu)))
         (nip(ns,"addr","add",addr+"/30","dev",dev) if ns else ip("addr","add",addr+"/30","dev",dev))
 
 def link_up(ns,dev):
@@ -89,11 +90,11 @@ def wire(v,standard_bridge):
     for role,(dev,h,w) in cfg.HOST.items():
         ns=cfg.NS[role]
         peer="ts4ppeer" if role=="private" else "ts4tpeer"
-        make_pair(dev,None,peer,ns,h,w)
+        make_pair(dev,None,peer,ns,h,w,v["mtu"])
         nip(ns,"link","set",peer,"name","host")
         devg,g,p=cfg.TRANSIT[role]
         peer="ts4ptrans" if role=="private" else "ts4ttrans"
-        make_pair(devg,u,peer,ns,g,p)
+        make_pair(devg,u,peer,ns,g,p,v["mtu"])
         nip(ns,"link","set",peer,"name","transit")
         link_up(ns,"host")
         link_up(ns,"transit")
@@ -104,9 +105,16 @@ def wire(v,standard_bridge):
     # Tor worker intentionally has no default route.
     ip("link","set",v["nic"],"netns",u)
     ipv4_only(u)
-    nip(u,"addr","add",v["address"],"dev",v["nic"])
     link_up(u,v["nic"])
-    nip(u,"route","add","default","via",v["gateway"],"dev",v["nic"])
+    # Probe the candidate address before assigning it; confirm the VLAN has a live gateway separately.
+    candidate=str(ipaddress.IPv4Interface(v["address"]).ip)
+    nex(u,"arping","-D","-q","-I",v["nic"],"-c","3","-w","4",candidate,timeout=8)
+    nip(u,"addr","add",v["address"],"dev",v["nic"])
+    nex(u,"arping","-q","-I",v["nic"],"-c","1","-w","5",v["gateway"],timeout=8)
+    uplink_default(v)
+
+def uplink_default(v):
+    nip(cfg.NS["uplink"],"route","add","default","via",v["gateway"],"dev",v["nic"],"mtu",str(v["mtu"]))
 
 def docker_id(name):
     p=call("docker","inspect","--format","{{.Id}}",name,check=False)
@@ -264,6 +272,7 @@ def clean_start(v):
     links=json.loads(out("ip","-j","link","show","dev",v["nic"]))
     require(len(links)==1 and links[0].get("link_type")=="ether" and not links[0].get("master")
             and "UP" not in links[0].get("flags",[]),"dedicated NIC must be down and unenslaved")
+    require(links[0].get("mtu",0)>=v["mtu"],"dedicated NIC MTU below configured path MTU")
     addresses=json.loads(out("ip","-j","addr","show","dev",v["nic"]))[0].get("addr_info",[])
     require(not addresses,"dedicated NIC must have no addresses")
     routes=json.loads(out("ip","-j","-4","route","show","table","all"))
