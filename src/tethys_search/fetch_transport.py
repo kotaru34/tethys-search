@@ -7,8 +7,9 @@ import socket
 import ssl
 import struct
 import time
+import zlib
 from .fetch_policy import FetchError,target,redirect,checked_answers,public_ipv4
-from .fetch_filters import blocked
+from .fetch_filters import blocked,DOMAINS
 
 MAX_BODY=2*1024*1024
 MAX_TOTAL=12*1024*1024
@@ -104,13 +105,14 @@ def socks_request(proxy,auth,cmd,host,port,timeout):
         raise
 
 class Transport:
-    def __init__(self,profile,dns,extra=(),tor_proxy=None,budget=None):
+    def __init__(self,profile,dns,extra=(),tor_proxy=None,budget=None,domains=DOMAINS):
         self.profile=profile
         self.extra=tuple(extra)
         self.dns=public_ipv4(dns,self.extra) if profile!="tor" else None
         self.tor_proxy=tor_proxy
         self.auth=secrets.token_hex(16)
         self.budget=budget or Budget()
+        self.domains=domains
         self.ssl=ssl.create_default_context()
     def resolve(self,t):
         if t.literal:
@@ -153,10 +155,11 @@ class Transport:
         conn=http.client.HTTPConnection(t.host,t.port,timeout=self.budget.remaining())
         conn.sock=sock
         conn.auto_open=0 # never invoke HTTPConnection's own resolver/reconnect
+        resp=None
         try:
             conn.request(method,t.path,headers={"Host":t.host,
                 "User-Agent":"Mozilla/5.0 (compatible; TethysSearch/1.0; retrieval)",
-                "Accept":"*/*","Accept-Encoding":"identity","Connection":"close"})
+                "Accept":"*/*","Accept-Encoding":"gzip, identity","Connection":"close"})
             resp=conn.getresponse()
             headers={}
             for k,v in resp.getheaders():
@@ -171,8 +174,9 @@ class Transport:
             if resp.status in REDIRECTS or method=="HEAD":
                 return Reply(t.url,resp.status,headers,b"")
             enc=resp.getheader("Content-Encoding","identity").strip().lower()
-            if enc not in ("","identity"):
+            if enc not in ("","identity","gzip","deflate"):
                 raise FetchError("unsupported_content_encoding")
+            inflater=zlib.decompressobj(31 if enc=="gzip" else 15) if enc in ("gzip","deflate") else None
             length=resp.getheader("Content-Length")
             if length is not None:
                 try:
@@ -181,17 +185,33 @@ class Transport:
                 except ValueError:
                     raise FetchError("invalid_length") from None
             body=bytearray()
+            wire=0
             while True:
                 sock.settimeout(self.budget.remaining())
-                part=resp.read1(min(65536,limit+1-len(body)))
+                part=resp.read1(65536)
                 if not part:
                     break
+                wire+=len(part)
+                if wire>limit:
+                    raise FetchError("body_budget")
                 self.budget.add(len(part))
+                if inflater:
+                    try:
+                        part=inflater.decompress(part,limit+1-len(body))
+                    except zlib.error:
+                        raise FetchError("invalid_compression") from None
+                    if inflater.unconsumed_tail or inflater.unused_data:
+                        raise FetchError("body_budget" if inflater.unconsumed_tail else "invalid_compression")
+                    self.budget.add(len(part))
                 body.extend(part)
                 if len(body)>limit:
                     raise FetchError("body_budget")
+            if inflater and not inflater.eof:
+                raise FetchError("invalid_compression")
             return Reply(t.url,resp.status,headers,bytes(body))
         finally:
+            if resp is not None:
+                resp.close()
             conn.close()
     def get(self,url,*,method="GET",resource="document",allow=(),adblock=True,
             follow=True,limit=MAX_BODY):
@@ -203,7 +223,7 @@ class Transport:
             if t.url in visited:
                 raise FetchError("redirect_loop")
             visited.add(t.url)
-            reason=blocked(t.url,resource,allow,adblock)
+            reason=blocked(t.url,resource,allow,adblock,self.domains)
             if reason:
                 raise FetchError(reason)
             try:
