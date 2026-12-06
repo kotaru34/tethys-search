@@ -131,11 +131,10 @@ def reverse(row):
     require(set(row) in (common_fields|{"data_b64"},common_fields|{"url"}) and
             row["profile"]=="standard" and row["provider"] in ("trace.moe","tineye") and
             row["consent"] is True,"explicit_standard_provider_consent_required")
-    # Reject missing paid credentials before image work. The root operator is
-    # the only caller; this is not a gateway authorization token.
-    require((row["provider"]=="trace.moe" and row["api_key"] is None) or
-            (row["provider"]=="tineye" and isinstance(row["api_key"],str) and bool(row["api_key"])),
-            "provider_key_required")
+    # Operator policy: no paid external API or personal credentials.
+    # The paid TinEye codec remains available only for offline fixture tests.
+    from tethys_evidence.provider_policy import require_live_upload
+    require_live_upload(row["provider"],row["api_key"])
     if "url" in row:
         fetched=network({"operation":"fetch_public_image","url":row["url"]})
         if fetched.get("status")!="ok":
@@ -244,7 +243,7 @@ def main():
               "c005_base_changed","unexpected_candidate_file","c005_receipt_not_accepted","memory_headroom",
               "worker_runtime_failed","worker_schema","network_preflight","standard_uid_busy",
               "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
-              "explicit_standard_provider_consent_required","provider_key_required","standard_only",
+              "explicit_standard_provider_consent_required","provider_key_required","paid_provider_disabled","provider_credentials_disabled","standard_only",
               "lookup_limits","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
         code=str(exc)
         print(json.dumps({"status":"unavailable","error":code if code in safe else "operator_failed",
