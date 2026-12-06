@@ -2,9 +2,9 @@
 Infobox content is an extract/description from the aggregator, not a
 freshly fetched page. No arbitrary attributes or external links as facts.
 """
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit,urlunsplit
 import re
-from .search_policy import ENGINE_POOLS,normalize_search
+from .search_policy import normalize_search
 from .visual_normalize import clean_text,source_url
 from .lookup import tokens
 
@@ -16,12 +16,12 @@ def wiki_entity(raw):
         return None
     p=urlsplit(url)
     host=p.hostname or ""
-    if p.query or p.scheme!="https":
+    if p.query or p.scheme not in ("https","http"):
         return None
     if re.fullmatch(r"[a-z0-9-]+(?:\.m)?\.wikipedia\.org",host) and p.path.startswith("/wiki/") and len(p.path)>6:
-        return url
+        return urlunsplit(("https",host,p.path,"",""))
     if host in ("www.wikidata.org","wikidata.org") and re.fullmatch(r"/(?:wiki|entity)/Q[1-9][0-9]*",p.path):
-        return url
+        return "https://www.wikidata.org/wiki/"+p.path.rsplit("/",1)[1]
     return None
 
 def structured_rows(payload,category,query):
