@@ -14,7 +14,10 @@ Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator
 
 [C001](docs/acceptance/C001.md), [C002](docs/acceptance/C002.md), [Wikimedia](docs/acceptance/C002W2-C002WD.md), [C002U](docs/acceptance/C002U.md). 52 offline tests passed; canary and production confirmed native DDG. Production tests: Bing 10 results/220 ms, Brave 6/898 ms, DDG 10/698 ms, Wikipedia EN/DE 133/111 ms, Wikidata sourced infobox/2820 ms; zero engine errors or foreign provenance in tested queries. Independent post-upgrade Sentinel verification pending. Yahoo and Mwmbl had passed earlier image but not retested at this stage. No aggregate load or latency guarantee.
 
-## Next action
+## Next action — C002G
+
+Ten-route research and one-shot test matrix prepared: [Google recovery matrix](docs/google-ten-route-audit.md). Native source patch #6892 already present; exact blob verified against pinned source. CI separate independent parser tests. Run approved scripts/google_matrix.py apply; no production mutation, three working controls and one ordinary native Google query on newly promoted image; second only on success. Other routes explicitly distinguished as offline, unsupported or requiring authorized access. No claims of live success before evidence. C002Q remains open.
+
 
 Google remains unaccepted: previous pinned version returned HTTP 403, browser challenge. Google adapter unchanged by PR #7027; latest upstream issue #6835 remains open. DDGS 9.16.1 explicitly disabled Google. Review a genuine applicable upstream maintenance fix or supported provider access before a new targeted test; do not equate aggregate quality with Google success. Native DDG now passes; DDG Web variant previously returned 202 and is not accepted. Do not retry rejected access or misattribute results. See [recovery](docs/google-ddg-recovery.md). Preserve accepted image/config and actual provenance.
 

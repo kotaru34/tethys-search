@@ -1,0 +1,58 @@
+name: Google independent parser audit
+on:
+  push:
+    paths:
+      - '.github/workflows/google-parsers.yml'
+      - 'scripts/external_google_fixtures.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  python-parsers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Nv7-GitHub/googlesearch
+          ref: fbb1f3a935f96d87da99f587da977ebe2c8883ae
+          path: external/nv7
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: jarun/googler
+          ref: f55837974ae0566acd8125f59f5948be20e03b41
+          path: external/googler
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: karust/openserp
+          ref: 0f9eefd2691b47e5e77a8251aa8256b36ce869b2
+          path: external/openserp
+          persist-credentials: false
+      - name: Install parser dependencies in disposable CI environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/google-fixtures"
+          "$RUNNER_TEMP/google-fixtures/bin/pip" install 'requests==2.32.5' 'beautifulsoup4==4.14.3'
+      - name: Actual Python parsers against local fixtures
+        run: '"$RUNNER_TEMP/google-fixtures/bin/python" scripts/external_google_fixtures.py external'
+  go-parser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: karust/openserp
+          ref: 0f9eefd2691b47e5e77a8251aa8256b36ce869b2
+          persist-credentials: false
+      - name: Compile dependencies
+        run: go mod download
+      - name: Actual Go parser fixture tests
+        env:
+          OPENSERP_INTEGRATION_TESTS: '0'
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: go test ./google -run '^TestParseHTML' -count=1 -timeout=90s -v

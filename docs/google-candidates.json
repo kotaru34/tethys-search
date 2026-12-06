@@ -1,0 +1,72 @@
+[
+  {
+    "id": "native",
+    "name": "SearXNG Google",
+    "kind": "local_live",
+    "source": "https://github.com/searxng/searxng/pull/6892",
+    "finding": "already_in_current_image"
+  },
+  {
+    "id": "ddgs",
+    "name": "DDGS 9.16.1",
+    "kind": "source_and_prior_live",
+    "source": "https://github.com/deedy5/ddgs/commit/92ab0812340dfc8f3be29e7bb6422baf86f3f8cc",
+    "finding": "google_disabled"
+  },
+  {
+    "id": "googler",
+    "name": "Googler CLI",
+    "kind": "offline_external",
+    "source": "https://github.com/jarun/googler/tree/f55837974ae0566acd8125f59f5948be20e03b41",
+    "finding": "archived"
+  },
+  {
+    "id": "python",
+    "name": "googlesearch-python",
+    "kind": "offline_external",
+    "source": "https://github.com/Nv7-GitHub/googlesearch/tree/fbb1f3a935f96d87da99f587da977ebe2c8883ae",
+    "finding": "independent_parser"
+  },
+  {
+    "id": "openserp",
+    "name": "OpenSERP",
+    "kind": "offline_external",
+    "source": "https://github.com/karust/openserp/tree/0f9eefd2691b47e5e77a8251aa8256b36ce869b2",
+    "finding": "independent_go_parser"
+  },
+  {
+    "id": "whoogle",
+    "name": "Whoogle",
+    "kind": "source",
+    "source": "https://github.com/benbusby/whoogle-search/tree/0543f86528678ab60a20b3049483975add6b6e40",
+    "finding": "end_of_life"
+  },
+  {
+    "id": "startpage",
+    "name": "Startpage",
+    "kind": "local_inventory",
+    "source": "https://support.startpage.com/hc/en-us/articles/4522435533844-What-is-the-relationship-between-Startpage-and-your-search-partners-like-Google-and-Microsoft-Bing",
+    "finding": "partner_results_not_native_google"
+  },
+  {
+    "id": "ecosia",
+    "name": "Ecosia",
+    "kind": "local_inventory",
+    "source": "https://support.ecosia.org/article/579-search-results-providers",
+    "finding": "partner_results_not_native_google"
+  },
+  {
+    "id": "cse",
+    "name": "Google Custom Search JSON API",
+    "kind": "eligibility",
+    "source": "https://developers.google.com/custom-search/v1/overview",
+    "finding": "closed_to_new_customers"
+  },
+  {
+    "id": "partner",
+    "name": "Google Full Web Search",
+    "kind": "eligibility",
+    "source": "https://developers.google.com/custom-search/v1/overview",
+    "finding": "partner_access_required"
+  }
+]
