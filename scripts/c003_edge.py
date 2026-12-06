@@ -64,21 +64,20 @@ def bundle_read(bundle):
     require(b"PRIVATE KEY" not in raw["ca.pem"] and b"BEGIN CERTIFICATE" in raw["ca.pem"],
             "invalid public CA certificate")
     require(b"tls_insecure_skip_verify" not in raw["sites.caddy"] and
-            raw["sites.caddy"].count(b"basic_auth {") == 2 and
-            raw["sites.caddy"].count(b"tls_trust_pool file") == 2, "unexpected site configuration")
+            raw["sites.caddy"].count(b"basic_auth {") == 1 and
+            raw["sites.caddy"].count(b"tls_trust_pool file") == 1, "unexpected site configuration")
     return raw
 
 def backend_preflight(raw):
     text=raw["sites.caddy"].decode()
     rows=re.findall(r"reverse_proxy https://([0-9.]+):(18443|18444) \{\s+header_up Host ([a-z0-9.-]+)",text)
-    require(len(rows)==2 and {p for _,p,_ in rows}=={"18443","18444"}
-            and len({ip for ip,_,_ in rows})==1, "invalid backend inventory")
+    require(len(rows)==1 and rows[0][1]=="18443", "invalid backend inventory")
     ctx=ssl.create_default_context(cadata=raw["ca.pem"].decode())
     for ip,port,host in rows:
         addr=ipaddress.IPv4Address(ip)
         require(any(addr in ipaddress.ip_network(n) for n in
                     ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")), "backend not private IPv4")
-        path="/" if port=="18443" else "/search?format=json&q=fixture"
+        path="/"
         with socket.create_connection((ip,int(port)),timeout=5) as conn:
             with ctx.wrap_socket(conn,server_hostname="tethys-search-backend.invalid") as tls:
                 tls.settimeout(5)
