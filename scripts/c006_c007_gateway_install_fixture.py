@@ -29,7 +29,7 @@ else:
 print(json.dumps(result))
 """
 
-def main():
+def main(before_rollback=None):
     if os.geteuid()!=0 or os.environ.get("GITHUB_ACTIONS")!="true":
         raise RuntimeError("disposable CI runner only")
     for p in (install.ROOT,install.CONF,install.SOCKET_DIR,install.FAULT):
@@ -81,6 +81,8 @@ def main():
     cfg,manifest=install.load_install(rev)
     assert cfg["revision"]==rev
     assert all(install.prop(name,"UnitFileState")=="enabled" for name in install.SOCKETS)
+    if before_rollback is not None:
+        before_rollback()
     install.stop_local()
     for name in install.UNITS:
         (install.UNIT_DIR/name).unlink()
