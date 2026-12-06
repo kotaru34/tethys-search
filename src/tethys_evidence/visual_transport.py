@@ -86,11 +86,20 @@ def redirect_metadata(base,location):
             route="images_detail_search"
         elif p.path=="/images/api/custom/knowledge":
             route="knowledge"
+        elif p.path=="/search" and host=="www.bing.com":
+            route="text_search"
         elif p.path=="/":
             route="root"
         else:
             route="other"
         result={"redirect_origin":scope,"redirect_path":route}
+        if same and route=="text_search":
+            try:
+                q=parse_qs(p.query,max_num_fields=40).get("q",[])
+                result["search_redirect_kind"]=("visual_search_text" if len(q)==1 and q[0].strip().casefold()=="visual search"
+                                                else "text_query" if q else "no_query")
+            except ValueError:
+                result["search_redirect_kind"]="invalid_query"
         # Never disclose opaque path segments, query strings or fragments.
         if same and route=="other":
             parts=p.path.casefold().split("/")[1:9]
@@ -193,6 +202,8 @@ def validate_result_location(base,location,host):
         raise FetchError("provider_login_required")
     if meta["redirect_path"]=="consent":
         raise FetchError("provider_consent_required")
+    if meta["redirect_origin"]=="same_origin" and meta["redirect_path"]=="text_search" and host=="www.bing.com":
+        raise FetchError("provider_text_search_redirect")
     paths=BING_RESULT_PATHS if host=="www.bing.com" else ("/images/search",)
     routes=("images_search","images_detail_search") if host=="www.bing.com" else ("images_search",)
     if meta["redirect_origin"]!="same_origin" or meta["redirect_path"] not in routes:
@@ -223,18 +234,22 @@ def result_page(transport,url,host,body,mime,trace):
     return url,typ,raw
 
 def yandex(transport,data,mode,trace):
-    # Request the overview for product: includes market and similar sections.
+    # Use an explicit CBIR tab instead of relying on the overview hydration.
     params={"rpt":"imageview"}
     if mode=="duplicate":
         params["cbir_page"]="sites"
     elif mode=="visual_similarity":
         params["cbir_page"]="similar"
+    elif mode=="product":
+        params["cbir_page"]="products"
     url=YANDEX+"?"+urlencode(params)
     body,mime=multipart([("prg",b"1",None,None),("upfile",data,"image.jpg","image/jpeg")])
     _,typ,raw=result_page(transport,url,"yandex.com",body,mime,trace)
     if typ not in ("text/html","application/xhtml+xml"):
         raise FetchError("provider_content_type")
-    return yandex_results(raw,mode)|{"http_status":200}
+    diagnostic={}
+    trace[-1]["page_schema"]=diagnostic
+    return yandex_results(raw,mode,diagnostic)|{"http_status":200}
 
 def bing(transport,data,mode,trace):
     url=BING+"?view=detailv2&iss=sbiupload"
