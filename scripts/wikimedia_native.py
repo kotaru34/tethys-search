@@ -110,8 +110,13 @@ def apply():
     stage, changed, since = "offline_tests", False, int(time.time())
     settings = quality.SETTINGS
     try:
-        base.run(["/usr/bin/python3", "-m", "unittest", "discover", "-s",
-                  str(base.ROOT/"tests"), "-p", "test_*.py"], timeout=45)
+        result = subprocess.run(["/usr/bin/python3", str(base.ROOT / "scripts/offline_check.py")],
+                                text=True, capture_output=True, timeout=45)
+        report["offline_test_summary"] = json.loads(result.stdout)
+        base.save_receipt(report)
+        base.require(result.returncode == 0 and
+                     report["offline_test_summary"]["status"] == "passed",
+                     "offline regression tests failed; see offline_test_summary")
         report["offline_tests"] = "passed"
         stage = "preflight"
         base.smoke.ready()
