@@ -117,6 +117,7 @@ def owned(name):
 def settings_file(path,content,mode=0o600):
     fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode)
     with os.fdopen(fd,"w") as f:
+        os.fchmod(f.fileno(),mode)
         f.write(content)
         f.flush()
         os.fsync(f.fileno())
@@ -125,6 +126,7 @@ def setup_worker(role,image,entry,v):
     name=NAMES[role]
     ready=RUN/role
     ready.mkdir(mode=0o755)
+    ready.chmod(0o755)
     dns=v["dns"] if role=="private" else "127.0.0.1"
     command=["docker","run","-d","--name",name,"--label",LABEL,
              "--network","none","--dns",dns,"--restart","no",
@@ -160,7 +162,7 @@ def setup_probe_dns(v):
         settings_file(p/"nsswitch.conf","hosts: files dns\n",0o644)
 
 def curl_ns(role,url,timeout=20,proxy=None):
-    cmd=["curl","--silent","--show-error","--fail","--ipv4","--connect-timeout","8",
+    cmd=["curl","-q","--silent","--show-error","--fail","--ipv4","--connect-timeout","8",
          "--max-time",str(timeout),"--max-filesize","1048576",
          "--noproxy","" if proxy else "*","--proxy",proxy or "",url]
     return nex(cfg.NS[role],*cmd,timeout=timeout+5,check=False)
@@ -172,7 +174,7 @@ def private_exit(v):
 
 def tor_probe():
     proxy="socks5h://"+cfg.TRANSIT["tor"][1]+":9050"
-    p=curl_ns("tor","https://check.torproject.org/api/ip",45,proxy)
+    p=curl_ns("tor","https://check.torproject.org/api/ip",25,proxy)
     if p.returncode:
         return False
     try:
@@ -185,7 +187,7 @@ def ready_http(role,timeout=90):
     _,_,w=cfg.HOST[role]
     until=time.monotonic()+timeout
     while time.monotonic()<until and not STOP:
-        p=call("curl","--silent","--fail","--noproxy","*","--proxy","",
+        p=call("curl","-q","--silent","--fail","--noproxy","*","--proxy","",
                "--connect-timeout","2","--max-time","3","-o","/dev/null",
                "http://"+w+":8080/config",check=False,timeout=5)
         if p.returncode==0:
@@ -316,7 +318,7 @@ if __name__=="__main__":
     signal.signal(signal.SIGINT,stop_signal)
     try:
         supervise()
-    except (Gate,OSError,ValueError,KeyError,TypeError,sp.TimeoutExpired):
-        # No raw config, DNS, exits or query payloads go to journald.
-        print("C004 runtime failed; inspect sanitized operator receipt",flush=True)
+    except (Gate,OSError,ValueError,KeyError,TypeError,sp.TimeoutExpired) as exc:
+        # Gate messages are controlled labels. Never print raw config or process stderr.
+        print("C004 runtime failed",type(exc).__name__,str(exc) if isinstance(exc,Gate) else "",flush=True)
         sys.exit(1)
