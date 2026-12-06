@@ -91,6 +91,14 @@ def error_classes(payload):
             classes.add("provider_error")
     return sorted(classes)
 
+def blocked_engines(payload,allowed):
+    errors=payload.get("unresponsive_engines",[])
+    if not isinstance(errors,list):
+        return []
+    return sorted({row[0] for row in errors[:40] if isinstance(row,(list,tuple)) and len(row)>=2
+                   and isinstance(row[0],str) and row[0] in allowed and isinstance(row[1],str)
+                   and any(x in row[1].casefold() for x in BLOCK_CLASSES)})
+
 def rank_of(rows,domains):
     for i,row in enumerate(rows[:10],1):
         try:
@@ -120,7 +128,7 @@ def measure(q,language,engines,domains=(),media=False):
         base=rows[:20]
         ranked=rerank(base,q,10,preserve_order=media)
         report.update(status="partial" if rows and errors else "ok" if rows else "unavailable" if errors else "no_results",
-                      results=len(rows),errors=errors,engines_returned=sorted({e for x in rows for e in x["engines"]}),
+                      results=len(rows),errors=errors,blocked_engines=blocked_engines(payload,set(engines)),engines_returned=sorted({e for x in rows for e in x["engines"]}),
                       unique_hosts_top5=len({urlsplit(x["url"]).hostname for x in ranked[:5]}),
                       baseline_target_rank=rank_of(base,domains),reranked_target_rank=rank_of(ranked,domains),
                       top5=[{"title":x["title"],"host":urlsplit(x["url"]).hostname,"engines":x["engines"]} for x in ranked[:5]],
@@ -159,8 +167,12 @@ def main():
         for label,query,language,domains in CASES:
             engines=tuple(e for e in POOLS["standard"] if e in names and e not in blocked)
             report["queries"][label]=measure(query,language,engines,domains)
-            if additions:
-                report["queries"][label+"_candidate"]=measure(query,language,engines+tuple(additions),domains)
+            blocked.update(report["queries"][label].get("blocked_engines",[]))
+            eligible=tuple(e for e in additions if e not in blocked)
+            remaining=tuple(e for e in engines if e not in blocked)
+            if eligible:
+                report["queries"][label+"_candidate"]=measure(query,language,remaining+eligible,domains)
+                blocked.update(report["queries"][label+"_candidate"].get("blocked_engines",[]))
             time.sleep(0.5)
         for category,query,language in MEDIA:
             engines=tuple(e for e in POOLS[category] if e in names and e not in blocked)
@@ -168,6 +180,7 @@ def main():
         for category,query,domains in (("tech",CASES[0][1],CASES[0][3]),("git",CASES[2][1],CASES[2][3]),("wiki","FreeBSD",("wikipedia.org",))):
             engines=tuple(e for e in POOLS[category] if e in names and e not in blocked)
             report["queries"][category]=measure(query,"en",engines,domains)
+        report["blocked_by_end"]=sorted(blocked)
         report["status"]="batch_completed"
     except (OSError,ValueError,TypeError,KeyError,RecursionError):
         report["status"]="batch_failed"
