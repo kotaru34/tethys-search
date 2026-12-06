@@ -155,7 +155,7 @@ def setup_worker(role,image,entry,v):
 
 def setup_probe_dns(v):
     # ip netns exec bind-mounts these only in the probe mount namespace.
-    for role in cfg.HOST:
+    for role in cfg.NS:
         p=Path("/etc/netns")/cfg.NS[role]
         p.mkdir(mode=0o755,parents=True)
         dns=v["dns"] if role=="private" else "127.0.0.1"
@@ -232,10 +232,18 @@ def cleanup(v):
                 ip("netns","del",ns)
         for dev in ("ts4ph","ts4th","ts4ppeer","ts4tpeer","ts4pg","ts4tg","ts4ptrans","ts4ttrans"):
             if call("ip","link","show","dev",dev,check=False).returncode==0:
-                ip("link","del",dev)
+                p=call("ip","link","del",dev,check=False)
+                if p.returncode:
+                    # Peer veth disappears asynchronously as the Docker namespace is released.
+                    for _ in range(20):
+                        if call("ip","link","show","dev",dev,check=False).returncode!=0:
+                            break
+                        time.sleep(0.1)
+                    else:
+                        raise Gate("C004 veth cleanup incomplete")
         if call("nft","list","table","inet",HOST_TABLE,check=False).returncode==0:
             call("nft","delete","table","inet",HOST_TABLE)
-        for role in cfg.HOST:
+        for role in cfg.NS:
             d=Path("/etc/netns")/cfg.NS[role]
             for filename in ("resolv.conf","nsswitch.conf"):
                 (d/filename).unlink(missing_ok=True)
@@ -307,7 +315,7 @@ def supervise():
         settings_file(torrc,cfg.torrc(DATA/"tor"),0o644)
         # Tor runs without root privileges inside the dedicated egress namespace.
         torcmd=["ip","netns","exec",cfg.NS["uplink"],"setpriv","--reuid="+str(account.pw_uid),
-                "--regid="+str(account.pw_gid),"--init-groups","/usr/bin/tor","-f",str(torrc)]
+                "--regid="+str(account.pw_gid),"--init-groups","--no-new-privs","/usr/bin/tor","-f",str(torrc)]
         call(*torcmd,"--verify-config",timeout=30)
         tor=sp.Popen(torcmd,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
         deadline=time.monotonic()+180
