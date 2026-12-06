@@ -75,6 +75,7 @@ def build_worker_fixture(directory):
     rt.call("docker","import",str(archive),IMAGE,timeout=60)
     rt.STATE=Path(directory)/"state"
     rt.RUN=Path(directory)/"run"
+    rt.OWNER=rt.STATE/"runtime-owned.json"
     rt.STATE.mkdir()
     rt.RUN.mkdir()
     rt.RUN.chmod(0o755)
@@ -112,6 +113,8 @@ def main():
             rt.clean_start(V)
             prepared=True
             build_worker_fixture(directory)
+            rt.settings_file(rt.STATE/"runtime.json",json.dumps({"config":V})+"\n")
+            rt.mark_owned(V)
             for role in cfg.HOST:
                 rt.setup_worker(role,IMAGE,["/bin/httpd","-f","-p","8080","-h","/etc/searxng"],V)
             rt.ip("netns","add",cfg.NS["uplink"])
@@ -177,7 +180,12 @@ def main():
                     p.terminate()
                     p.wait(timeout=10)
             if prepared:
-                rt.cleanup(V)
+                if rt.OWNER.exists():
+                    rt.stop_post()
+                    require(not rt.OWNER.exists(),"ownership marker retained after cleanup")
+                    rt.clean_start(V)
+                else:
+                    rt.cleanup(V)
             if rt.call("docker","image","inspect",IMAGE,check=False).returncode==0:
                 rt.call("docker","image","rm",IMAGE,timeout=30)
             if rt.call("ip","link","show","dev","fixturewan",check=False).returncode==0:
