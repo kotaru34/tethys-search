@@ -1,4 +1,4 @@
-# C006/C007 candidate — offline evidence primitives
+# C006/C007 candidate — isolated evidence and Standard operator integration
 
 ## C005 handoff (operator evidence, 2026-12-06)
 
@@ -14,17 +14,17 @@ External router tunnel loss, capture, reboot/restart, gateway auth/profile bindi
 
 The branch deliberately does not modify C005's source inventory, root-owned installation, dependency lock, firewall, namespaces, or acceptance receipt.
 Do not merge or deploy this branch to the live C005 checkout yet: C005 is revision-pinned.
-No daemon, public API, package installation on guest, automatic uploads, network executor, or production root CLI is added. A one-shot offline JSON worker and disposable CI-only systemd fixture are included.
+No daemon or public API. The candidate adds a root-only operator CLI, one-shot offline worker, separate fixed-destination network worker and disposable CI systemd fixture. Guest smoke runs from a separate checkout; production gateway and receipt promotion are not implemented.
 
 ### C006
 
-- Byte-only attachment admission (8 MiB), raster JPEG/PNG/WebP single frame, maximum 16M pixels, 2048-pixel edge.
+- Byte attachment admission (8 MiB), raster JPEG/PNG/WebP single frame, maximum 16M pixels, 2048-pixel edge. Optional guarded Standard public HTTPS image fetch (2 MiB, no query string, no redirect, raster MIME), then identical offline normalization.
 - Rebuild into fresh JPEG canvas after EXIF orientation; discard metadata including GPS, produce SHA-256 and difference hash.
 - PDF text-only extraction with strict parser, 40 pages / 48000 characters, original page labels; encrypted input rejected; no OCR or embedded attachment extraction.
 - Parser calls require an external offline sandbox with hard memory/CPU/time limits. Input size alone does not bound parser expansion or execution time. Candidate worker refuses root or non-loopback interfaces; CI systemd fixture applies DynamicUser, PrivateNetwork, memory/CPU/time/task ceilings and strict filesystem protection.
-- Trace.moe adapter constructs a fixed GET request only with a trusted public-URL validation/consent grant; normalizes anime ID and similarity without preview fetching.
-- Grant is an internal contract, not actual authentication; no external request is executed by this candidate. No arbitrary POST or attachment forwarding. Signed/query URLs and private/Tor are rejected.
-- Trace.moe is anime-specific; general reverse image search is mandatory and still open. Next adapters: SearXNG TinEye URL engine (provider test), SauceNAO/IQDB, and only supported/documented Lens/Yandex/Bing options.
+- Root operator may explicitly consent to uploading the freshly normalized JPEG to trace.moe (raw POST) or official TinEye (multipart POST, operator-supplied key). Fixed HTTPS endpoints, inherited C005 DNS pinning/TLS, no redirects, retries, arbitrary headers or automatic fallback. Original URL and metadata are not passed to the upload provider. Pixels may still contain sensitive information. Provider scores are not proof of identity.
+- Reuses the accepted Standard UID and nftables guard under the C005 global lock; the offline parser is a different dynamic UID with loopback only. Application endpoint restriction is not a kernel per-host allowlist. Private/Tor reverse upload and arbitrary live lookup are denied. Root consent is not a future gateway authorization token.
+- Trace.moe is anime-specific; official TinEye is general but real results require a paid key. A separate fixed public melon-cat URL probe tests the existing SearXNG TinEye engine without changing settings, no automatic fallback or paid request. Its success is not assumed. General free attachment search, SauceNAO/IQDB and supported Lens/Yandex/Bing options remain open.
 - Attachment upload requires explicit destination-specific consent, fixed broker allowlist, no redirects and no public temporary file hosting.
 - Sources: https://github.com/soruly/trace.moe-api/blob/master/swagger.yaml ; https://docs.searxng.org/_modules/searx/engines/tineye.html
 
@@ -32,16 +32,22 @@ No daemon, public API, package installation on guest, automatic uploads, network
 
 Deterministic Unicode tokenization, bounded extractive passages, BM25, query coverage and title overlap, modest structured-source preference, canonical URL and near-duplicate suppression, up to three source-attributed excerpts, heuristic numeric disagreement.
 No generated summary, no embedding model, no extra LLM. Score is relevance, not truth or calibrated confidence.
-Same-profile rows are an internal contract and must come from a trusted orchestrator; the core does not fetch or authorize sources itself.
+Same-profile rows are an internal contract and must come from a trusted orchestrator; the core does not fetch or authorize sources itself. The root-only Standard live path now calls the existing loopback SearXNG JSON endpoint, bounds normalization to 12 snippets, optionally fetches up to two leading documents through accepted C005, then runs the offline ranker. Provider order, not an optimal query planner, controls which two pages are fetched.
 Limits: 24 sources, 48k characters per source, 16 passages per source, max 384 passages, 300–6000 evidence characters. Metadata adds to JSON size. No stemming or deep entity resolution; query-focused screening scans the full bounded document before retaining the best 16 passages per source. Numeric disagreement is a heuristic only, not fact checking.
+
+## Guest candidate smoke (separate checkout)
+
+Keep /opt/tethys-search exactly at the accepted C005 revision above. Clone this branch to root-owned /opt/tethys-search-evidence and check out the reviewed candidate commit (detached is fine). Do not merge to main or update the accepted C005 checkout. Install only missing Debian distribution packages python3-pil and python3-pypdf; apt verifies repository metadata, but this is not the final production dependency lock. Use `sudo python3 -B scripts/c006_c007_smoke.py` from the candidate directory. It uses generated image/PDF fixtures, consent and profile rejection, live FreeBSD search, targeted C005 fetching, and C005 verify before/after. It prints a bounded JSON report without fixture bytes or provider result text; no receipt promotion. Add `--public-reverse` to explicitly upload the public demo image linked in the trace.moe README and probe the free SearXNG TinEye URL engine with its public melon-cat sample. Neither uses a private image or paid key. External provider failures are reported independently. The operator CLI accepts one bounded JSON request via stdin; never grant it to an agent or web service. No new listener or persistent unit. Remove candidate checkout only after review; do not remove shared C005 state. If guard remains after a failed network job, do not flush it; inspect processes and ownership first.
+
+Sources: https://github.com/soruly/trace.moe/blob/master/README.md ; https://github.com/TinEye/pytineye/blob/main/pytineye/api.py ; https://help.tineye.com/article/182-using-the-tineye-api-to-determine-if-an-image-is-a-stock-photo
 
 ## Remaining production gates
 
 1. Hash-lock parser wheels for Debian 13 CPython 3.13 amd64 and test resource-limited offline systemd worker against malformed and expansion-bomb fixtures.
 2. Safe attachment ID ownership, lifecycle, profile binding, no payload logs, no public staging.
-3. General reverse provider plus actual attachment upload through narrow profile-bound broker; verify genuine provider results, timeout/rate limits, no redirects and fail-closed paths.
-4. Real SearXNG result normalization, structured source provenance, bounded targeted C005 fetching and evaluation on real heterogeneous sources.
+3. Verify genuine live provider results and general free attachment reverse; paid TinEye remains optional, no automatic charge. Verify timeout/rate limits, no redirects and fail-closed paths on guest.
+4. Live Standard candidate acceptance, structured source provenance and evaluation on heterogeneous sources.
 5. One JSON search_web interface in C008, explicit profile identifiers; no standalone extra model or public root interface.
-6. Revision-safe coexistence with accepted C005, operator apply/rollback/verify and actual guest acceptance.
+6. Guest acceptance of separate-checkout coexistence; production install/rollback/verify and revision migration remain open.
 
-Candidate CI uses distribution parser packages only for fixtures; this is not a production dependency lock.
+Candidate CI and guest smoke use distribution parser packages; this is not a production dependency lock.
