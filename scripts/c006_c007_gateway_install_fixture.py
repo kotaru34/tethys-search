@@ -50,7 +50,11 @@ def main():
     git("-c","user.name=CI fixture","-c","user.email=fixture@example.invalid","commit","-qm","fixture")
     rev=git("rev-parse","HEAD")
     install.verify_c005=lambda:True
-    report=install.apply(rev)
+    try:
+        report=install.apply(rev)
+    except install.AcceptanceError as exc:
+        print(json.dumps({"status":"failed","checks":exc.checks,"probes":exc.probes},sort_keys=True),flush=True)
+        raise
     assert report["status"]=="local_services_ready_remote_ingress_pending"
     assert all(report["checks"].values())
     cfg,manifest=install.load_install(rev)
