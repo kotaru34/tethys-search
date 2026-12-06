@@ -9,6 +9,25 @@ OPERATIONS=("search","fetch","quick_lookup","pdf","reverse_image")
 PROFILES=("standard","private","tor")
 VISUAL_MODES=("duplicate","visual_similarity","product","anime_scene")
 
+# Register this single function in the harness. Attachments and consent are
+# supplied by the harness for the current request, never read from JSON paths.
+TOOL={"type":"function","function":{"name":"search_web",
+    "description":"Search the web, fetch a URL, find compact sourced evidence, read the current PDF, or reverse-search the current image. Visual and market results are references, not verified products. Standard is available; Private/Tor are not yet admitted.",
+    "parameters":{"type":"object","additionalProperties":False,"required":["operation"],"properties":{
+        "operation":{"type":"string","enum":list(OPERATIONS)},
+        "profile":{"type":"string","enum":list(PROFILES),"default":"standard"},
+        "query":{"type":"string","maxLength":500},
+        "category":{"type":"string","enum":["standard","wiki","git","tech","image","video"]},
+        "market":{"type":"string","enum":["aliexpress","amazon_de","ebay_de","ebay_com","kleinanzeigen"]},
+        "url":{"type":"string","maxLength":8192},
+        "mode":{"type":"string","enum":["auto","article","documentation","full","rendered",*VISUAL_MODES]},
+        "hint":{"type":"string","maxLength":500,"description":"Visible object descriptors, e.g. brand, shape, colour. Used for visual ranking, not sent as a separate query."},
+        "crop":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":4,"maxItems":4},
+        "max_results":{"type":"integer","minimum":1,"maximum":20},
+        "max_chars":{"type":"integer","minimum":300,"maximum":48000},
+        "fetch_top":{"type":"integer","minimum":0,"maximum":2}
+    }}}}
+
 class SearchWeb:
     def __init__(self,host,ca,model_password,consent_password=None):
         self.model=RemoteClient(host,ca,"model",model_password)
@@ -82,7 +101,11 @@ class SearchWeb:
                     return {"status":"unavailable","error":"consent_response"}
                 request.update(providers=providers,consent_id=cid,max_results=count if request["mode"]=="anime_scene" else 20)
             result=self.model.search_web(user,chat,request)
-            return compact(result,request,count) if op=="reverse_image" else result
+            if op=="reverse_image":
+                if request["mode"]=="anime_scene" and isinstance(result.get("matches"),list):
+                    return result|{"matches":result["matches"][:count]}
+                return compact(result,request,count)
+            return result
         finally:
             # Existing vault also expires items if cleanup is unavailable.
             try:
