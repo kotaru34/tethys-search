@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import pwd
 import signal
+import socket
+import stat
 import subprocess as sp
 import sys
 import time
@@ -20,6 +22,7 @@ NAMES={r:"tethys-search-c004-"+r for r in cfg.HOST}
 HOST_TABLE="tethys_c004"
 STOP=False
 STAGE="startup"
+OWNER=STATE/"runtime-owned.json"
 
 class Gate(RuntimeError):
     pass
@@ -259,6 +262,9 @@ def cleanup(v):
     if not errors:
         for ns in cfg.NS.values():
             if ns in namespaces():
+                require(not out("ip","netns","pids",ns),"C004 namespace still has processes")
+        for ns in cfg.NS.values():
+            if ns in namespaces():
                 ip("netns","del",ns)
         for dev in ("ts4ph","ts4th","ts4ppeer","ts4tpeer","ts4pg","ts4tg","ts4ptrans","ts4ttrans"):
             if call("ip","link","show","dev",dev,check=False).returncode==0:
@@ -319,14 +325,46 @@ def runtime_report(status,reason=None):
     settings_file(temp,json.dumps(row,sort_keys=True)+"\n")
     os.replace(temp,target)
 
+def take_notify_socket():
+    # Remove from inherited environment before launching ANY child, especially Tor.
+    return os.environ.pop("NOTIFY_SOCKET",None)
+
+def notify_ready(address):
+    require(bool(address),"systemd notification socket missing")
+    target="\0"+address[1:] if address.startswith("@") else address
+    with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as sock:
+        sock.connect(target)
+        sock.sendall(b"READY=1")
+
+def mark_owned(v):
+    settings_file(OWNER,json.dumps({"config":v},sort_keys=True)+"\n")
+
+def cleanup_owned(v):
+    if not OWNER.exists():
+        return
+    st=OWNER.lstat()
+    require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o077,"unsafe runtime ownership marker")
+    require(json.loads(OWNER.read_text())=={"config":v},"runtime ownership marker differs")
+    cleanup(v)
+    clean_start(v)
+    OWNER.unlink()
+
+def stop_post():
+    if not OWNER.exists():
+        return
+    meta=json.loads((STATE/"runtime.json").read_text())
+    cleanup_owned(cfg.validate(meta["config"]))
+
 def supervise():
     global STAGE
+    notify_socket=take_notify_socket()
     meta=json.loads((STATE/"runtime.json").read_text())
     v=cfg.validate(meta["config"])
     image=meta["image"]
     bridge=meta["standard_bridge"]
     STAGE="preflight"
     clean_start(v)
+    mark_owned(v)
     runtime_report("starting")
     # No unrelated objects are removed if the initial collision checks failed.
     tor=None
@@ -363,7 +401,7 @@ def supervise():
             ready_http(role)
         STAGE="running"
         runtime_report("ready")
-        call("systemd-notify","--ready")
+        notify_ready(notify_socket)
         while not STOP:
             require(tor.poll() is None,"Tor process exited; stopping private profiles")
             for name in NAMES.values():
@@ -378,14 +416,19 @@ def supervise():
             except sp.TimeoutExpired:
                 tor.kill()
                 tor.wait(timeout=5)
-        cleanup(v)
+        cleanup_owned(v)
 
 if __name__=="__main__":
     os.umask(0o077)
     signal.signal(signal.SIGTERM,stop_signal)
     signal.signal(signal.SIGINT,stop_signal)
     try:
-        supervise()
+        if sys.argv[1:]==["cleanup"]:
+            stop_post()
+        elif not sys.argv[1:]:
+            supervise()
+        else:
+            raise Gate("unknown runtime action")
     except (Gate,OSError,ValueError,KeyError,TypeError,sp.TimeoutExpired) as exc:
         # Gate messages are controlled labels. Never print raw config or process stderr.
         try:
