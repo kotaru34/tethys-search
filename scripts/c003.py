@@ -248,6 +248,32 @@ def ingress_smoke(values, passwords, edge=False, ca=None, rate=True):
             "image_proxy_blocked": True, "ai_json_results": len(rows),
             "ai_rate_limit_observed": rate}
 
+# Exactly one fixed public query per vertical; no automatic retries or substitutions.
+CATEGORY_PROBES = (
+    ("wiki", "wikipedia", "FreeBSD"),
+    ("git", "github", "WireGuard"),
+    ("tech", "arch linux wiki", "systemd-networkd"),
+    ("science", "arxiv", "attention is all you need"),
+    ("image", "bing images", "European robin"),
+    ("video", "bing videos", "FreeBSD installation"),
+    ("news", "bing news", "European Space Agency"),
+    ("packages", "pypi", "requests"),
+    ("community", "hackernews", "SQLite"),
+)
+
+def category_probes(names):
+    results = []
+    for category, engine, query in CATEGORY_PROBES:
+        if engine not in names:
+            row = {"engine":engine,"status":"not_loaded"}
+        else:
+            try:
+                row = upstream.web_probe(engine,query)
+            except EXCEPTIONS as exc:
+                row = {"engine":engine,"status":"probe_failed","error_type":type(exc).__name__}
+        results.append(dict(category=category,**row))
+    return results
+
 def restore_core():
     require((STATE/"settings.before").read_bytes() == BASELINE.read_bytes(), "rollback backup differs")
     expected = cfg.settings_candidate(BASELINE.read_text()).encode()
@@ -285,10 +311,12 @@ def apply(args):
         base.inspect_core()
         inv = upstream.quality.get_json("/config")
         names = {r["name"] for r in inv["engines"]}
-        require(not names.intersection({"google", "google cse"}), "deferred Google engines remain loaded")
+        require(not names.intersection(cfg.DEFERRED_GOOGLE), "deferred Google engines remain loaded")
         require({"bing","duckduckgo","brave","wikipedia","wikidata"} <= names, "accepted engine missing")
         report["controls"] = [upstream.web_probe(e, "FreeBSD documentation") for e in ("bing","duckduckgo","brave")]
         require(all(r["status"] == "ok" for r in report["controls"]), "accepted engine regression")
+        report["categories"] = category_probes(names)
+        require(report["categories"][0]["status"] == "ok", "accepted Wikipedia regression")
         require(digest(base.STATE/"secret.env") == (STATE/"secret.sha256").read_text().strip(),
                 "core secret changed")
         stage = "ingress_start"
