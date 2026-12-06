@@ -35,10 +35,11 @@ BindsTo=docker.service
 PartOf=docker.service
 [Service]
 Type=notify
-NotifyAccess=all
+NotifyAccess=main
 RuntimeDirectory=tethys-search-c004
 RuntimeDirectoryMode=0755
 ExecStart=/usr/bin/python3 /usr/local/lib/tethys-search-c004/c004_runtime.py
+ExecStopPost=/usr/bin/python3 /usr/local/lib/tethys-search-c004/c004_runtime.py cleanup
 TimeoutStartSec=720
 TimeoutStopSec=150
 KillMode=mixed
@@ -211,7 +212,8 @@ def recover():
     app_uid=int(rt.out("docker","exec",standard,"id","-u","searxng"))
     require(app_uid>0,"unexpected SearXNG application UID")
     owners=(0,app_uid)
-    require(trusted_file(UNIT)==UNIT_TEXT.encode(),"managed C004 unit differs")
+    legacy=UNIT_TEXT.replace("NotifyAccess=main","NotifyAccess=all").replace("ExecStopPost=/usr/bin/python3 /usr/local/lib/tethys-search-c004/c004_runtime.py cleanup\n","")
+    require(trusted_file(UNIT)==legacy.encode(),"managed C004 unit differs")
     for name in ("c004_config.py","c004_runtime.py"):
         previous=rt.call("git","-C",str(base.ROOT),"show",RECOVERY_REV+":scripts/"+name).stdout
         require(trusted_file(LIB/name)==previous,"installed runtime differs from applied revision")
@@ -229,13 +231,48 @@ def recover():
     require(not (rt.STATE/("failed-C004-"+RECOVERY_REV[:7]+".json")).exists(),"recovery already attempted")
     return v,old,meta
 
+def legacy_cleanup(v,meta):
+    """Recover only the known orphan topology from the validated prior receipt."""
+    state=rt.out("systemctl","show",SERVICE,"-p","ActiveState","--value")
+    require(state in ("failed","inactive"),"legacy C004 supervisor still active")
+    require(rt.out("systemctl","show",SERVICE,"-p","MainPID","--value")=="0","legacy C004 main process still exists")
+    require(not rt.OWNER.exists(),"unexpected runtime ownership marker")
+    current=set(cfg.NS.values()).intersection(rt.namespaces())
+    if not current:
+        rt.clean_start(v)
+        return False
+    require(current==set(cfg.NS.values()),"unexpected partial legacy namespace topology")
+    expected={"uplink":{"lo",v["nic"],"ts4pg","ts4tg"},"private":{"lo","host","transit"},"tor":{"lo","host","transit"}}
+    for role,ns in cfg.NS.items():
+        links=json.loads(rt.out("ip","-n",ns,"-j","link","show"))
+        require({x["ifname"] for x in links}==expected[role],"legacy namespace interface inventory differs")
+    require(not rt.out("ip","netns","pids",cfg.NS["uplink"]),"legacy uplink still has processes")
+    require(rt.call("ip","link","show","dev",v["nic"],check=False).returncode!=0,"dedicated NIC unexpectedly present on host")
+    for role,name in rt.NAMES.items():
+        require(rt.docker_id(name) and rt.owned(name),"legacy worker ownership differs")
+        info=json.loads(rt.out("docker","inspect",name))[0]
+        require(info["Config"]["Image"]==meta["image"] and info["HostConfig"]["NetworkMode"]=="none"
+                and info["State"]["Running"] is True,"legacy worker metadata differs")
+        pid=int(info["State"]["Pid"])
+        require(pid>1 and os.stat("/proc/"+str(pid)+"/ns/net").st_ino==os.stat("/run/netns/"+cfg.NS[role]).st_ino,
+                "legacy worker namespace identity differs")
+    require(rt.call("nft","list","table","inet",rt.HOST_TABLE,check=False).returncode==0,"legacy host firewall missing")
+    # Keep firewall in place until the dedicated containers stop and NIC returns down.
+    rt.cleanup(v)
+    rt.clean_start(v)
+    return True
+
 def replace_runtime():
     for name in ("c004_config.py","c004_runtime.py"):
         p=LIB/name
         tmp=LIB/("."+name+".next")
         rt.settings_file(tmp,(base.ROOT/"scripts"/name).read_text(),0o644)
         os.replace(tmp,p)
+    tmp=UNIT.with_name("."+UNIT.name+".next")
+    rt.settings_file(tmp,UNIT_TEXT,0o644)
+    os.replace(tmp,UNIT)
     rt.call("systemctl","daemon-reload")
+    rt.call("systemctl","reset-failed",SERVICE)
 
 def parse_http(p,role,label):
     # The body and arbitrary response headers never leave this process.
@@ -360,6 +397,9 @@ def apply(args,resume=False):
     old=None
     if resume:
         v,old,meta=recover()
+        original_cid,_,original_fingerprint=standard_state()
+        legacy_cleaned=legacy_cleanup(v,meta)
+        check_standard(original_cid,original_fingerprint)
     else:
         v=cfg.validate(safe_json(args.config)) if args.config else ask()
     revision,cid,bridge,fingerprint,argv,tests=preflight(v,resume)
@@ -371,6 +411,7 @@ def apply(args,resume=False):
     if resume:
         report["resumed_from"]=old["revision"]
         report["previous_network_checks"]=old["checks"]
+        report["legacy_orphans_cleaned"]=legacy_cleaned
     report_save(report)
     stage="tor_package"
     prepared=False
@@ -386,6 +427,7 @@ def apply(args,resume=False):
         stage="start"
         rt.call("systemctl","start",SERVICE,timeout=750)
         require(rt.out("systemctl","is-active",SERVICE)=="active","C004 service inactive")
+        require(safe_json(rt.STATE/"last-runtime.json")=={"stage":"running","status":"ready"},"supervisor readiness receipt missing")
         stage="search_before_faults"
         report["search"]={}
         allowed={"bing","brave","duckduckgo","wikipedia","wikidata","github","arxiv",
@@ -439,6 +481,12 @@ def apply(args,resume=False):
                 report["runtime"]=safe_json(rt.STATE/"last-runtime.json")
             p=rt.call("systemctl","disable","--now",SERVICE,timeout=180,check=False)
             report["service_stopped"]=p.returncode==0
+            try:
+                rt.clean_start(v)
+                require(not rt.OWNER.exists(),"runtime ownership marker remains")
+                report["runtime_cleanup_verified"]=True
+            except ERRORS:
+                report["runtime_cleanup_verified"]=False
         try:
             check_standard(cid,fingerprint)
             report["standard_unchanged"]=True
@@ -467,6 +515,7 @@ def rollback():
     require(rt.call("nft","list","table","inet",rt.HOST_TABLE,check=False).returncode!=0,"C004 firewall cleanup incomplete")
     v=cfg.validate(safe_json(rt.STATE/"runtime.json")["config"])
     rt.clean_start(v)
+    require(not rt.OWNER.exists(),"runtime ownership marker remains")
     standard_state()
     report["status"]="rolled_back"
     report_save(report)
