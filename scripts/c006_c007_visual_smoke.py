@@ -41,8 +41,11 @@ def verify_c005():
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--public-photo",action="store_true",required=True,
-                        help="consent to sending the CC BY public bottle photo, cropped and reencoded, to both providers")
+                        help="consent to sending the CC BY public bottle photo, cropped and reencoded, to selected providers")
+    parser.add_argument("--provider",action="append",choices=("yandex_cbir","bing_visual"),
+                        help="target one or both providers; default both")
     args=parser.parse_args()
+    providers=list(dict.fromkeys(args.provider or ["yandex_cbir","bing_visual"]))
     if os.geteuid()!=0 or Path(__file__).resolve()!=ROOT/"scripts/c006_c007_visual_smoke.py":
         print('{"status":"unavailable","error":"operator_checkout_required"}')
         return 1
@@ -51,7 +54,7 @@ def main():
             "checks":{"c005_before":verify_c005()},"probes":{}}
     if not report["checks"]["c005_before"]:
         print(json.dumps(report,sort_keys=True));return 1
-    base={"operation":"visual_search","profile":"standard","providers":["yandex_cbir","bing_visual"],
+    base={"operation":"visual_search","profile":"standard","providers":providers,
           "mode":"product","fixture":FIXTURE,"crop":[240,405,480,955],"max_results":10}
     try:
         # Negative cases are rejected before network or parser operations.
