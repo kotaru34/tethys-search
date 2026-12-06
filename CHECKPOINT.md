@@ -1,11 +1,14 @@
-# C008 — local and remote Search VM services accepted; AI host pending
+# C008Q — Search VM accepted; live quality baseline recorded
 
-Date: 2026-12-06. Current checkpoint supersedes the historical C005 heading below. Do not fast-forward or merge any installed runtime checkout.
+Date: 2026-12-07. Current checkpoint supersedes the historical C005 heading below. Do not fast-forward or merge any installed runtime checkout.
 
 - /opt/tethys-search: accepted C005 revision adcd6be9f94a769874615bc0720a886d76264f90. External Private/Tor router/reboot gates remain pending.
 - /opt/tethys-search-evidence: permanent local C008 revision 1fba66fedc54a082f3b7ff4c7cbb0ac10f2758f7 accepted by operator, 14/14 checks; both services active; structured Quick Lookup verified. C006 Yandex visual references accepted on public and local photos, but exact product identification failed the local-photo quality review. No shopping/availability guarantee.
 - /opt/tethys-search-transport: installed revision 317d8e3afda30cc84d63066b1d4da2f4bd2940d7 accepted, 19/19 checks; two exact remote routes and Unix bridges active; TLS/PDF/search and role boundaries verified locally. Both CI workflows passed. Original preflight 8/8 at 4abe8e5a074e70b05d7f00f3a57d55285e108976.
-- Next: actual AI host TLS/role smoke, authenticated user/chat integration, separate consent credential custody and C009 resilience tests. All three installed Search VM checkouts remain pinned. See [remote runbook](docs/c008-remote-transport.md) and [local receipt](docs/c008-local-gateway.md).
+- C008Q benchmark 4124197d69b682ad9187d84ae3d14f334246a3e6 completed on guest: DDG relevant, Seznam/Yahoo promising, Bing web irrelevant on FRR, Brave blocked; Google/CSE not loaded due to prior C003 removal. Client reranker mixed quality. See [C008Q receipt](docs/acceptance/C008Q.md).
+- User direction: Yuki is a trusted partner; stop expanding privilege architecture. Personal/family native browser SearXNG is a first-class product interface, sharing useful search quality and privacy features with Yuki. No tool-for-tool UI mirror required.
+- [Google Lens research](docs/google-lens-research.md): credible normal browser upload integrations and unofficial structured adapters found; no live upload or promotion yet.
+- Next large batch: shared engine/language/ranking tuning, controlled CSE trial, Tech/Git fixes, browser compatibility and bounded Lens candidate. AI client can use existing API; actual AI-side acceptance still pending. All three installed Search VM checkouts remain pinned. External Private/Tor and C009 resilience acceptance remain open. See [remote runbook](docs/c008-remote-transport.md) and [local receipt](docs/c008-local-gateway.md).
 - Never place private topology, credentials or photographs in Git. Operator receipts are not independent Sentinel verification.
 
 ## Historical checkpoint record
