@@ -200,14 +200,15 @@ def visual_search(row):
     return merged|{"acquisition":acquisition,"stage":"visual_providers"}
 
 def search_live(row):
-    require(set(row)=={"operation","profile","query","category","max_results"} and
+    required={"operation","profile","query","category","max_results"}
+    require(required<=set(row)<=required|{"market"} and
             row["profile"]=="standard","invalid_request")
     from tethys_evidence.search_policy import search_fields,normalize_search
-    fields=search_fields(row["query"],row["category"])
+    fields=search_fields(row["query"],row["category"],row.get("market"))
     require(type(row["max_results"]) is int and 1<=row["max_results"]<=20,"invalid_limit")
     code,mime,raw=c.base.smoke.request("/search",fields,timeout=25)
     require(code==200 and mime=="application/json","search_response")
-    return normalize_search(json.loads(raw),row["category"],row["max_results"])
+    return normalize_search(json.loads(raw),row["category"],row["max_results"],row.get("market"))
 
 def lookup_live(row):
     require(set(row)<={"operation","profile","query","max_chars","fetch_top","category","max_results"} and
@@ -328,7 +329,7 @@ def main():
               "worker_runtime_failed","worker_schema","network_preflight","standard_uid_busy",
               "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
               "explicit_standard_provider_consent_required","provider_key_required","paid_provider_disabled","provider_credentials_disabled","standard_only",
-              "visual_limits","invalid_visual_fixture","lookup_limits","invalid_category","invalid_query","invalid_limit","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
+              "visual_limits","invalid_visual_fixture","lookup_limits","invalid_category","invalid_query","invalid_limit","invalid_market","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
         code=str(exc)
         print(json.dumps({"status":"unavailable","error":code if code in safe else "operator_failed",
                           "error_type":type(exc).__name__}),flush=True)
