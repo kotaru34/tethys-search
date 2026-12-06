@@ -9,7 +9,8 @@ import json
 import os
 from pathlib import Path
 import re
-import stat
+import selectors
+import time
 import subprocess as sp
 import sys
 import tarfile
@@ -54,16 +55,26 @@ def fetch(target):
     # already configured root SSH identity and known_hosts on AI host.
     require(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*",target) is not None,"ssh_target_format")
     p=sp.Popen(["/usr/bin/ssh","-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes",
-                "-o","ConnectTimeout=10","-o","ClearAllForwardings=yes","--",target,REMOTE],
+                "-o","ConnectTimeout=10","-o","ClearAllForwardings=yes",
+                "-o","ForwardAgent=no","--",target,REMOTE],
                stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.DEVNULL)
     try:
-        # Fixed source files are bounded by the archive parser. communicate
-        # is deadline-limited; remote is the authenticated trusted admin host.
-        raw,_=p.communicate(timeout=25)
-        require(p.returncode==0,"ssh_export_failed")
-        require(len(raw)<=MAX_ARCHIVE,"archive_budget")
-        return raw
+        deadline=time.monotonic()+25
+        raw=bytearray()
+        with selectors.DefaultSelector() as selector:
+            selector.register(p.stdout,selectors.EVENT_READ)
+            while True:
+                left=deadline-time.monotonic()
+                require(left>0 and selector.select(left),"ssh_export_deadline")
+                part=os.read(p.stdout.fileno(),min(16384,MAX_ARCHIVE+1-len(raw)))
+                if not part:
+                    break
+                raw.extend(part)
+                require(len(raw)<=MAX_ARCHIVE,"archive_budget")
+        require(p.wait(timeout=max(0.1,deadline-time.monotonic()))==0,"ssh_export_failed")
+        return bytes(raw)
     finally:
+        p.stdout.close()
         if p.poll() is None:
             p.kill()
             p.wait()
@@ -85,6 +96,8 @@ def check_route(host,source):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--search-ssh",required=True,help="existing SSH admin identity, e.g. root@Search-VM")
+    parser.add_argument("--operator-trust-confirmed",action="store_true",required=True,
+                        help="confirm that the model cannot access this root session, root memory, or temporary credentials")
     args=parser.parse_args()
     report={"checkpoint":"C008-ai-client","status":"ai_client_smoke_failed","checks":{}}
     stage="operator_root"
@@ -111,6 +124,7 @@ def main():
             report["probes"]=probes
             require(all(checks.values()) and len(checks)==9,"remote_smoke_failed")
         report["checks"]["temporary_files_removed"]=not dest.exists()
+        require(report["checks"]["temporary_files_removed"],"cleanup_failed")
         report["status"]="ai_client_transport_ready_application_binding_pending"
     except Exception as exc:
         report["error_stage"]=stage
