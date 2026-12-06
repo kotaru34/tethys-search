@@ -148,6 +148,38 @@ def reverse(row):
     return network({"provider":row["provider"],"profile":"standard","consent":True,
                     "image_b64":image["data_b64"],"sha256":image["sha256"],"api_key":row["api_key"]})
 
+def visual_search(row):
+    # Explicit destinations and consent for every provider; no implicit upload.
+    required={"operation","profile","providers","consent","mode"}
+    require(required<=set(row) and set(row)<=required|{"data_b64","url","hint","max_results"}
+            and ("data_b64" in row)!=("url" in row) and row["profile"]=="standard"
+            and row["consent"] is True,"explicit_standard_provider_consent_required")
+    providers=row["providers"]
+    mode=row["mode"]
+    hint=row.get("hint","")
+    count=row.get("max_results",10)
+    require(isinstance(providers,list) and 1<=len(providers)<=2 and
+            all(isinstance(p,str) and p in ("bing_visual","yandex_cbir") for p in providers)
+            and len(set(providers))==len(providers) and mode in ("duplicate","visual_similarity","product")
+            and isinstance(hint,str) and len(hint)<=500 and type(count) is int and 1<=count<=20,"visual_limits")
+    if "url" in row:
+        fetched=network({"operation":"fetch_public_image","url":row["url"]})
+        if fetched.get("status")!="ok":
+            return fetched
+        data=fetched["data_b64"]
+    else:
+        data=row["data_b64"]
+    image=offline({"operation":"sanitize_image","data_b64":data})
+    if image.get("status")!="ok":
+        return image
+    results=[]
+    for provider in providers:
+        result=network({"operation":"visual_upload","provider":provider,"profile":"standard","consent":True,
+                        "image_b64":image["data_b64"],"sha256":image["sha256"],"mode":mode})
+        # Errors contain only bounded internal codes; don't expose response tokens.
+        results.append(result|{"provider":provider})
+    return offline({"operation":"merge_visual","results":results,"mode":mode,"hint":hint,"max_results":count})
+
 def lookup_live(row):
     require(set(row)<={"operation","profile","query","max_chars","fetch_top"} and
             row.get("profile")=="standard","standard_only")
@@ -229,6 +261,8 @@ def main():
                 result=offline(row)
             elif op=="reverse_image":
                 result=reverse(row)
+            elif op=="visual_search":
+                result=visual_search(row)
             elif op=="quick_lookup_live":
                 result=lookup_live(row)
             elif op=="tineye_public_probe":
@@ -244,7 +278,7 @@ def main():
               "worker_runtime_failed","worker_schema","network_preflight","standard_uid_busy",
               "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
               "explicit_standard_provider_consent_required","provider_key_required","paid_provider_disabled","provider_credentials_disabled","standard_only",
-              "lookup_limits","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
+              "visual_limits","lookup_limits","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
         code=str(exc)
         print(json.dumps({"status":"unavailable","error":code if code in safe else "operator_failed",
                           "error_type":type(exc).__name__}),flush=True)
