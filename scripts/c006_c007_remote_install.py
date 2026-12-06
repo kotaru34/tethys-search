@@ -3,7 +3,6 @@
 import argparse
 import base64
 import fcntl
-import grp
 import hashlib
 import http.client
 import json
@@ -110,6 +109,7 @@ def trusted_checkout(revision):
     require(inspect.check_repo(inspect.LOCAL,inspect.LOCAL_REV)==inspect.LOCAL_REV,"local_revision")
     require(not os.path.lexists("/run/tethys-c008-backend-fault"),"operator_review_required")
     require(c005(),"c005_before")
+    require(prop("tethys-c008-gateway.socket","ActiveState")=="active" and prop("tethys-c008-backend.socket","ActiveState")=="active","local_sockets_inactive")
 
 def baseline():
     conf=inspect.module("accepted_c003_config",BASE/"scripts/c003_config.py")
@@ -250,13 +250,34 @@ def load_install(revision,expected,candidate):
         require(sha(inspect.read(AUTH/(role+".htpasswd"),4096))==m["hashes"][role],"credential_hash_drift")
     return m
 
-def restore(expected,candidate,mode,gid):
+def rollback_probe(values):
+    ip=values[0]
+    ctx=ssl.create_default_context(cafile=str(STATE/"ca.pem"))
+    # New connections must see the old default 404, not new auth/routes.
+    # This proves the live nginx workers actually reloaded the old config.
+    for _ in range(20):
+        conn=http.client.HTTPSConnection(ip,18444,timeout=3,context=ctx,source_address=("127.0.0.1",0))
+        try:
+            conn.request("POST","/v1/tool",body=b"{}",headers={"Content-Type":"application/json","Connection":"close"})
+            res=conn.getresponse()
+            res.read(4096)
+            if res.status==404:
+                return
+        except (OSError,http.client.HTTPException):
+            pass
+        finally:
+            conn.close()
+        time.sleep(.5)
+    raise RuntimeError("rollback_reload_unconfirmed")
+
+def restore(expected,candidate,mode,gid,values):
     current=inspect.read(NGINX,65536)
     require(current in (expected,candidate),"config_drift")
     if current==candidate:
         atomic(NGINX,expected,mode,gid)
         reload_nginx()
     require(inspect.read(NGINX,65536)==expected,"rollback_config")
+    rollback_probe(values)
 
 def stop_bridges():
     system("stop",*SOCKETS)
@@ -312,8 +333,8 @@ def apply(revision,values,expected,candidate):
         started=True
         system("start",*SOCKETS)
         require(inspect.read(NGINX,65536)==expected,"config_drift")
+        changed=True # rollback also covers a failure after atomic replacement
         atomic(NGINX,candidate,mode,gid)
-        changed=True
         reload_nginx()
         checks,probes=tls_probe(values,credentials())
         checks["bridge_isolation"]=services_ok()
@@ -330,7 +351,7 @@ def apply(revision,values,expected,candidate):
         # Keep state if rollback cannot be proved; no automatic removal of
         # credentials/config in an uncertain live nginx state.
         if changed:
-            restore(expected,candidate,mode,gid)
+            restore(expected,candidate,mode,gid,values)
         if started:
             stop_bridges()
         for p in reversed(created):
@@ -373,7 +394,7 @@ def main():
                     checks["no_backend_fault"]=not os.path.lexists("/run/tethys-c008-backend-fault")
                     report.update(status="remote_ingress_local_ready_ai_host_pending" if all(checks.values()) else "remote_verify_failed",checks=checks,probes=probes)
                 else:
-                    restore(expected,candidate,m["mode"],m["gid"])
+                    restore(expected,candidate,m["mode"],m["gid"],values)
                     stop_bridges()
                     for name in UNITS:
                         (UNIT_DIR/name).unlink()
@@ -385,7 +406,7 @@ def main():
     except Exception as exc:
         if isinstance(exc,AcceptanceError):
             report.update(checks=exc.checks,probes=exc.probes)
-        safe={"root_required","operator_checkout_required","revision_mismatch","reviewed_config_hash_mismatch","remote_preflight_failed","unit_collision","config_drift","manifest_mismatch","unit_drift","credential_hash_drift","remote_acceptance_failed","operator_review_required","c005_before","c005_after","c005_after_rollback","reload_not_ready","pdf_attachment_add","ingress_inactive","ingress_master_changed","ingress_master_missing"}
+        safe={"root_required","operator_checkout_required","revision_mismatch","reviewed_config_hash_mismatch","remote_preflight_failed","unit_collision","config_drift","manifest_mismatch","unit_drift","credential_hash_drift","remote_acceptance_failed","operator_review_required","c005_before","c005_after","c005_after_rollback","reload_not_ready","pdf_attachment_add","ingress_inactive","ingress_master_changed","ingress_master_missing","rollback_reload_unconfirmed","local_sockets_inactive"}
         code=str(exc)
         report.update(status="remote_install_or_review_failed",error=code if code in safe or code.startswith("command_failed_") else "remote_operation_failed",error_type=type(exc).__name__,state_retained=AUTH.exists())
     print(json.dumps(report,sort_keys=True),flush=True)
