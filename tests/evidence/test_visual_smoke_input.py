@@ -3,6 +3,7 @@ import importlib.util
 import io
 from pathlib import Path
 import unittest
+from unittest.mock import patch,Mock
 
 SPEC=importlib.util.spec_from_file_location("visual_smoke",Path(__file__).resolve().parents[2]/"scripts/c006_c007_visual_smoke.py")
 smoke=importlib.util.module_from_spec(SPEC)
@@ -30,3 +31,20 @@ class VisualSmokeInputTests(unittest.TestCase):
         for value in (b"",b"x"*(smoke.MAX_INPUT+1)):
             with self.assertRaisesRegex(ValueError,"local_photo_size"):
                 smoke.read_local_photo(io.BytesIO(value))
+
+    def test_failed_admission_never_reads_or_uploads_local_photo(self):
+        stream=Mock()
+        output=io.StringIO()
+        with patch.object(smoke,"ROOT",Path(smoke.__file__).resolve().parents[1]), \
+             patch.object(smoke.os,"geteuid",return_value=0), \
+             patch.object(smoke.sp,"check_output",return_value="fixture\n"), \
+             patch.object(smoke,"verify_c005",return_value=True), \
+             patch.object(smoke.sys,"argv",["smoke","--local-photo-stdin","--provider","yandex_cbir"]), \
+             patch.object(smoke.sys,"stdin",stream), \
+             patch.object(smoke,"invoke",return_value=({"status":"unavailable","error":"unexpected"},1)) as invoke, \
+             contextlib.redirect_stdout(output):
+            self.assertEqual(smoke.main(),1)
+        stream.buffer.read.assert_not_called()
+        self.assertEqual(invoke.call_count,3)
+        self.assertNotIn("data_b64",output.getvalue())
+        self.assertIn("candidate_visual_smoke_failed",output.getvalue())
