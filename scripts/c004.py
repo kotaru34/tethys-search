@@ -191,7 +191,8 @@ def namespace_gates(v):
         ns=cfg.NS[role]
         links=json.loads(rt.out("ip","-n",ns,"-j","link","show"))
         require({x["ifname"] for x in links}=={"lo","host","transit"},role+" unexpected network interfaces")
-        require(not json.loads(rt.out("ip","-n",ns,"-j","-6","addr","show")),role+" IPv6 address exists")
+        ipv6=json.loads(rt.out("ip","-n",ns,"-j","-6","addr","show"))
+        require(not any(x.get("addr_info") for x in ipv6),role+" IPv6 address exists")
         require(rt.out("docker","inspect","--format","{{.HostConfig.NetworkMode}}",rt.NAMES[role])=="none",
                 role+" Docker network mode changed")
     require(route_absent(t,"1.1.1.1"),"Tor worker has direct IPv4 route")
