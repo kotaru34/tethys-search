@@ -10,7 +10,8 @@ import sys
 import time
 
 from .fetch_policy import FetchError,PROFILES,target
-from .fetch_filters import validate_allow
+from .fetch_filters import validate_allow,DOMAINS
+from .fetch_snapshot import load_snapshot
 from .fetch_transport import Transport,MAX_BODY
 
 MAX_FRAME=3*1024*1024
@@ -96,7 +97,8 @@ def main():
         config=config_load(sys.argv[1])
         path=Path(sys.argv[2])
         os.umask(0o007)
-        transport=Transport(config["profile"],config["dns"],config["extra"],config["tor_proxy"])
+        domains=DOMAINS|load_snapshot("/etc/tethys-search/c005/filter-domains.json")
+        transport=Transport(config["profile"],config["dns"],config["extra"],config["tor_proxy"],domains=domains)
         with Broker(path,transport,config["allow"],config["adblock"]) as server:
             path.chmod(0o660)
             server.timeout=1
