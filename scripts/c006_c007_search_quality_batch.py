@@ -102,8 +102,10 @@ def rank_of(rows,domains):
     return None
 
 def measure(q,language,engines,domains=(),media=False):
+    if not engines:
+        return {"status":"unavailable","errors":["no_loaded_engines"],"results":0,"elapsed_ms":0,"requested_engines":[]}
     started=time.monotonic()
-    report={}
+    report={"requested_engines":list(engines)}
     try:
         status,mime,raw=request("/search",{"q":q,"format":"json","language":language,
                               "engines":",".join(engines),"safesearch":"1"},timeout=25)
@@ -146,14 +148,16 @@ def main():
             if engine in names:
                 report["engines"][engine]["probe"]=measure(q[1],q[2],(engine,),q[3])
                 time.sleep(0.5)
+        blocked={name for name,entry in report["engines"].items() if "blocked_or_rate_limited" in entry.get("probe",{}).get("errors",[])}
+        report["blocked_excluded_from_composite_probes"]=sorted(blocked)
         for label,query,language,domains in CASES:
-            engines=tuple(e for e in POOLS["standard"] if e in names)
+            engines=tuple(e for e in POOLS["standard"] if e in names and e not in blocked)
             report["queries"][label]=measure(query,language,engines,domains)
         for category,query,language in MEDIA:
-            engines=tuple(e for e in POOLS[category] if e in names)
+            engines=tuple(e for e in POOLS[category] if e in names and e not in blocked)
             report["queries"][category]=measure(query,language,engines,media=True)
         for category,query,domains in (("tech",CASES[0][1],CASES[0][3]),("git",CASES[2][1],CASES[2][3]),("wiki","FreeBSD",("wikipedia.org",))):
-            engines=tuple(e for e in POOLS[category] if e in names)
+            engines=tuple(e for e in POOLS[category] if e in names and e not in blocked)
             report["queries"][category]=measure(query,"en",engines,domains)
         report["status"]="batch_completed"
     except (OSError,ValueError,TypeError,KeyError,RecursionError):
