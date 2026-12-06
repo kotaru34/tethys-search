@@ -118,8 +118,13 @@ class UploadTests(unittest.TestCase):
             get.assert_not_called()
     def test_fetch_public_image_rejects_html(self):
         with patch.object(self.t,"get",return_value=Reply("https://example.com/image.jpg",200,{"content-type":"text/html"},b"error")):
-            with self.assertRaisesRegex(FetchError,"image_content_type"):
-                fetch_public_image({"operation":"fetch_public_image","url":"https://example.com/image.jpg"},self.t)
+            self.assertEqual(fetch_public_image({"operation":"fetch_public_image","url":"https://example.com/image.jpg"},self.t),
+                             {"status":"unavailable","error":"image_content_type","http_status":200})
+    def test_fetch_public_image_reports_status_without_body(self):
+        for code in (403,404,429,503):
+            with patch.object(self.t,"get",return_value=Reply("https://example.com/image.jpg",code,{"content-type":"text/html"},b"private error body")):
+                self.assertEqual(fetch_public_image({"operation":"fetch_public_image","url":"https://example.com/image.jpg"},self.t),
+                                 {"status":"unavailable","error":"image_http_status","http_status":code})
     def test_no_results(self):
         self.server.payload=b'{"error":"","result":[]}'
         self.assertEqual(upload(req(),self.t)["status"],"no_results")
