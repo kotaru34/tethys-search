@@ -35,6 +35,43 @@ class NormalizationTests(unittest.TestCase):
         self.assertEqual([x["match_type"] for x in r["matches"]],["product","visual_similarity"])
         self.assertTrue(all(not x["identity_verified"] for x in r["matches"]))
         self.assertEqual(r["unparsed_items"],1)
+    def test_live_shape_source_evidence_and_unlinked_titles(self):
+        diagnostic={}
+        body=page({"cbirPreview":{"imageWidth":500,"imageExpired":False},
+                   "cbirMarketProducts":{"products":[],"relatedProducts":[]},
+                   "cbirSimilar":{"thumbs":[{"title":"Nalgene wide mouth bottle","image":{"url":"https://images.example.com/photo.jpg"}},
+                                           {"title":"Nalgene wide mouth bottle"}]},
+                   "cbirSites":{"sites":[{"url":"https://example.com/photo","title":"Nalgene outdoors"}]},
+                   "cbirSitesList":{"sites":[{"url":"https://example.com/photo","title":"Nalgene outdoors"}]}})
+        raw=yandex_results(body,"product",diagnostic)
+        self.assertEqual(raw["status"],"partial")
+        self.assertEqual(raw["matches"],[])
+        self.assertEqual(raw["direct_product_count"],0)
+        self.assertEqual(raw["similar_count"],2)
+        self.assertEqual(raw["source_count"],1)
+        self.assertEqual(safe_schema(diagnostic)["sections"]["cbirSimilar"]["thumbs"]["nested_fields"],{"image":["url"]})
+        result=merge_visual([raw],"product")
+        self.assertEqual(result["status"],"partial")
+        self.assertEqual(result["matches"],[])
+        self.assertEqual(len(result["source_evidence"]),1)
+        self.assertEqual(result["source_evidence"][0]["match_type"],"duplicate")
+        self.assertEqual(len(result["image_hints"]),1)
+        self.assertNotIn("source_url",result["image_hints"][0])
+        self.assertFalse(result["image_hints"][0]["identity_verified"])
+    def test_nested_similar_page_and_image_rejection(self):
+        body=page({"cbirSimilar":{"thumbs":[
+            {"title":"Candidate","snippet":{"url":"https://shop.example.com/bottle"}},
+            {"title":"Image only","source":{"url":"https://example.com/photo.jpg"}},
+            {"title":"Provider wrapper","pageUrl":"https://yandex.com/clck/opaque"}]}})
+        result=merge_visual([yandex_results(body,"product")],"product")
+        self.assertEqual([x["source_url"] for x in result["matches"]],["https://shop.example.com/bottle"])
+        self.assertEqual(len(result["image_hints"]),2)
+    def test_no_fake_product_if_only_source_evidence(self):
+        raw=yandex_results(page({"cbirSites":{"sites":[{"url":"https://example.com/photo","title":"Source"}]}}),"product")
+        result=merge_visual([raw],"product")
+        self.assertEqual(result["status"],"partial")
+        self.assertEqual(result["matches"],[])
+        self.assertEqual(len(result["source_evidence"]),1)
     def test_bing_mode_isolation(self):
         self.assertEqual(len(bing_results(BING,"product")["matches"]),1)
         self.assertEqual(bing_results(BING,"duplicate")["matches"][0]["match_type"],"duplicate")
@@ -134,7 +171,7 @@ class TransportTests(unittest.TestCase):
     def test_yandex_post(self):
         self.server.replies=[(200,{"Content-Type":"text/html"},YANDEX)]
         r=visual_upload(req(),self.t)
-        self.assertEqual(r["status"],"ok")
+        self.assertEqual(r["status"],"partial")
         method,path,headers,data=self.server.requests[0]
         self.assertEqual(method,"POST")
         self.assertEqual(headers["Host"],"yandex.com")
@@ -146,7 +183,7 @@ class TransportTests(unittest.TestCase):
     def test_scoped_redirect_get_only(self):
         self.server.replies=[(302,{"Location":"/images/search?rpt=imageview&cbir_id=fixture"},b""),
                             (200,{"Content-Type":"text/html"},YANDEX)]
-        self.assertEqual(visual_upload(req(),self.t)["status"],"ok")
+        self.assertEqual(visual_upload(req(),self.t)["status"],"partial")
         self.assertEqual([x[0] for x in self.server.requests],["POST","GET"])
         self.assertEqual(self.server.requests[1][3],b"")
     def test_two_scoped_get_redirects(self):
@@ -154,7 +191,7 @@ class TransportTests(unittest.TestCase):
                             (303,{"Location":"/images/search?rpt=imageview&cbir_id=fixture2"},b""),
                             (200,{"Content-Type":"text/html"},YANDEX)]
         r=visual_upload(req(),self.t)
-        self.assertEqual(r["status"],"ok")
+        self.assertEqual(r["status"],"partial")
         self.assertEqual([x[0] for x in self.server.requests],["POST","GET","GET"])
         self.assertEqual([x["http_status"] for x in r["http_trace"]],[302,303,200])
         self.assertNotIn("fixture1",json.dumps(r["http_trace"]))
@@ -174,7 +211,7 @@ class TransportTests(unittest.TestCase):
                                    ("Content-Type","text/html"),("Content-Type","text/plain")],b""),
                              (200,{"Content-Type":"text/html"},YANDEX)]
         r=visual_upload(req(),self.t)
-        self.assertEqual(r["status"],"ok")
+        self.assertEqual(r["status"],"partial")
         self.assertEqual(r["http_trace"][0]["duplicate_headers"],["content-type"])
     def test_duplicate_location_always_denied(self):
         self.server.replies=[(302,[("Location","/images/search?cbir_id=first"),("Location","/images/search?cbir_id=second")],b"")]
@@ -185,7 +222,7 @@ class TransportTests(unittest.TestCase):
     def test_equivalent_duplicate_mime_accepted(self):
         self.server.replies=[(200,[("Content-Type","text/html"),("Content-Type",'Text/HTML; charset="UTF-8"')],YANDEX)]
         result=visual_upload(req(),self.t)
-        self.assertEqual(result["status"],"ok")
+        self.assertEqual(result["status"],"partial")
         self.assertEqual(result["http_trace"][0]["content_types"],["text/html","text/html"])
         self.assertTrue(result["http_trace"][0]["content_type_normalized"])
     def test_conflicting_mime_and_charset_denied(self):
