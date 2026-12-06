@@ -168,12 +168,12 @@ def fetch_public_image(row,transport):
         raise FetchError("public_image_url_required")
     reply=transport.get(t.url,follow=False,limit=2*1024*1024)
     if reply.status!=200:
-        raise FetchError("image_http_status")
+        return {"status":"unavailable","error":"image_http_status","http_status":reply.status}
     mime=reply.headers.get("content-type","").split(";",1)[0].strip().lower()
     if mime not in ("image/jpeg","image/png","image/webp"):
-        raise FetchError("image_content_type")
+        return {"status":"unavailable","error":"image_content_type","http_status":reply.status}
     return {"status":"ok","data_b64":base64.b64encode(reply.body).decode("ascii"),
-            "mime":mime,"bytes":len(reply.body)}
+            "mime":mime,"bytes":len(reply.body),"http_status":reply.status}
 
 def main():
     # Trusted operator supplies only C005-derived network configuration.
