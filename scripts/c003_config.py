@@ -168,4 +168,4 @@ def settings_candidate(baseline):
     # No image proxy until outbound SSRF/network gate. No query autocomplete.
     if "  image_proxy: false\n" not in out or "  limiter: false\n" not in out:
         raise ValueError("unexpected baseline security settings")
-    return out
+    return out + "\npreferences:\n  lock:\n    - image_proxy\n    - favicon_resolver\n    - autocomplete\n    - method\n    - query_in_title\n"
