@@ -6,8 +6,8 @@ import socket
 import threading
 import unittest
 from unittest.mock import patch
-from tethys_evidence.upload import upload,prepare,tineye_results,MAX_REPLY
-from tethys_search.fetch_transport import Transport
+from tethys_evidence.upload import upload,prepare,tineye_results,fetch_public_image,MAX_REPLY
+from tethys_search.fetch_transport import Transport,Reply
 from tethys_search.fetch_policy import FetchError
 
 # Transport tests don't decode images; sanitized JPEG is a separately tested
@@ -105,6 +105,21 @@ class UploadTests(unittest.TestCase):
         for k in (None,"","a\r\nb"):
             with self.assertRaises(FetchError):
                 prepare(req("tineye",k))
+    def test_fetch_public_image_no_redirects(self):
+        with patch.object(self.t,"get",return_value=Reply("https://example.com/image.jpg",200,{"content-type":"image/jpeg"},DATA)) as get:
+            r=fetch_public_image({"operation":"fetch_public_image","url":"https://example.com/image.jpg"},self.t)
+        self.assertEqual(base64.b64decode(r["data_b64"]),DATA)
+        self.assertEqual(get.call_args.kwargs,{"follow":False,"limit":2*1024*1024})
+    def test_fetch_public_image_rejects_private_and_signed(self):
+        with patch.object(self.t,"get") as get:
+            for url in ("http://example.com/a","https://127.0.0.1/a","https://example.com/a?secret=x","https://user@example.com/a"):
+                with self.assertRaises(FetchError):
+                    fetch_public_image({"operation":"fetch_public_image","url":url},self.t)
+            get.assert_not_called()
+    def test_fetch_public_image_rejects_html(self):
+        with patch.object(self.t,"get",return_value=Reply("https://example.com/image.jpg",200,{"content-type":"text/html"},b"error")):
+            with self.assertRaisesRegex(FetchError,"image_content_type"):
+                fetch_public_image({"operation":"fetch_public_image","url":"https://example.com/image.jpg"},self.t)
     def test_no_results(self):
         self.server.payload=b'{"error":"","result":[]}'
         self.assertEqual(upload(req(),self.t)["status"],"no_results")
