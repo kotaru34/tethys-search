@@ -28,7 +28,7 @@ def bounded(data):
     if type(data) is not bytes or not 1<=len(data)<=MAX_INPUT:
         raise AttachmentError("attachment_size")
 
-def sanitize_image(data):
+def sanitize_image(data,crop=None):
     from PIL import Image,ImageOps,UnidentifiedImageError
     bounded(data)
     try:
@@ -41,6 +41,18 @@ def sanitize_image(data):
                     raise AttachmentError("image_pixels")
                 original.load()
                 oriented=ImageOps.exif_transpose(original)
+                if crop is not None:
+                    # Normalized integer coordinates in thousandths, after EXIF orientation.
+                    if not isinstance(crop,list) or len(crop)!=4 or any(type(v) is not int for v in crop):
+                        raise AttachmentError("invalid_crop")
+                    x1,y1,x2,y2=crop
+                    if not (0<=x1<x2<=1000 and 0<=y1<y2<=1000):
+                        raise AttachmentError("invalid_crop")
+                    w,h=oriented.size
+                    box=(w*x1//1000,h*y1//1000,(w*x2+999)//1000,(h*y2+999)//1000)
+                    if box[2]-box[0]<16 or box[3]-box[1]<16:
+                        raise AttachmentError("invalid_crop")
+                    oriented=oriented.crop(box)
                 oriented.thumbnail((MAX_EDGE,MAX_EDGE),Image.Resampling.LANCZOS)
                 rgba=oriented.convert("RGBA")
                 image=Image.new("RGB",rgba.size,"white")
