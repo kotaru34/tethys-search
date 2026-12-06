@@ -140,12 +140,19 @@ http {{
 }}
 """
 
-def caddy_sites(bind, edge, family, api):
+def caddy_sites(bind, edge, family, api, hashes):
     bind, edge, family, api = inputs(bind, edge, family, api)
-    def site(host, port):
+    if set(hashes) != {"family1", "family2", "yuki"} or not all(
+            re.fullmatch(r"\$2[aby]\$10\$[./A-Za-z0-9]{53}", h) for h in hashes.values()):
+        raise ValueError("invalid bcrypt credential inventory")
+    def site(host, port, names):
+        users = "\n".join("        " + n + " " + hashes[n] for n in names)
         return f"""{host} {{
     log {{
         output discard
+    }}
+    basic_auth {{
+{users}
     }}
     reverse_proxy https://{bind}:{port} {{
         header_up Host {host}
@@ -157,7 +164,7 @@ def caddy_sites(bind, edge, family, api):
     }}
 }}
 """
-    return site(family, PORTS[0]) + "\n" + site(api, PORTS[1])
+    return site(family, PORTS[0], ("family1", "family2")) + "\n" + site(api, PORTS[1], ("yuki",))
 
 def settings_candidate(baseline):
     """Preserve the accepted template exactly except reviewed edits."""
