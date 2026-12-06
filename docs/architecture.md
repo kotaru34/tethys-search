@@ -7,9 +7,9 @@ One Debian 13 VM, 4 vCPU, 6 GiB RAM, 24 GB disk, two VirtIO NICs on Proxmox. The
 ```mermaid
 flowchart TD
   H[Family browsers] --> C[Existing Caddy]
-  A[AI / Open WebUI] --> C
+  A[AI / Open WebUI] --> I[Direct authenticated IPv4 AI ingress]
   C --> S[Standard SearXNG UI]
-  C --> G[Search gateway / MCP]
+  I --> G[Future search gateway / MCP]
   G --> N[Standard worker namespace]
   G --> P[Private worker namespace]
   G --> T[Tor worker namespace]
@@ -23,7 +23,7 @@ flowchart TD
   R --> V[VPS tunnel exit]
 ```
 
-Diagram is logical, not an actual deployed network. Each profile uses its own SearXNG runtime if needed, fetch/lookup clients, DNS and connection pools. Shared gateway may dispatch only to explicit allowlisted internal endpoints; must not serve as an alternate forwarder. Prefer isolated state and temporary browser contexts; private/Tor query caches off by default. Local Linux namespaces and external router enforce fail-closed independently. No CAP_NET_ADMIN in application workers. Host-side firewall must not be bypassed by Docker. IPv6 either verified through the selected egress or denied. DNS, redirect, subresource, favicon, image proxy and reverse-image upload paths must obey the same profile. Tor workers reach only SOCKS, with remote resolution; Tor transport itself rides private NIC. Shared kernel is a conscious limitation, not VM-grade isolation.
+Diagram is logical, not an actual deployed network. Each profile uses its own SearXNG runtime if needed, fetch/lookup clients, DNS and connection pools. Shared gateway may dispatch only to explicit allowlisted internal endpoints; must not serve as an alternate forwarder. Prefer isolated state and temporary browser contexts; private/Tor query caches off by default. Local Linux namespaces and external router enforce fail-closed independently. No CAP_NET_ADMIN in application workers. Host-side firewall must not be bypassed by Docker. IPv6 is explicitly unsupported and rejected; no dual-stack or IPv6 fallback. DNS, redirect, subresource, favicon, image proxy and reverse-image upload paths must obey the same profile. Tor workers reach only SOCKS, with remote resolution; Tor transport itself rides private NIC. Shared kernel is a conscious limitation, not VM-grade isolation.
 
 ## Search
 
@@ -31,7 +31,7 @@ SearXNG standard Simple UI, black theme and image proxy, user-local preferences,
 
 ## Fetch and filtering
 
-HTTP fast path, Trafilatura extraction (including docs/code/tables/links as feasible), optional sandboxed non-root Chromium/Playwright on demand. Default ad/tracker blocking using local filter snapshots (EasyList/EasyPrivacy candidates) with request interception and optional cosmetic cleanup; no mandatory new DNS service. DNS blocking optional, independently scoped by profile; never route private DNS to ordinary resolver. Disable or strictly control service workers; independently enforce SSRF policy on every redirect, connection and browser subresource, including IPv6, DNS rebinding, private/public IP checks and overlay ranges. Block access to internal services and metadata endpoints at network layer. Only HTTP(S), valid onion names via Tor, bounded time/body/decompression, process limits and temporary files. Adblock exceptions are task-local, explicit and cannot bypass security. Avoid media downloads by default where not needed; preserve content when filters would break docs or image matching. No root, no --no-sandbox, no Docker socket.
+HTTP fast path, Trafilatura extraction (including docs/code/tables/links as feasible), optional sandboxed non-root Chromium/Playwright on demand. Default ad/tracker blocking using local filter snapshots (EasyList/EasyPrivacy candidates) with request interception and optional cosmetic cleanup; no mandatory new DNS service. DNS blocking optional, independently scoped by profile; never route private DNS to ordinary resolver. Disable or strictly control service workers; independently enforce SSRF policy on every redirect, connection and browser subresource, including explicit IPv6 rejection, DNS rebinding, private/public IP checks and overlay ranges. Block access to internal services and metadata endpoints at network layer. Only HTTP(S), valid onion names via Tor, bounded time/body/decompression, process limits and temporary files. Adblock exceptions are task-local, explicit and cannot bypass security. Avoid media downloads by default where not needed; preserve content when filters would break docs or image matching. No root, no --no-sandbox, no Docker socket.
 
 Global initial browser concurrency ceiling two, start with one and admit another only after resource/latency tests. Use cgroup memory limits, PSI and bounded queues; measure RSS/PSS and disk use including old image layers. Resource caps, timeouts, failure behavior and swap policy to be verified; do not persist private payloads to swap without a considered policy.
 
@@ -46,3 +46,7 @@ Deterministic structured facts and extractive sentence selection from infoboxes,
 ## AI integration
 
 Three tools with explicit profiles and typed requests, opaque profile-bound result IDs, structured errors, bounded response sizes and source metadata. Standard native Open WebUI search/loader compatibility may be exposed separately for testing, not as duplicate model-facing tools. Verify exact installed version, attachment handling and MCP transport. Private sessions must disable memory writes by enforceable policy; Open WebUI history and citations must be separately considered. Treat fetched text as untrusted data.
+
+## C004 implementation
+
+See [IPv4-only profile runbook](c004-ipv4-profiles.md) for the actual candidate: separate Docker network-none workers, dedicated uplink namespace, Tor SOCKS-only worker, root-only local admission until C008, and the external router fail-closed trust boundary. Existing standard C003 ingress remains unchanged.
