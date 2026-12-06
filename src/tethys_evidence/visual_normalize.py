@@ -196,7 +196,24 @@ def merge_visual(results,mode,hint="",max_results=10):
         provider=result.get("provider")
         if provider not in (*PROVIDERS,"tineye_searxng"):
             raise ValueError("visual_provider")
-        statuses.append({k:result[k] for k in ("provider","status","error","http_status","unparsed_items") if k in result})
+        status_row={k:result[k] for k in ("provider","status","error","http_status","unparsed_items") if k in result}
+        trace=result.get("http_trace")
+        if isinstance(trace,list):
+            events=[]
+            for e in trace[:4]:
+                if not isinstance(e,dict) or e.get("method") not in ("GET","POST") or type(e.get("http_status")) is not int:
+                    continue
+                event={"method":e["method"],"http_status":e["http_status"]}
+                headers=e.get("duplicate_headers")
+                if isinstance(headers,list):
+                    event["duplicate_headers"]=[h for h in ("content-type","content-length","transfer-encoding","content-encoding","location") if h in headers]
+                if e.get("redirect_origin") in ("same_origin","other_origin","missing","invalid"):
+                    event["redirect_origin"]=e["redirect_origin"]
+                if e.get("redirect_path") in ("challenge","login","consent","images_search","knowledge","root","other","missing","invalid","ambiguous_location"):
+                    event["redirect_path"]=e["redirect_path"]
+                events.append(event)
+            status_row["http_trace"]=events
+        statuses.append(status_row)
         for row in result.get("matches",[])[:120]:
             if not isinstance(row,dict) or row.get("provider")!=provider:
                 continue
