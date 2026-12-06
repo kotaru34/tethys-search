@@ -90,6 +90,12 @@ The new gateway_contract module is an internal, executable request planner, not 
 
 Supported planned operations: search, quick_lookup, fetch, pdf, reverse_image. Categories: standard/wiki/git/tech/image/video. Profile names are explicit; only Standard is admitted until the remaining C004/C005 external and gateway gates pass. No automatic downgrade. Tool JSON cannot assert user identity, consent=true, raw filesystem paths, arbitrary API keys or raw attachment bytes. Consent IDs must originate from the trusted user-facing consent path. Model does not receive root privileges. Actual authenticated listener, transport authentication, persistent service isolation, rate limits, trusted Telegram/OWUI attachment ingestion, category-to-engine mapping and backend dispatch are still outstanding. Do not expose the root operator CLI directly to an AI tool.
 
+## Visual guest fixture acquisition follow-up
+
+Operator receipt at a2d19376598ae303a57a00d2421d96f8b81f4b4b: all five mandatory isolation/admission checks passed, C005 verified before/after. The photo acquisition returned image_http_status in 2307 ms, with zero provider entries. This did not test Yandex or Bing. The exact upstream HTTP code was not retained by that revision.
+
+The canonical original file is confirmed on Wikimedia Commons, 1500x1127 JPEG, photo by Olgierd, CC BY 2.0. The fixed nalgene_public fixture now tries the canonical Wikimedia image URL followed by the same photograph's original Flickr URL listed in Commons structured data (https://live.staticflickr.com/65535/49126638208_54b49566d0_o.jpg). The Flickr source is documented, but live accessibility is not verified. Each acquisition attempt reports source name, status, HTTP status when available, MIME and byte count when successful; no error body or image bytes in receipt. No arbitrary fixture URL, no redirect relaxation, no retries to the same host, and no provider upload until the image is acquired and normalized. At most one upload per explicitly selected provider. Distinguish candidate_visual_fixture_unavailable, candidate_visual_preprocessing_failed and candidate_visual_provider_unavailable. Offline fixtures verify both-source failure, mirror success, no repeated upload, normalization failure, and denial before network. A guest run is still required.
+
 ## Remaining production gates
 
 1. Hash-lock parser wheels for Debian 13 CPython 3.13 amd64 and test resource-limited offline systemd worker against malformed and expansion-bomb fixtures.
