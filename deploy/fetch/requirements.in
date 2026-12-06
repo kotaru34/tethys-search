@@ -1,0 +1,4 @@
+trafilatura==2.4.0
+playwright==1.65.3
+beautifulsoup4==4.15.0
+dnspython==2.7.0
