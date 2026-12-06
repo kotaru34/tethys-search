@@ -21,6 +21,7 @@ import c003_config
 from tethys_remote.ingress import extend_config,AUTH_DIR,RUN
 from tethys_remote.http_bridge import handle
 from tethys_remote.client import RemoteClient
+from unittest.mock import patch
 
 IP="10.231.254.10"
 SOURCE="10.231.254.12"
@@ -86,7 +87,6 @@ def main():
             # Replace only fixed fixture filesystem prefixes, not route policy.
             for path in (c003_config.STATE,c003_config.AUTH_RUNTIME,"/var/lib/tethys-search/ingress",AUTH_DIR,RUN):
                 candidate=candidate.replace(path,str(d))
-            candidate=candidate.replace("error_log /dev/null crit;","error_log /dev/null crit;")
             conf=d/"nginx.conf"
             conf.write_text(candidate)
             for role in ("model","consent"):
@@ -104,7 +104,16 @@ def main():
                     time.sleep(.1)
             else:
                 raise RuntimeError("nginx_fixture_not_ready")
+            last_call=[0.0]
+            def paced():
+                # Keep the actual C003 12/min rate budget, including rejected
+                # credentials. The fixture never relaxes production limits.
+                delay=5.1-(time.monotonic()-last_call[0])
+                if delay>0:
+                    time.sleep(delay)
+                last_call[0]=time.monotonic()
             def call(path,role,row=ROW,method="POST"):
+                paced()
                 username={"family":"family1","ai":"yuki","model":"c008-model","consent":"c008-consent"}[role]
                 auth=base64.b64encode((username+":"+passwords[role]).encode()).decode()
                 conn=http.client.HTTPSConnection(IP,18444,timeout=10,context=ctx,source_address=("127.0.0.1",0))
@@ -129,6 +138,15 @@ def main():
             checks["consent_roundtrip"]=code==200 and json.loads(body)["fixture_role"]=="consent"
             code,body=call("/v1/tool","model",ROW|{"action":"attachment_grant"})
             checks["model_action_denied"]=code==403
+            paced()
+            original=http.client.HTTPSConnection
+            def fixture_connection(*args,**kwargs):
+                return original(*args,**kwargs,source_address=("127.0.0.1",0))
+            with patch("tethys_remote.client.http.client.HTTPSConnection",side_effect=fixture_connection):
+                client=RemoteClient(IP,d/"server.pem","model",passwords["model"])
+                result=client.search_web("fixture_user","fixture_chat",ROW["request"])
+            checks["real_tls_client"]=result.get("fixture_role")=="model" and result.get("status")=="ok"
+            checks["no_temp_body_files"]=not any((d/"body").iterdir()) and not any((d/"proxy").iterdir())
             require(all(checks.values()),"remote_fixture_failed_"+str(checks))
             print(json.dumps({"status":"passed","checks":checks,"scope":"real TLS nginx, actual worker Unix peer, mock gateway"}),flush=True)
     finally:
