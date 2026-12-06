@@ -61,7 +61,12 @@ def main():
             backend=OperatorBackend(cfg["revision"])
             # Refuse service startup on an unexpected checkout revision.
             stage="backend_revision"
-            backend.check_revision()
+            try:
+                backend.check_revision()
+            except ValueError as exc:
+                if str(exc) in ("backend_uid_denied","checkout_root_denied","git_dir_denied","scripts_dir_denied","operator_file_denied","git_revision_unavailable","git_revision_mismatch"):
+                    stage=str(exc)
+                raise
             stage="backend_listener"
             with activated_socket() as listener:
                 serve(listener,{cfg["gateway_uid"]:"gateway"},lambda _,row:backend(row))
