@@ -1,0 +1,92 @@
+"""Conservative relevance correction for normalized API rows.
+Native browser uses the same engine weights/pools, not this second pass.
+No authority inferred from domain; no synthetic claims or network requests.
+"""
+from collections import Counter
+import math
+from urllib.parse import unquote,urlsplit
+from tethys_remote.quality import terms,url_key
+from .policy import repo_name
+
+def host(url):
+    return (urlsplit(url).hostname or "").removeprefix("www.")
+
+def exact_repository(url,name):
+    if not name or host(url)!="github.com":
+        return False
+    return unquote(urlsplit(url).path).strip("/").casefold()==name.casefold()
+
+def rank(rows,query,limit=10,*,category="standard"):
+    if not isinstance(rows,list) or type(limit) is not int or not 1<=limit<=20:
+        raise ValueError("invalid_ranking_input")
+    q=terms(query)
+    repo=repo_name(query) if category=="git" else None
+    candidates=[]
+    seen=set()
+    for pos,row in enumerate(rows[:100]):
+        if not isinstance(row,dict) or not isinstance(row.get("url"),str):
+            continue
+        key=url_key(row["url"])
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        title=terms(row.get("title",""))
+        snippet=terms(row.get("snippet",row.get("content","")))
+        p=urlsplit(key)
+        url_terms=terms((p.hostname or "")+" "+unquote(p.path))
+        candidates.append((pos,row,title,snippet,url_terms,key))
+        if len(candidates)>=40:
+            break
+    if category in ("image","video") or not q:
+        return [dict(x[1]) for x in candidates[:limit]]
+    # Within-pool IDF dampens ubiquitous query words. Bound so rare typos
+    # cannot dominate all other signals.
+    df=Counter(t for _,_,a,b,c,_ in candidates for t in q&(a|b|c))
+    weights={t:1+min(1.0,math.log((len(candidates)+1)/(df[t]+1))) for t in q}
+    total=sum(weights.values()) or 1
+    def relevance(item):
+        _,_,a,b,c,_=item
+        return sum(weights[t]*max(1.0 if t in a else 0,0.70 if t in c else 0,0.55 if t in b else 0) for t in q)/total
+    rel={x[0]:relevance(x) for x in candidates}
+    selected=[]
+    counts=Counter()
+    # Strong navigational hit remains first unless substantially better evidence.
+    if candidates:
+        first=candidates[0]
+        if rel[first[0]]>=0.40 and not repo:
+            selected.append(first)
+            candidates.pop(0)
+            counts[host(first[5])]+=1
+    while candidates and len(selected)<limit:
+        def score(item):
+            pos,row,a,b,c,key=item
+            base=1/(1+0.12*pos)
+            # Original rank dominates close ties; strong exact repo is distinct.
+            exact=2.5 if exact_repository(key,repo) else 0
+            diversity=min(0.20,counts[host(key)]*0.08)
+            return exact+base+0.9*rel[pos]-diversity,-pos
+        best=max(candidates,key=score)
+        candidates.remove(best)
+        selected.append(best)
+        counts[host(best[5])]+=1
+    return [dict(x[1]) for x in selected]
+
+def compact_rows(rows,query,limit=10,*,category="standard",max_chars=12000):
+    """Budget only display text, never truncate a URL or invent an excerpt."""
+    if type(max_chars) is not int or not 1000<=max_chars<=48000:
+        raise ValueError("invalid_budget")
+    import json
+    selected=[]
+    for row in rank(rows,query,limit,category=category):
+        item={k:row[k] for k in ("url","title","snippet","engines","image_url","profile","market","identity_verified","availability_verified") if k in row}
+        if isinstance(item.get("title"),str):
+            item["title"]=item["title"][:300]
+        if isinstance(item.get("snippet"),str):
+            item["snippet"]=item["snippet"][:600]
+        if len(json.dumps(selected+[item],ensure_ascii=False,separators=(",",":")))>max_chars:
+            # Keep source intact; one shortened excerpt attempt.
+            item["snippet"]=""
+            if len(json.dumps(selected+[item],ensure_ascii=False,separators=(",",":")))>max_chars:
+                break
+        selected.append(item)
+    return selected

@@ -1,0 +1,112 @@
+"""One native SearXNG trial policy shared by browser and candidate API.
+No live settings change; only public Standard probes may use this policy.
+"""
+import re
+import unicodedata
+
+WEB=("duckduckgo","seznam","yahoo")
+POOLS={
+    "standard":WEB+("wikipedia","wikidata"),
+    "wiki":("wikipedia","wikidata"),
+    "git":("github",),
+    "tech":WEB+("github","stackoverflow","arch linux wiki"),
+    "image":("bing images",),
+    "video":("youtube","bing videos"),
+}
+NATIVE={"standard":"general","wiki":"wiki","git":"repos","tech":"it","image":"images","video":"videos"}
+# Explicit opt-in; disabled-by-default remains loaded for controlled probes.
+EXPERIMENTS=("google","google cse","google cse images","fynd","mwmbl","bing","brave",
+             "duckduckgo images","duckduckgo videos","duckduckgo web")
+EXTRA=("tineye","arxiv","openstreetmap","bing news","duckduckgo news")
+ALL_ENGINES=tuple(dict.fromkeys((*[e for p in POOLS.values() for e in p],*EXPERIMENTS,*EXTRA)))
+LANGUAGES=("auto","all","en","en-US","en-GB","de","de-DE","de-AT","uk","pl","cs","fr","es","it","ja","ru")
+MARKETS={"aliexpress":"aliexpress.com","amazon_de":"amazon.de","ebay_de":"ebay.de","ebay_com":"ebay.com","kleinanzeigen":"kleinanzeigen.de"}
+REPO=re.compile(r"(?:https://github\.com/)?([A-Za-z0-9][A-Za-z0-9_.-]{0,99})/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})/?\Z")
+
+def repo_name(query):
+    if not isinstance(query,str):
+        return None
+    match=REPO.fullmatch(query.strip())
+    if not match:
+        return None
+    owner,name=match.groups()
+    if owner in (".","..") or name in (".",".."):
+        return None
+    return owner+"/"+name
+
+def language(value):
+    if not isinstance(value,str):
+        raise ValueError("invalid_language")
+    by_case={x.casefold():x for x in LANGUAGES}
+    # Ukrainian locale uses the language code in the pinned engines.
+    if value.casefold()=="uk-ua":
+        return "uk"
+    if value.casefold() not in by_case:
+        raise ValueError("invalid_language")
+    return by_case[value.casefold()]
+
+def query_text(query):
+    if not isinstance(query,str) or not 1<=len(query)<=500:
+        raise ValueError("invalid_query")
+    q=unicodedata.normalize("NFKC",query).strip()
+    if not q or len(q)>500 or any(unicodedata.category(x).startswith("C") for x in q) or "!" in q or any(t.startswith((":","#")) for t in q.split()):
+        raise ValueError("invalid_query")
+    return q
+
+def fields(query,category,lang="auto",market=None):
+    if category not in POOLS:
+        raise ValueError("invalid_category")
+    q=query_text(query)
+    engines=POOLS[category]
+    if market is not None:
+        if category!="standard" or market not in MARKETS:
+            raise ValueError("invalid_market")
+        engines=WEB
+        q="site:"+MARKETS[market]+" "+q
+    if category=="git" and (name:=repo_name(q)):
+        q="repo:"+name
+    return {"q":q,"format":"json","language":language(lang),"engines":",".join(engines),"safesearch":"1"}
+
+def engine_overrides():
+    # Upstream score multiplies weights for merged results. Keep weights
+    # conservative, especially DDG/Yahoo overlap. Don't zero weights.
+    rows={}
+    def setrow(name,**kw):
+        rows.setdefault(name,{"name":name}).update(kw)
+    for name in ALL_ENGINES:
+        setrow(name,disabled=name in EXPERIMENTS or name=="tineye",inactive=False)
+    for name,weight in zip(WEB,(1.0,1.0,0.65)):
+        setrow(name,weight=weight,categories=["general","web","it"])
+    for name in ("wikipedia","wikidata"):
+        setrow(name,categories=["general","wiki"],display_type=["infobox","list"],weight=1.0)
+    setrow("wikidata",timeout=8.0)
+    setrow("github",categories=["it","repos"])
+    setrow("google",weight=1.0,categories=["general","web","it"])
+    setrow("google cse",weight=0.85,categories=["general","web","it"])
+    setrow("fynd",weight=0.65,categories=["general","web","it"])
+    setrow("mwmbl",weight=0.55,categories=["general","web","it"])
+    # Media health is independent of Bing Web.
+    setrow("bing",weight=0.35,categories=["general","web","it"])
+    return list(rows.values())
+
+def trial_settings(secret,*,live=False):
+    """JSON is valid YAML. Explicit trial allowlist, no production promotion.
+    Listener bound to loopback inside disposable container; no host ports.
+    """
+    if not isinstance(secret,str) or not re.fullmatch(r"[a-f0-9]{64}",secret):
+        raise ValueError("invalid_trial_secret")
+    return {
+        "use_default_settings":{"engines":{"keep_only":list(ALL_ENGINES)}},
+        "general":{"instance_name":"Tethys Search Quality Trial","debug":False,
+                   "contact_url":"https://github.com/kotaru34/tethys-search/issues"},
+        "search":{"formats":["html","json"],"default_lang":"auto","safe_search":1,
+                  "autocomplete":"","favicon_resolver":""},
+        "server":{"secret_key":secret,"bind_address":"127.0.0.1","port":8080,
+                  "limiter":False,"public_instance":False,"image_proxy":False,"method":"POST"},
+        "ui":{"default_theme":"simple","query_in_title":False,"center_alignment":True,
+              "theme_args":{"simple_style":"black"}},
+        "preferences":{"lock":["image_proxy","favicon_resolver","autocomplete","method","query_in_title"]},
+        "valkey":{"url":None},
+        "categories_as_tabs":dict.fromkeys(("general","images","videos","wiki","it","repos","news","map","science")),
+        "engines":engine_overrides(),
+    }
