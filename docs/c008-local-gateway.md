@@ -86,6 +86,53 @@ failures are separated from IPC/security gates in probe_checks. A retained
 root fault marker or failed C005 verification requires manual inspection;
 do not retry blindly.
 
+## Guest local IPC receipt
+
+Operator receipt at 1fc5f47f6d3c0d6c860a0203dde2a01106aa5139:
+guest_local_ipc_passed_live_categories_pending. All 17 mandatory checks
+passed including C005 before/after, actual UID separation, direct backend
+denial, attachment ownership/removal, PDF and explicit profile/provider
+denial. Public probes: standard 5 results/8809 ms partial; wiki 1/837 ms
+partial; git 5/2353 ms ok; tech 5/2064 ms ok; image 5/1436 ms partial;
+video 5/1868 ms partial; market 5/1585 ms ok; fetch 2974 chars/2457 ms ok;
+PDF 1 page/1007 ms ok. Wiki quick lookup with fetch_top=0 returned
+insufficient (0 excerpts/8979 ms), not an IPC or execution failure.
+Eight of nine text probe checks passed. No provider reliability or
+production remote acceptance claim.
+
+Pinned upstream Wikipedia returns description in list rows and extract
+in infobox content; Wikidata can merge content/links into an infobox.
+New C007 ingestion validates engine provenance, exact Wikimedia entity
+ID and matching source link, bounds content and separates fetch targets
+from nonempty evidence. Merged infobox content is attributed to the
+entity reference, not claimed to be an independently fetched excerpt.
+No arbitrary attributes are converted into claims. Exact entity-title
+match permits a structured description without a repeated entity name;
+body query coverage remains zero and match_basis records this distinction.
+A relevant fetched document is preferred over an aggregator extract of
+the same URL. No extra LLM and no automatic fetch beyond explicit fetch_top.
+Guest improvement not verified yet; the old receipt did not record
+whether infoboxes were present.
+
+## Local installation candidate
+
+scripts/c006_c007_gateway_install.py implements apply, verify, rollback
+with an exact revision, C005 preflight, collision refusal, three locked
+non-login service accounts and two dedicated groups, root-owned config
+and unit hashes. It starts only the two local Unix sockets, exercises
+PDF, role/ownership/profile denials and the actual gateway namespace,
+then performs fixed public text probes including wiki lookup with 0 and
+1 document fetch. Only after mandatory gates pass does it enable sockets.
+Provider results are separate from safety acceptance. No image upload.
+Failed acceptance rolls back only newly created C008 files/units when
+safe; dedicated accounts are retained for operator review. An in-flight
+fault marker is never cleared automatically. No reapply/upgrade over an
+existing installation, no account collision adoption, no remote access
+or service credentials. CI adds a disposable systemd install/rollback
+fixture with a fake operator and fake C005 verification; this tests the
+actual socket activation and service permissions but not the real
+Search VM. Do not deploy until the exact revision has passed this fixture.
+
 ## Review-only deployment templates
 
 deploy/c008 contains backend/gateway .socket and .service files and an
@@ -100,8 +147,8 @@ Gateway service has PrivateNetwork, AF_UNIX-only, no privileges,
 host namespace/systemd/nftables for existing operator; resource-limited
 but not equivalent to the unprivileged gateway sandbox. Stop sockets and
 services before upgrading the checkout, do not update a running import
-tree. Actual service install/activation/rollback and remote ingress are
-subsequent reviewed steps.
+tree. The new installer is a candidate until its lifecycle CI passes and the
+operator runs it on the guest. Remote ingress remains a subsequent step.
 
 ## Remote ingress still pending
 
