@@ -17,6 +17,8 @@ YANDEX="https://yandex.com/images/search"
 BING="https://www.bing.com/images/search"
 KNOWLEDGE="https://www.bing.com/images/api/custom/knowledge"
 MAX_IMAGE=4*1024*1024
+MAX_RESULT_GETS=2
+CRITICAL_HEADERS=("Content-Type","Content-Length","Transfer-Encoding","Content-Encoding","Location")
 
 def multipart(fields):
     boundary="tethys-"+secrets.token_hex(24)
@@ -33,7 +35,38 @@ def multipart(fields):
     parts.append(f"--{boundary}--\r\n".encode())
     return b"".join(parts),"multipart/form-data; boundary="+boundary
 
-def exchange(transport,url,method,body=None,mime=None):
+def redirect_metadata(base,location):
+    # Fixed categories only. Never return the raw Location, query values,
+    # session identifiers, cookies, or arbitrary paths from the provider.
+    if not isinstance(location,str) or not location:
+        return {"redirect_origin":"missing","redirect_path":"missing"}
+    try:
+        p=urlsplit(urljoin(base,location))
+        origin=urlsplit(base)
+        host=p.hostname
+        same=(p.scheme=="https" and host==origin.hostname and p.port in (None,443)
+              and p.username is None and p.password is None)
+        scope="same_origin" if same else "other_origin"
+        path=p.path.casefold()
+        if "captcha" in path or "/sorry/" in path or "captcha" in (host or ""):
+            route="challenge"
+        elif "login" in path or "signin" in path or "passport" in (host or "") or host=="login.live.com":
+            route="login"
+        elif "consent" in path or "consent" in (host or ""):
+            route="consent"
+        elif p.path=="/images/search":
+            route="images_search"
+        elif p.path=="/images/api/custom/knowledge":
+            route="knowledge"
+        elif p.path=="/":
+            route="root"
+        else:
+            route="other"
+        return {"redirect_origin":scope,"redirect_path":route}
+    except (ValueError,TypeError):
+        return {"redirect_origin":"invalid","redirect_path":"invalid"}
+
+def exchange(transport,url,method,body=None,mime=None,trace=None):
     """One bounded HTTPS transaction. Caller controls all follow-up paths."""
     if transport.profile!="standard":
         raise FetchError("provider_not_admitted")
@@ -65,12 +98,26 @@ def exchange(transport,url,method,body=None,mime=None):
         response.begin()
         if sum(len(k)+len(v) for k,v in response.getheaders())>65536:
             raise FetchError("header_budget")
-        for key in ("Content-Type","Content-Length","Transfer-Encoding","Content-Encoding","Location"):
-            if len(response.headers.get_all(key,[]))>1:
-                raise FetchError("ambiguous_header")
         status=response.status
+        duplicates=[key.lower() for key in CRITICAL_HEADERS if len(response.headers.get_all(key,[]))>1]
+        event={"method":method,"http_status":status,"duplicate_headers":duplicates}
+        if trace is not None:
+            trace.append(event)
         if status in (301,302,303,307,308):
-            return status,response.getheader("Location",""),"",""
+            # Do not parse/read the redirect body. Only Location matters for
+            # this transaction; duplicate framing headers are not consumed.
+            # Conflicting OR repeated Location stays fail-closed.
+            locations=response.headers.get_all("Location",[])
+            if len(locations)>1:
+                event["redirect_path"]="ambiguous_location"
+                raise FetchError("ambiguous_header")
+            location=locations[0] if locations else ""
+            event.update(redirect_metadata(t.url,location))
+            return status,location,"","" 
+        if status==200 and duplicates:
+            # Even identical duplicate framing/encoding fields are rejected
+            # for a body we actually consume. Diagnostics identify the field.
+            raise FetchError("ambiguous_header")
         if status==429:
             raise FetchError("provider_rate_limited")
         if status in (401,403):
@@ -109,19 +156,41 @@ def exchange(transport,url,method,body=None,mime=None):
 def validate_result_location(base,location,host):
     if not isinstance(location,str) or not 1<=len(location)<=4096:
         raise FetchError("provider_redirect_blocked")
+    meta=redirect_metadata(base,location)
+    if meta["redirect_path"]=="challenge":
+        raise FetchError("provider_challenge")
+    if meta["redirect_path"]=="login":
+        raise FetchError("provider_login_required")
+    if meta["redirect_path"]=="consent":
+        raise FetchError("provider_consent_required")
+    if meta!={"redirect_origin":"same_origin","redirect_path":"images_search"}:
+        raise FetchError("provider_redirect_blocked")
     t=target(urljoin(base,location),"standard")
-    p=urlsplit(t.url)
-    if t.host!=host or t.scheme!="https" or p.path!="/images/search":
-        # Explicit CAPTCHA/login paths are distinguished without visiting them.
-        low=location.casefold()
-        if "captcha" in low or "/sorry/" in low:
-            raise FetchError("provider_challenge")
-        if "login" in low or "passport" in low:
-            raise FetchError("provider_login_required")
+    if t.host!=host or t.scheme!="https" or urlsplit(t.url).path!="/images/search":
         raise FetchError("provider_redirect_blocked")
     return t.url
 
-def yandex(transport,data,mode):
+def result_page(transport,url,host,body,mime,trace):
+    status,loc,typ,raw=exchange(transport,url,"POST",body,mime,trace)
+    visited={url}
+    gets=0
+    # 301/302/303 may transition from POST to GET. Never resend pixels.
+    # No 307/308, cross-origin or unrelated path; stop on loops or limit.
+    while status in (301,302,303):
+        nxt=validate_result_location(url,loc,host)
+        if nxt in visited:
+            raise FetchError("provider_redirect_loop")
+        if gets>=MAX_RESULT_GETS:
+            raise FetchError("provider_redirect_budget")
+        visited.add(nxt)
+        gets+=1
+        url=nxt
+        status,loc,typ,raw=exchange(transport,url,"GET",trace=trace)
+    if status!=200:
+        raise FetchError("provider_redirect_blocked")
+    return url,typ,raw
+
+def yandex(transport,data,mode,trace):
     # Request the overview for product: includes market and similar sections.
     params={"rpt":"imageview"}
     if mode=="duplicate":
@@ -130,30 +199,18 @@ def yandex(transport,data,mode):
         params["cbir_page"]="similar"
     url=YANDEX+"?"+urlencode(params)
     body,mime=multipart([("prg",b"1",None,None),("upfile",data,"image.jpg","image/jpeg")])
-    status,loc,typ,raw=exchange(transport,url,"POST",body,mime)
-    if status in (302,303):
-        nxt=validate_result_location(url,loc,"yandex.com")
-        # No repeated upload, one narrowly scoped GET, no arbitrary redirects.
-        status,loc,typ,raw=exchange(transport,nxt,"GET")
-    if status!=200:
-        raise FetchError("provider_redirect_blocked")
+    _,typ,raw=result_page(transport,url,"yandex.com",body,mime,trace)
     if typ not in ("text/html","application/xhtml+xml"):
         raise FetchError("provider_content_type")
     return yandex_results(raw,mode)|{"http_status":200}
 
-def bing(transport,data,mode):
+def bing(transport,data,mode,trace):
     url=BING+"?view=detailv2&iss=sbiupload"
     body,mime=multipart([("cbir",b"sbi",None,None),("imageBin",base64.b64encode(data),None,None)])
-    status,loc,typ,raw=exchange(transport,url,"POST",body,mime)
-    token=None
-    if status in (302,303):
-        nxt=validate_result_location(url,loc,"www.bing.com")
-        params=parse_qs(urlsplit(nxt).query,max_num_fields=40)
-        values=params.get("insightsToken",[])
-        token=values[0] if len(values)==1 else None
-        status,loc,typ,raw=exchange(transport,nxt,"GET")
-    if status!=200:
-        raise FetchError("provider_redirect_blocked")
+    final,typ,raw=result_page(transport,url,"www.bing.com",body,mime,trace)
+    params=parse_qs(urlsplit(final).query,max_num_fields=40)
+    values=params.get("insightsToken",[])
+    token=values[0] if len(values)==1 else None
     if typ not in ("text/html","application/xhtml+xml"):
         raise FetchError("provider_content_type")
     page_state(raw) # challenge/login classification; no DOM code execution
@@ -171,7 +228,7 @@ def bing(transport,data,mode):
     body,mime=multipart([("knowledgeRequest",info,None,"application/json")])
     url=KNOWLEDGE+"?"+urlencode({"insightsToken":token,"mkt":"en-us","safeSearch":"moderate",
                                "internalFeatures":"similarproducts","iss":"SBIUPLOADGET"})
-    status,loc,typ,raw=exchange(transport,url,"POST",body,mime)
+    status,loc,typ,raw=exchange(transport,url,"POST",body,mime,trace)
     if status!=200:
         raise FetchError("provider_redirect_blocked")
     if typ!="application/json":
@@ -199,7 +256,17 @@ def visual_upload(row,transport):
         raise FetchError("sanitized_jpeg_required")
     if hashlib.sha256(data).hexdigest()!=row["sha256"]:
         raise FetchError("image_digest_mismatch")
-    result=(yandex if provider=="yandex_cbir" else bing)(transport,data,mode)
+    trace=[]
+    try:
+        result=(yandex if provider=="yandex_cbir" else bing)(transport,data,mode,trace)
+    except FetchError as exc:
+        exc.visual_trace=trace
+        raise
+    except (ValueError,TypeError,KeyError,RecursionError,OSError,http.client.HTTPException):
+        exc=FetchError("provider_failed")
+        exc.visual_trace=trace
+        raise exc from None
     # Limit pipe output; merge worker retains only normalized candidates.
     result["matches"]=result["matches"][:60]
+    result["http_trace"]=trace
     return result
