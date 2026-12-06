@@ -195,6 +195,9 @@ def main():
         request=row["request"]
         if isinstance(request,dict) and request.get("operation")=="fetch_public_image":
             result=fetch_public_image(request,transport)
+        elif isinstance(request,dict) and request.get("operation")=="visual_upload":
+            from .visual_transport import visual_upload
+            result=visual_upload(request,transport)
         else:
             from .provider_policy import require_live_upload
             if not isinstance(request,dict):
