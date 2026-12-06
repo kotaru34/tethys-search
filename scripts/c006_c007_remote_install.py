@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import secrets
 import ssl
 import stat
@@ -134,9 +135,9 @@ def reload_nginx():
 def auth_pair(role):
     password=secrets.token_urlsafe(40)
     username="c008-"+role
-    line=command("/usr/bin/htpasswd","-n","-i","-B","-C","10",username,data=(password+"\n").encode())
-    require(line.startswith((username+":$2").encode()) and line.count(b"\n")==1,"bcrypt_output")
-    return password,line
+    line=command("/usr/bin/htpasswd","-n","-i","-B","-C","10",username,data=(password+"\n").encode()).strip()
+    require(re.fullmatch(re.escape(username.encode())+rb":\$2[aby]\$10\$[./A-Za-z0-9]{53}",line) is not None,"bcrypt_output")
+    return password,line+b"\n"
 
 def credentials():
     out={}
