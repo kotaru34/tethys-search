@@ -1,4 +1,4 @@
-# C004 — real network gates passed; application HTTP recovery pending
+# C004 — premature service readiness diagnosed; guarded orphan recovery pending
 
 Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM, family HTTPS edge, direct AI positive and unauthorized workstation TCP denial gates passed per operator evidence; cross-port source isolation and category review remain open. Operator explicitly selected IPv4-only C004 and authorized the full implementation batch.
 
@@ -87,3 +87,7 @@ C003 family UI: VM and formal Caddy edge gates passed per operator receipt; dire
 ## History
 
 [Previous checkpoint through C002U candidate preparation](docs/history/checkpoint-before-c002u.md). Read AGENTS.md, README, architecture, tool contracts, roadmap and relevant acceptance before continuing. Use Git-first one-command workflow and record actual evidence.
+
+## C004 supervisor failure and retained resources
+
+The previous recovery preflight refused existing C004 namespaces before changing the retained receipt. Operator diagnostics show the original service's main PID was reassigned to the Tor process, service marked started before supervisor readiness, then both supervisor and Tor were SIGKILLed on stop; both Docker workers remained in their startup shell/sleep barrier, all three managed namespaces and the dedicated NIC remained, with the C004 host firewall intact. Runtime receipt still read preflight/starting. This evidence explains the initial HTTP failure as premature readiness rather than a proven SearXNG/provider error. Prior network checks remain evidence of that attempt, not final acceptance. The candidate now uses NotifyAccess=main, removes NOTIFY_SOCKET from descendants, sends READY=1 directly from the supervisor only after both HTTP readiness probes, and checks its receipt. A durable root-owned runtime ownership marker plus ExecStopPost supports cleanup even after SIGKILL, and failure receipts verify actual cleanup rather than trusting systemctl stop. The guarded retry checks the exact prior receipt, installed legacy unit/runtime, container identity/image/network mode, namespace interface inventory and container PID namespace identity before removing known orphan workers and restoring the dedicated NIC; refuses unexpected topology or a running supervisor. It preserves secrets, Tor state, standard core and existing router/firewall. Live recovery not yet tested. No manual namespace deletion or unrelated service changes.
