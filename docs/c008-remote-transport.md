@@ -1,4 +1,4 @@
-# C008 remote transport candidate
+# C008 remote transport — Search VM accepted
 
 ## Accepted local runtime — guest receipt
 
@@ -142,6 +142,20 @@ and timings; no passwords or result content. This does not authenticate
 the end user or integrate the model executor. No credential transfer
 or AI host changes have been performed by this repository work.
 
+## Search VM activation receipt
+
+Operator applied revision 317d8e3afda30cc84d63066b1d4da2f4bd2940d7.
+Status remote_ingress_local_ready_ai_host_pending; 19/19 mandatory
+checks true. Both HTTP bridge namespaces and Unix role boundaries
+verified, unauthenticated and cross-role requests denied, existing
+family auth and legacy search preserved, Private/Tor denied, cross-chat
+PDF denied and own PDF parsed/removed. PDF 1 page/1061 ms, Standard
+3 results/1955 ms. TCP listeners and C003 nft snapshot unchanged,
+C005 verified, no backend fault. Both CI workflows passed at this
+revision (47712250687, 47712250690). Actual AI source connectivity,
+end-user auth, consent custody, large body/reboot/load remain pending.
+Keep all three runtime checkouts pinned.
+
 ## Tests and remaining gates
 
 Pure unit tests cover HTTP framing, role boundaries, exact AI server
@@ -152,7 +166,7 @@ The CI fixture does not install production bridge units, exercise the
 real AI host, or verify the actual remote ingress ACL. It uses disposable
 fake credentials, not repository/VM credentials.
 
-Next: require the actual remote installation lifecycle CI to pass for the exact revision, then activate on the guest using the guarded installer. Transfer credentials securely only after local acceptance; actual AI-side TLS/auth and trusted application binding remain open. No public remote listener.
+Next: actual AI-side TLS/auth smoke and trusted application binding. Search VM activation and lifecycle CI are accepted. Do not update the installed transport checkout; use a separate AI checkout. No public remote listener.
 Private/Tor remain denied pending C004 external gates. Restart/reboot,
 concurrency and resource tests remain C009. No extra VM, paid API, DB,
 or additional LLM.
