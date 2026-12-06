@@ -159,6 +159,7 @@ def install():
     report={"checkpoint":"C005","revision":base.check_target(),"status":"installing","checks":{}}
     save(report)
     accounts={}
+    stage="accounts"
     try:
         for role,name in ACCOUNT.items():
             call("useradd","--system","--user-group","--no-create-home","--home-dir","/nonexistent",
@@ -166,22 +167,33 @@ def install():
             a=pwd.getpwnam(name)
             accounts[role]={"uid":a.pw_uid,"gid":a.pw_gid}
         write_json(STATE/"accounts.json",accounts)
-        call("apt-get","update",timeout=180)
-        call("apt-get","install","-y","--no-install-recommends","python3-venv","chromium","chromium-sandbox",
-             "ca-certificates","fonts-liberation","tcpdump",timeout=600)
+        stage="system_packages"
+        packages=("python3-venv","chromium","chromium-sandbox","ca-certificates","fonts-liberation","tcpdump")
+        missing=[]
+        for name in packages:
+            p=call("dpkg-query","-W","-f=${db:Status-Status}",name,check=False)
+            if p.returncode or p.stdout.decode().strip()!="installed":
+                missing.append(name)
+        if missing:
+            call("apt-get","update",timeout=180)
+            call("env","DEBIAN_FRONTEND=noninteractive","apt-get","install","-y","--no-install-recommends",*missing,timeout=600)
+        stage="locked_python_dependencies"
         old_umask=os.umask(0o022)
         try:
             call(sys.executable,"-m","venv",str(LIB/"venv"),timeout=90)
             python=LIB/"venv/bin/python"
             call(str(python),"-m","pip","install","--disable-pip-version-check","--no-input",
                  "--only-binary=:all:","--require-hashes","-r",str(ROOT/"deploy/fetch/requirements.lock"),timeout=300)
+            call(str(python),"-m","pip","check",timeout=30)
         finally:
             os.umask(old_umask)
+        stage="runtime_files"
         shutil.copytree(ROOT/"src/tethys_search",LIB/"src/tethys_search",ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
         for d in (LIB/"src",LIB/"src/tethys_search"):
             d.chmod(0o755)
         for p in (LIB/"src/tethys_search").glob("*.py"):
             p.chmod(0o644)
+        stage="filter_snapshot"
         snapshot=download_snapshot()
         write_json(LIB/"filter-domains.json",snapshot,0o644)
         manifest={"revision":report["revision"],"files":{p.name:hashlib.sha256(p.read_bytes()).hexdigest()
@@ -189,6 +201,16 @@ def install():
                   "lock_sha256":hashlib.sha256((ROOT/"deploy/fetch/requirements.lock").read_bytes()).hexdigest(),
                   "snapshot_sha256":hashlib.sha256((LIB/"filter-domains.json").read_bytes()).hexdigest()}
         write_json(STATE/"manifest.json",manifest)
+        stage="offline_tests"
+        tests=json.loads(base.run([sys.executable,str(ROOT/"scripts/offline_check.py")],timeout=90))
+        require(tests["status"]=="passed" and tests["skipped"]==0,"baseline offline suite failed")
+        report["baseline_tests"]=tests
+        p=call("env","PYTHONPATH="+str(ROOT/"src"),str(python),"-m","unittest","discover","-s",str(ROOT/"tests/fetch"),"-p","test_*.py",timeout=90,check=False)
+        require(p.returncode==0,"C005 offline suite failed")
+        import re
+        count=re.search(r"Ran (\d+) tests?",p.stderr.decode(errors="replace"))
+        require(count and int(count[1])>=23,"C005 offline test inventory incomplete")
+        report["fetch_tests"]={"status":"passed","tests_run":int(count[1])}
         report["packages"]={k:out("dpkg-query","-W","-f=${Version}",k) for k in ("chromium","chromium-sandbox","python3-venv")}
         report["filter_domains"]=len(snapshot["domains"])
         report["filter_revision"]=snapshot["revision"]
@@ -199,7 +221,7 @@ def install():
         # Keep root-owned package/account inventory for diagnosis and scoped rollback.
         if not (STATE/"accounts.json").exists():
             write_json(STATE/"accounts.json",accounts)
-        report.update(status="install_failed",error_type=type(exc).__name__)
+        report.update(status="install_failed",failed_stage=stage,error_type=type(exc).__name__)
         if isinstance(exc,base.GateError):
             report["reason"]=str(exc)
         save(report)
@@ -301,11 +323,13 @@ def job_run(row,allow=(),smoke=False):
     write_json(config_path,{"profile":role,"dns":dns,"extra":[str(n) for n in extra],
                             "tor_proxy":tor_proxy,"allow":list(allowed),"adblock":True},0o640,a["gid"])
     guard=False
+    stage="guard"
     python=str(LIB/"venv/bin/python")
     try:
         if role=="standard":
             add_guard(a["uid"],standard_route(dns),dns,extra)
             guard=True
+        stage="broker_start"
         props=COMMON+["User="+user,"Group="+user,"RuntimeDirectory="+runtime_dir(role).name,
                       "RuntimeDirectoryMode=0770","MemoryMax=128M","TasksMax=24",
                       "RuntimeMaxSec=110","RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK",
@@ -326,6 +350,7 @@ def job_run(row,allow=(),smoke=False):
             require(guard_exists(),"C005 standard guard disappeared")
         # A distinct dynamic UID sees only the selected broker group. Browser
         # and all HTML parsing run in a namespace with no external interface.
+        stage="offline_job"
         jobdir="tethys-c005-job-"+role
         jprops=COMMON+["DynamicUser=yes","SupplementaryGroups="+user,"PrivateNetwork=yes",
                       "RuntimeDirectory="+jobdir,"RuntimeDirectoryMode=0700",
@@ -346,11 +371,19 @@ def job_run(row,allow=(),smoke=False):
         if "profile" in result:
             require(result["profile"]==role,"C005 result profile mismatch")
         return result
+    except ERRORS as exc:
+        return {"status":"unavailable","profile":role,"error":"runtime_"+stage,
+                "runtime_error_type":type(exc).__name__,
+                "runtime_reason":str(exc) if isinstance(exc,base.GateError) else ""}
     finally:
-        # Keep standard guard until all broker processes are gone.
-        stop_unit(job)
-        stop_unit(broker)
-        require(not account_processes(a["uid"]),"C005 broker processes remain; guard retained")
+        # Stop both units independently, even if one of them fails cleanup.
+        errors=[]
+        for unit in (job,broker):
+            try:
+                stop_unit(unit)
+            except ERRORS:
+                errors.append("unit_stop")
+        require(not errors and not account_processes(a["uid"]),"C005 runtime processes remain; guard retained")
         if guard:
             call("nft","delete","table","inet",TABLE)
         require(not guard_exists(),"C005 guard cleanup incomplete")
@@ -359,7 +392,7 @@ def job_run(row,allow=(),smoke=False):
         require(base.inspect_core()==standard_id and base.fingerprint()==fingerprint,"standard core changed")
 
 def summary(result):
-    return {k:result[k] for k in ("status","profile","http_status","elapsed_ms","method","truncated","error","render") if k in result} | {
+    return {k:result[k] for k in ("status","profile","http_status","elapsed_ms","method","truncated","error","render","runtime_error_type","runtime_reason") if k in result} | {
         "chars":len(result.get("markdown",""))}
 
 def fixed(role,url,mode="auto"):
