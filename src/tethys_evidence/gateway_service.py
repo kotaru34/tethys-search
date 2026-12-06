@@ -11,7 +11,7 @@ from .gateway_dispatch import MAX_RESPONSE
 from .gateway_local import LocalGateway,serve
 from .gateway_wire import exchange,unique_pairs
 
-CONFIG=Path("/etc/tethys-search/c008-local.json")
+CONFIG=Path("/etc/tethys-c008/local.json")
 BACKEND_SOCKET="/run/tethys-c008/backend.sock"
 
 def load_config(path=CONFIG):
