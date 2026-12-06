@@ -13,7 +13,8 @@ CAPABILITIES={
     "tineye":{"modes":("duplicate",),"inputs":("attachment","public_url"),"state":"disabled_paid"},
     "bing_visual":{"modes":("visual_similarity","product"),"inputs":("attachment","public_url"),"state":"candidate"},
     "yandex_cbir":{"modes":("duplicate","visual_similarity","product"),"inputs":("attachment","public_url"),
-                   "state":"guest_visual_candidates_verified","direct_product_verified":False,"exact_identity_verified":False},
+                   "state":"guest_visual_candidates_verified","direct_product_verified":False,"exact_identity_verified":False,
+                   "role":"visual_reference","availability_verified":False},
     "google_lens":{"modes":("visual_similarity","product"),"inputs":("attachment","public_url"),"state":"candidate"},
 }
 
