@@ -58,6 +58,53 @@ class NormalizationTests(unittest.TestCase):
         self.assertEqual(len(result["image_hints"]),1)
         self.assertNotIn("source_url",result["image_hints"][0])
         self.assertFalse(result["image_hints"][0]["identity_verified"])
+    def test_live_exact_title_links_page_without_claiming_product(self):
+        title="Nalgene Tritan Wide Mouth 32 oz Water Bottle eBay"
+        body=page({"cbirMarketProducts":{"products":[]},
+                   "cbirSimilar":{"thumbs":[{"title":title,"imageUrl":"https://images.example.com/candidate.jpg"}]},
+                   "cbirSites":{"sites":[{"title":title,"url":"https://www.ebay.com/itm/123?_trkparms=tracking&_trksid=tracking&var=5"}]}})
+        raw=yandex_results(body,"product")
+        self.assertEqual(raw["direct_product_count"],0)
+        self.assertEqual(raw["linked_visual_count"],1)
+        result=merge_visual([raw],"product")
+        row=result["matches"][0]
+        self.assertEqual(row["source_url"],"https://www.ebay.com/itm/123?var=5")
+        self.assertEqual(row["match_type"],"visual_similarity")
+        self.assertEqual(row["evidence"][0]["link_basis"],"title_exact")
+        self.assertEqual(row["evidence"][0]["source_rank"],1)
+        self.assertFalse(row["identity_verified"])
+    def test_exact_image_url_links_different_titles(self):
+        body=page({"cbirSimilar":{"thumbs":[{"title":"Visual candidate","imageUrl":"https://images.example.com/bottle.jpg?id=1"}]},
+                   "cbirSites":{"sites":[{"title":"Different title","url":"https://example.com/item",
+                                         "originalImage":{"url":"https://images.example.com/bottle.jpg?id=1"}},
+                                        {"title":"Wrong image","url":"https://example.com/other",
+                                         "originalImage":{"url":"https://images.example.com/bottle.jpg?id=2"}}]}})
+        row=merge_visual([yandex_results(body,"product")],"product")["matches"][0]
+        self.assertEqual(row["source_url"],"https://example.com/item")
+        self.assertEqual(row["evidence"][0]["link_basis"],"image_url_exact")
+    def test_ambiguous_title_and_conflicting_image_not_linked(self):
+        title="Nalgene Tritan Wide Mouth"
+        for sites in ([{"title":title,"url":"https://example.com/a"},{"title":title,"url":"https://example.com/b"}],
+                      [{"title":title,"url":"https://example.com/a"},
+                       {"title":"Another water bottle","url":"https://example.com/b","originalImage":"https://images.example.com/image.jpg"}]):
+            raw=yandex_results(page({"cbirSimilar":{"thumbs":[{"title":title,"imageUrl":"https://images.example.com/image.jpg"}]},
+                                     "cbirSites":{"sites":sites}}),"product")
+            self.assertEqual(raw["matches"],[])
+            self.assertEqual(len(raw["image_hints"]),1)
+    def test_both_keys_disambiguate_and_keep_source_rank(self):
+        title="Nalgene Tritan Wide Mouth"
+        body=page({"cbirSimilar":{"thumbs":[{"title":title,"imageUrl":"https://images.example.com/image.jpg"}]},
+                   "cbirSites":{"sites":[{"title":title,"url":"https://example.com/a"},
+                                        {"title":title,"url":"https://example.com/b","thumb":{"url":"https://images.example.com/image.jpg"}}]}})
+        row=merge_visual([yandex_results(body,"product")],"product")["matches"][0]
+        self.assertEqual(row["source_url"],"https://example.com/b")
+        self.assertEqual(row["evidence"][0]["link_basis"],"image_url_and_title_exact")
+        self.assertEqual(row["evidence"][0]["source_rank"],2)
+    def test_title_association_does_not_use_truncated_prefix(self):
+        prefix="water bottle wide mouth "*20
+        raw=yandex_results(page({"cbirSimilar":{"thumbs":[{"title":prefix+"one"}]},
+                                 "cbirSites":{"sites":[{"title":prefix+"two","url":"https://example.com/a"}]}}),"product")
+        self.assertEqual(raw["matches"],[])
     def test_nested_similar_page_and_image_rejection(self):
         body=page({"cbirSimilar":{"thumbs":[
             {"title":"Candidate","snippet":{"url":"https://shop.example.com/bottle"}},
