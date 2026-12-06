@@ -160,11 +160,42 @@ class TransportTests(unittest.TestCase):
             visual_upload(req(),self.t)
         self.assertEqual(error.exception.visual_trace[0]["duplicate_headers"],["location"])
         self.assertEqual(self.conn.call_count,1)
-    def test_duplicate_body_headers_denied(self):
-        self.server.replies=[(200,[("Content-Type","text/html"),("Content-Type","text/html")],YANDEX)]
-        with self.assertRaisesRegex(FetchError,"ambiguous_header") as error:
+    def test_equivalent_duplicate_mime_accepted(self):
+        self.server.replies=[(200,[("Content-Type","text/html"),("Content-Type",'Text/HTML; charset="UTF-8"')],YANDEX)]
+        result=visual_upload(req(),self.t)
+        self.assertEqual(result["status"],"ok")
+        self.assertEqual(result["http_trace"][0]["content_types"],["text/html","text/html"])
+        self.assertTrue(result["http_trace"][0]["content_type_normalized"])
+    def test_conflicting_mime_and_charset_denied(self):
+        for other in ("application/json","text/html; charset=windows-1251","text/html, text/html","text/html; boundary=x"):
+            self.server.replies=[(200,[("Content-Type","text/html"),("Content-Type",other)],YANDEX)]
+            with self.assertRaisesRegex(FetchError,"ambiguous_header") as error:
+                visual_upload(req(),self.t)
+            self.assertEqual(error.exception.visual_trace[0]["duplicate_headers"],["content-type"])
+    def test_duplicate_framing_still_denied(self):
+        self.server.replies=[(200,[("Content-Type","text/html"),("Content-Length",str(len(YANDEX)))],YANDEX)]
+        with self.assertRaisesRegex(FetchError,"ambiguous_header"):
             visual_upload(req(),self.t)
-        self.assertEqual(error.exception.visual_trace[0]["duplicate_headers"],["content-type"])
+    def test_bing_documented_detail_route_get_only(self):
+        self.server.replies=[(302,{"Location":"/images/search?insightsToken=bcid_abcdefgh1234"},b""),
+                            (302,{"Location":"/images/detail/search?insightsToken=bcid_abcdefgh1234"},b""),
+                            (200,{"Content-Type":"text/html"},b"<title>Images</title>bcid_abcdefgh1234"),
+                            (200,{"Content-Type":"application/json"},json.dumps(BING).encode())]
+        result=visual_upload(req("bing_visual"),self.t)
+        self.assertEqual(result["status"],"ok")
+        self.assertEqual([x[0] for x in self.server.requests],["POST","GET","GET","POST"])
+        self.assertEqual(result["http_trace"][1]["redirect_path"],"images_detail_search")
+        with self.assertRaisesRegex(FetchError,"visual_endpoint_blocked"):
+            exchange(self.t,"https://www.bing.com/images/detail/search","POST",b"fixture")
+        self.assertEqual(self.conn.call_count,4)
+    def test_unknown_bing_route_redacts_segments(self):
+        self.server.replies=[(302,{"Location":"/images/async/secret-abc?token=private"},b"")]
+        with self.assertRaisesRegex(FetchError,"provider_redirect_blocked") as error:
+            visual_upload(req("bing_visual"),self.t)
+        self.assertEqual(error.exception.visual_trace[0]["redirect_route_shape"],"/images/async/[redacted]")
+        self.assertNotIn("secret",json.dumps(error.exception.visual_trace))
+        self.assertNotIn("private",json.dumps(error.exception.visual_trace))
+        self.assertEqual(self.conn.call_count,1)
     def test_consent_redirect_not_visited(self):
         self.server.replies=[(302,{"Location":"https://consent.example.com/path?token=secret"},b"")]
         with self.assertRaisesRegex(FetchError,"provider_consent_required") as error:
