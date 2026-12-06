@@ -1,0 +1,40 @@
+name: C005 fetch validation
+on:
+  push:
+    branches: [c005-fetch, main]
+    paths:
+      - 'src/tethys_search/**'
+      - 'deploy/fetch/**'
+      - 'scripts/c005*.py'
+      - 'tests/test_c005*.py'
+      - '.github/workflows/c005-fetch.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Resolve Linux amd64 CPython 3.13 wheels if lock not yet present
+        if: ${{ hashFiles('deploy/fetch/requirements.lock') == '' }}
+        run: |
+          python -m pip download --only-binary=:all: -d /tmp/c005-wheels -r deploy/fetch/requirements.in
+          python - <<'PY'
+          import hashlib, pathlib, zipfile, email
+          for p in sorted(pathlib.Path('/tmp/c005-wheels').glob('*.whl')):
+              with zipfile.ZipFile(p) as z:
+                  m=email.message_from_bytes(z.read(next(n for n in z.namelist() if n.endswith('.dist-info/METADATA'))))
+              print("C005_LOCK",m['Name']+"=="+m['Version']+" --hash=sha256:"+hashlib.sha256(p.read_bytes()).hexdigest())
+          PY
+      - name: Install locked dependencies and run tests
+        if: ${{ hashFiles('deploy/fetch/requirements.lock') != '' }}
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r deploy/fetch/requirements.lock
+          PYTHONPATH=src python -m unittest discover -s tests -p 'test_c005*.py' -v
+      - name: Validate source syntax
+        run: python -m compileall -q src scripts
