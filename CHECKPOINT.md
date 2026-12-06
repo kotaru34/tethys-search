@@ -1,3 +1,15 @@
+# C008 — local services accepted; remote ingress preflight accepted
+
+Date: 2026-12-06. Current checkpoint supersedes the historical C005 heading below. Do not fast-forward or merge any installed runtime checkout.
+
+- /opt/tethys-search: accepted C005 revision adcd6be9f94a769874615bc0720a886d76264f90. External Private/Tor router/reboot gates remain pending.
+- /opt/tethys-search-evidence: permanent local C008 revision 1fba66fedc54a082f3b7ff4c7cbb0ac10f2758f7 accepted by operator, 14/14 checks; both services active; structured Quick Lookup verified. C006 Yandex visual references accepted on public and local photos, but exact product identification failed the local-photo quality review. No shopping/availability guarantee.
+- /opt/tethys-search-transport: separate root-owned checkout, remote preflight at 4abe8e5a074e70b05d7f00f3a57d55285e108976 accepted, 8/8 checks. Existing nginx baseline matches the exact renderer; no conflicting paths.
+- Next: guarded remote activation via reviewed revision of scripts/c006_c007_remote_install.py after full lifecycle CI succeeds. This adds only two Unix-socket bridges and two exact routes to existing AI TLS ingress, not new TCP ports. Local services and C005 remain pinned. Actual AI host TLS/role smoke, authenticated user/chat integration, separate consent credential custody and C009 resilience tests remain open. See [remote runbook](docs/c008-remote-transport.md) and [local receipt](docs/c008-local-gateway.md).
+- Never place private topology, credentials or photographs in Git. Operator receipts are not independent Sentinel verification.
+
+## Historical checkpoint record
+
 # C005 — bounded fetch and offline Chromium candidate passed CI; operator apply pending
 
 Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM, family HTTPS edge, direct AI positive and unauthorized workstation TCP denial gates passed per operator evidence; cross-port source isolation and category review remain open. Operator explicitly selected IPv4-only C004 and authorized the full implementation batch.
