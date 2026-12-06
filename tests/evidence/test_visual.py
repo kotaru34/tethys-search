@@ -62,6 +62,14 @@ class NormalizationTests(unittest.TestCase):
         self.assertEqual(r["status"],"partial")
         r=merge_visual([{"provider":"bing_visual","status":"unavailable"}],"product")
         self.assertEqual(r["status"],"unavailable")
+    def test_merge_retains_only_safe_trace_fields(self):
+        r=merge_visual([{"provider":"bing_visual","status":"unavailable","error":"provider_redirect_blocked",
+                         "http_trace":[{"method":"POST","http_status":302,"redirect_origin":"other_origin",
+                         "redirect_path":"other","duplicate_headers":["location","private-token"],
+                         "location":"https://example.com/?secret=1"}]}],"product")
+        e=r["providers"][0]["http_trace"][0]
+        self.assertEqual(e,{"method":"POST","http_status":302,"redirect_origin":"other_origin",
+                            "redirect_path":"other","duplicate_headers":["location"]})
     def test_block_local_and_preserve_meaningful_query(self):
         p=page({"cbirMarketProducts":{"products":[{"url":"http://127.0.0.1/","title":"Bad"},
               {"url":"https://shop.example.com/?id=42&utm_source=abc","title":"Good"}]}})
@@ -80,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
         self.server.requests.append((self.command,self.path,dict(self.headers),data))
         status,headers,body=self.server.replies.pop(0)
         self.send_response(status)
-        for k,v in headers.items():
+        for k,v in (headers.items() if isinstance(headers,dict) else headers):
             self.send_header(k,v)
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
@@ -119,6 +127,51 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(visual_upload(req(),self.t)["status"],"ok")
         self.assertEqual([x[0] for x in self.server.requests],["POST","GET"])
         self.assertEqual(self.server.requests[1][3],b"")
+    def test_two_scoped_get_redirects(self):
+        self.server.replies=[(302,{"Location":"/images/search?rpt=imageview&cbir_id=fixture1"},b""),
+                            (303,{"Location":"/images/search?rpt=imageview&cbir_id=fixture2"},b""),
+                            (200,{"Content-Type":"text/html"},YANDEX)]
+        r=visual_upload(req(),self.t)
+        self.assertEqual(r["status"],"ok")
+        self.assertEqual([x[0] for x in self.server.requests],["POST","GET","GET"])
+        self.assertEqual([x["http_status"] for x in r["http_trace"]],[302,303,200])
+        self.assertNotIn("fixture1",json.dumps(r["http_trace"]))
+    def test_redirect_loop_and_limit(self):
+        self.server.replies=[(302,{"Location":"/images/search?rpt=imageview"},b"")]
+        with self.assertRaisesRegex(FetchError,"provider_redirect_loop"):
+            visual_upload(req(),self.t)
+        self.assertEqual(self.conn.call_count,1)
+        self.server.replies=[(302,{"Location":"/images/search?cbir_id=a"},b""),
+                             (302,{"Location":"/images/search?cbir_id=b"},b""),
+                             (302,{"Location":"/images/search?cbir_id=c"},b"")]
+        with self.assertRaisesRegex(FetchError,"provider_redirect_budget"):
+            visual_upload(req(),self.t)
+        self.assertEqual(self.conn.call_count,4)
+    def test_unconsumed_redirect_body_headers(self):
+        self.server.replies=[(302,[("Location","/images/search?cbir_id=fixture"),
+                                   ("Content-Type","text/html"),("Content-Type","text/plain")],b""),
+                             (200,{"Content-Type":"text/html"},YANDEX)]
+        r=visual_upload(req(),self.t)
+        self.assertEqual(r["status"],"ok")
+        self.assertEqual(r["http_trace"][0]["duplicate_headers"],["content-type"])
+    def test_duplicate_location_always_denied(self):
+        self.server.replies=[(302,[("Location","/images/search?cbir_id=first"),("Location","/images/search?cbir_id=second")],b"")]
+        with self.assertRaisesRegex(FetchError,"ambiguous_header") as error:
+            visual_upload(req(),self.t)
+        self.assertEqual(error.exception.visual_trace[0]["duplicate_headers"],["location"])
+        self.assertEqual(self.conn.call_count,1)
+    def test_duplicate_body_headers_denied(self):
+        self.server.replies=[(200,[("Content-Type","text/html"),("Content-Type","text/html")],YANDEX)]
+        with self.assertRaisesRegex(FetchError,"ambiguous_header") as error:
+            visual_upload(req(),self.t)
+        self.assertEqual(error.exception.visual_trace[0]["duplicate_headers"],["content-type"])
+    def test_consent_redirect_not_visited(self):
+        self.server.replies=[(302,{"Location":"https://consent.example.com/path?token=secret"},b"")]
+        with self.assertRaisesRegex(FetchError,"provider_consent_required") as error:
+            visual_upload(req("bing_visual"),self.t)
+        self.assertEqual(error.exception.visual_trace[0]["redirect_path"],"consent")
+        self.assertNotIn("secret",json.dumps(error.exception.visual_trace))
+        self.assertEqual(self.conn.call_count,1)
     def test_cross_origin_redirect_denied(self):
         self.server.replies=[(302,{"Location":"https://other.example.com/images/search"},b"")]
         with self.assertRaisesRegex(FetchError,"provider_redirect_blocked"):
