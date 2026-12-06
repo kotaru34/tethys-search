@@ -150,9 +150,18 @@ def main():
                 time.sleep(0.5)
         blocked={name for name,entry in report["engines"].items() if "blocked_or_rate_limited" in entry.get("probe",{}).get("errors",[])}
         report["blocked_excluded_from_composite_probes"]=sorted(blocked)
+        # Candidate composition is compared on the same public queries.
+        # Only add engines that actually returned attributed results; two
+        # at most, with preference for Google index and other broad indexes.
+        additions=[e for e in ("google","google cse","duckduckgo web","seznam","yahoo","mwmbl","fynd")
+                   if report["engines"].get(e,{}).get("probe",{}).get("results",0)>0 and e not in blocked][:2]
+        report["candidate_additions"]=additions
         for label,query,language,domains in CASES:
             engines=tuple(e for e in POOLS["standard"] if e in names and e not in blocked)
             report["queries"][label]=measure(query,language,engines,domains)
+            if additions:
+                report["queries"][label+"_candidate"]=measure(query,language,engines+tuple(additions),domains)
+            time.sleep(0.5)
         for category,query,language in MEDIA:
             engines=tuple(e for e in POOLS[category] if e in names and e not in blocked)
             report["queries"][category]=measure(query,language,engines,media=True)
