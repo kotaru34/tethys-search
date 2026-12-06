@@ -117,11 +117,12 @@ def main():
             rt.ip("netns","add",cfg.NS["uplink"])
             rt.setup_probe_dns(V)
             rt.wire(V,"fixturebr0")
+            require(rt.nex(cfg.NS["uplink"],"arping","-D","-q","-I",V["nic"],"-c","1","-w","2",V["gateway"],check=False).returncode!=0,"duplicate IPv4 not detected")
             for role in cfg.HOST:
                 links=json.loads(rt.out("ip","-n",cfg.NS[role],"-j","link","show"))
                 require(all(x["mtu"]==V["mtu"] for x in links if x["ifname"]!="lo"),"worker MTU mismatch")
             routes=json.loads(rt.out("ip","-n",cfg.NS["uplink"],"-j","-4","route","show","default"))
-            require(len(routes)==1 and routes[0].get("metrics",{}).get("mtu",routes[0].get("mtu"))==V["mtu"],"uplink route MTU mismatch")
+            require(len(routes)==1 and rt.route_mtu(routes[0])==V["mtu"],"uplink route MTU mismatch")
             for role in cfg.HOST:
                 rt.settings_file(rt.RUN/role/"ready","ready\n",0o444)
                 require(rt.out("docker","inspect","--format","{{.HostConfig.NetworkMode}}",rt.NAMES[role])=="none","Docker network mode")
