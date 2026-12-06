@@ -37,6 +37,7 @@ def main():
             raise RuntimeError("fixture path collision")
     # Exact fixed runtime paths in a disposable runner, never a production
     # mock switch in the service or operator.
+    os.umask(0o022) # test checkout must satisfy the same strict ownership/mode gates
     root=install.ROOT
     root.mkdir(mode=0o755)
     shutil.copytree(SOURCE/"src",root/"src",ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
@@ -44,11 +45,14 @@ def main():
     (root/"scripts").mkdir()
     (root/"scripts/c006_c007.py").write_text(FAKE_OPERATOR)
     def git(*args):
-        return sp.check_output(["git","-C",str(root),*args],stderr=sp.PIPE,text=True).strip()
+        return sp.check_output(["/usr/bin/git","-C",str(root),*args],stderr=sp.PIPE,text=True).strip()
     git("init","-q")
     git("add",".")
     git("-c","user.name=CI fixture","-c","user.email=fixture@example.invalid","commit","-qm","fixture")
     rev=git("rev-parse","HEAD")
+    sys.path.insert(0,str(root/"src"))
+    from tethys_evidence.gateway_backend import OperatorBackend
+    OperatorBackend(rev).check_revision()
     install.verify_c005=lambda:True
     original_probe=install.probe
     def diagnostic_probe(cfg):
