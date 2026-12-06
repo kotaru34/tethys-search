@@ -1,3 +1,11 @@
+# C008Q2 — Q01–Q08 candidate implemented, CI accepted, live trial pending
+
+Date: 2026-12-07. Code revision `47fc83f6a84ced230dbdc67c30cb45eb726b49ea` (seven implementation commits). All three workflows succeeded: [91 baseline tests](https://github.com/kotaru34/tethys-search/actions/runs/47718815938), [25 focused quality tests and pinned upstream settings merge for 26 engines](https://github.com/kotaru34/tethys-search/actions/runs/47718815924), [207 evidence tests plus actual systemd/IPC/nginx TLS/install/rollback fixtures using simulated upstreams](https://github.com/kotaru34/tethys-search/actions/runs/47718815960). Focused tests overlap the evidence suite; do not sum them as unique tests. No live provider or guest acceptance from CI.
+
+See [candidate research, implementation, limitations and one-command guest trial](docs/q01-q08-candidate.md). Next action: separate root-owned `/opt/tethys-search-q` checkout at the exact code revision, run the bounded public Standard trial. It creates a temporary pinned-image container (no published port), compares current vs candidate, and removes only its owned container. Optional explicit public Lens fixture upload. Do not fast-forward or merge any of the three installed runtime checkouts. No production config, Caddy, inference, memory or router change; no private/Tor payloads. Review the receipt before choosing promotion, and preserve the original C003 settings invariant in a reviewed migration rather than editing the running settings ad hoc.
+
+## Prior accepted checkpoint
+
 # C008Q — Search VM accepted; live quality baseline recorded
 
 Date: 2026-12-07. Current checkpoint supersedes the historical C005 heading below. Do not fast-forward or merge any installed runtime checkout.
