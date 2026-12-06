@@ -89,15 +89,16 @@ def nonloopback_closed():
                 require(not connects(info["local"]), "non-loopback port reachable")
     listening()
 
-def inspect_core():
+def inspect_core(expected_image=None):
+    expected_image = expected_image or image_ref()
     ids = compose("ps", "-q", "core").splitlines()
     require(len(ids) == 1, "expected exactly one running core")
     cid = ids[0]
     def field(fmt):
         return run(["docker", "inspect", "--format", fmt, cid])
     require(field("{{.State.Running}}") == "true", "core not running")
-    require(field("{{.Config.Image}}") == image_ref(), "unexpected image reference")
-    require(field("{{.Image}}") == run(["docker", "image", "inspect", "--format", "{{.Id}}", image_ref()]),
+    require(field("{{.Config.Image}}") == expected_image, "unexpected image reference")
+    require(field("{{.Image}}") == run(["docker", "image", "inspect", "--format", "{{.Id}}", expected_image]),
             "running image differs from pinned image")
     require(field("{{.HostConfig.Memory}}") == str(1536 * 1024**2), "memory ceiling differs")
     ports = json.loads(field("{{json .NetworkSettings.Ports}}"))
