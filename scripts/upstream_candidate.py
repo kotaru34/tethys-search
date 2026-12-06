@@ -20,6 +20,7 @@ base, quality = w.base, w.quality
 SOURCE_REV = "8db8dcca1d56edcc537a5094384b6d32fa264ae4"
 IMAGE_REPO = "ghcr.io/searxng/searxng"
 TAG = IMAGE_REPO + ":2026.12.6-8db8dcca1"
+PIN = IMAGE_REPO + "@sha256:14f88ab9eea04b0ac5466d9b55bb6d8bb0cc513b016e24cc126fc095636ed583"
 RECEIPT = Path("/var/lib/tethys-search/acceptance/C002U.json")
 WD_RECEIPT = Path("/var/lib/tethys-search/acceptance/C002WD.json")
 WD_REV = "9ca45d014a099361c8c2a3a23e2713180a2e38d1"
@@ -43,8 +44,9 @@ def image_identity(data):
 
 def registry():
     # A specific official release only: no latest, custom patches, or alternative registry.
-    base.run(["docker", "pull", "--platform", "linux/amd64", TAG], timeout=300)
-    info = image_identity(json.loads(base.run(["docker", "image", "inspect", TAG])))
+    base.run(["docker", "pull", "--platform", "linux/amd64", PIN], timeout=300)
+    info = image_identity(json.loads(base.run(["docker", "image", "inspect", PIN])))
+    base.require(info["image"] == PIN, "registry digest mismatch")
     pinned = image_identity(json.loads(base.run(["docker", "image", "inspect", info["image"]])))
     base.require(pinned == info, "digest resolves to different image")
     return info
