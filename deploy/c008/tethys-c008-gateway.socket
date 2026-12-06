@@ -1,0 +1,15 @@
+[Unit]
+Description=Tethys C008 local model and consent IPC socket (candidate)
+
+[Socket]
+ListenStream=/run/tethys-c008/gateway.sock
+Accept=no
+SocketUser=root
+SocketGroup=tethys-c008-clients
+SocketMode=0660
+DirectoryMode=0755
+Backlog=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
