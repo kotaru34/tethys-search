@@ -1,4 +1,4 @@
-# C003 — authenticated standard ingress prepared; operator apply pending
+# C003 — first VM attempt restored; guarded retry prepared
 
 Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. No live C003 acceptance yet.
 
@@ -35,7 +35,9 @@ CI fixture at 24d580e599639580a2936e007cdf55ea3accf6ab: 67/67 offline tests and 
 
 Revised direct-IP code at 6b67c5c8d4969f3e25a267df470a4ff966f2a489 passed both the [offline regression suite](https://github.com/kotaru34/tethys-search/actions/runs/47665646443) and [nginx fixture](https://github.com/kotaru34/tethys-search/actions/runs/47665646611), including direct-IP TLS and cross-source denial with local simulated addresses. Actual Caddy and AI host connectivity not tested.
 
-Next operator action: fast-forward to the reviewed revision, confirm exact HEAD, then sudo python3 scripts/c003.py apply --caddy-ip <source> --family-host <DNS> --ai-source-ip <AI-source>. The script stops at failed gates, never changes Caddy automatically. Transfer protected edge bundle over authorized transport, use c003_edge.py apply on existing Caddy, then verify-edge; no secrets in output. See runbook for recovery.
+Operator first VM apply at 41a5b116f9ed34c6df31bce7d47b3eb41c7bd48f: 67/67 offline tests; controls Bing 10/311 ms, DDG 10/643 ms, Brave 6/1054 ms; Wikipedia, GitHub, arXiv, Bing Images, Bing News and Hacker News returned correctly attributed results. Arch Linux Wiki, Bing Videos and PyPI returned zero results without engine errors; these are inconclusive category probes, not confirmed engine outages. Local ingress acceptance failed with ConnectionRefusedError, core_restored=true. No successful VM/edge acceptance claimed. The restored baseline means the candidate Google removal is not active. The original runner had no listener readiness barrier after systemd Type=simple start; a race is plausible, not proven. The guarded retry reuses and checks retained configuration, credentials and CA, archives the failed receipt, waits for both loopback TCP listeners, then repeats the acceptance gates. On failure it emits classified systemd diagnostics and rolls core back again.
+
+Next operator action: fast-forward to the reviewed recovery revision, confirm exact HEAD, then sudo python3 scripts/c003.py retry. Do not rerun apply over retained state or delete credentials/firewall manually. The script stops at failed gates, never changes Caddy automatically. Transfer protected edge bundle over authorized transport, use c003_edge.py apply on existing Caddy, then verify-edge; no secrets in output. See runbook for recovery.
 
 Historical C002U apply is retired once canonicalized; verify its receipt at the applied revision using scoped read-only Sentinel or operator output. Do not rerun earlier bootstrap/migrations. Previous image retained in compose.rollback-c002.yml for explicit rollback only. See deployment runbook. Do not use old settings template against current service.
 
