@@ -23,8 +23,6 @@ sys.path.insert(0,str(ROOT/"tests"))
 import c006_c007 as operator
 from tethys_quality.policy import POOLS,NATIVE,trial_settings,EXPERIMENTS
 from tethys_quality.measure import query_batch,assess,CASES
-from tethys_evidence.lookup_ingest import structured_rows
-from tethys_evidence.lookup import lookup
 from smoke_searxng import request as baseline_request
 
 IMAGE_PROBE="""import json,sys,urllib.request,urllib.parse,base64
@@ -203,22 +201,23 @@ def browser_checks(trial,config):
                    "category_memberships":{k:sorted(v) for k,v in memberships.items()},
                    "loaded_engines":sorted(names)}
 
-def quick_lookup(trial):
-    from tethys_quality.measure import normalize
-    from tethys_quality.policy import fields
-    q="FreeBSD"
-    status,mime,raw=trial.request("/search",fields(q,"wiki","en"),timeout=25)
-    require(status==200 and mime=="application/json","lookup_search_response")
-    payload=json.loads(raw)
-    rows,_=normalize(payload,set(POOLS["wiki"]),"wiki")
-    sources=[{"profile":"standard","url":r["url"],"title":r["title"],"kind":"snippet","text":r["snippet"]}
-             for r in rows[:12] if r["snippet"]]
-    boxes=structured_rows(payload,"wiki",q)
-    sources+=boxes
-    result=lookup(q,sources,max_chars=1200)
-    return {"status":result["status"],"evidence":len(result["evidence"]),"structured_sources":len(boxes),
-            "snippet_sources":len(sources)-len(boxes),
-            "evidence_chars":sum(len(r.get("excerpt","")) for r in result["evidence"])}
+def quick_lookup(trial,c):
+    from tethys_quality.api import execute
+    args={"operation":"quick_lookup","query":"FreeBSD","category":"wiki","language":"en","max_chars":1200,"fetch_top":0}
+    def brief(r):
+        return {k:r[k] for k in ("status","search_sources","structured_sources","fetched_documents","search_status","error") if k in r}|{
+            "evidence":len(r.get("evidence",[])),
+            "evidence_chars":sum(len(x.get("excerpt","")) for x in r.get("evidence",[]))}
+    first=execute(trial.request,args)
+    def fetch(url):
+        with c.lock():
+            return c.job_run({"url":url,"profile":"standard","mode":"documentation","max_chars":16000})
+    # Explicit second experiment, not a retry of a provider refusal.
+    if first.get("search_status")=="ok":
+        second=execute(trial.request,args|{"fetch_top":1},fetch_document=fetch)
+    else:
+        second={"status":"not_requested_after_partial_or_failed_search"}
+    return {"without_fetch":brief(first),"with_fetch":brief(second)}
 
 def lens_probe(c):
     # Uses existing C005 lock + UID guard and C006 offline normalization.
@@ -278,9 +277,13 @@ def main():
                 stage="quality"
                 loaded=set(details["loaded_engines"])
                 report["probes"]["quality"]=query_batch(baseline_request,trial.request,loaded)
+                from tethys_quality.api import execute
+                api=execute(trial.request,{"operation":"search","query":"FRRouting BGP","category":"tech","language":"en","max_results":5})
+                report["probes"]["api"]={"status":api.get("status"),"returned_count":len(api.get("results",[])),"language":api.get("language")}
+                checks["private_api_denied"]=execute(trial.request,{"operation":"search","profile":"private","query":"fixture"})["status"]=="blocked"
                 stage="lookup"
                 try:
-                    report["probes"]["lookup"]=quick_lookup(trial)
+                    report["probes"]["lookup"]=quick_lookup(trial,c)
                 except (OSError,ValueError,RuntimeError,KeyError):
                     report["probes"]["lookup"]={"status":"unavailable","error":"lookup_probe_failed"}
             finally:

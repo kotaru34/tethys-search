@@ -1,0 +1,35 @@
+name: Q01-Q08 search quality candidate
+on:
+  push:
+    branches: [c006-c007-evidence]
+    paths:
+      - 'src/tethys_quality/**'
+      - 'src/tethys_evidence/lens.py'
+      - 'src/tethys_evidence/visual_transport.py'
+      - 'tests/evidence/test_q*.py'
+      - 'scripts/c006_c007_q_batch.py'
+      - '.github/workflows/q01-q08.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile candidate and guest batch
+        run: python3 -m compileall -q src/tethys_quality src/tethys_evidence/lens.py src/tethys_evidence/visual_transport.py scripts/c006_c007_q_batch.py tests/evidence
+      - name: Q01-Q08 deterministic regression tests
+        run: PYTHONPATH=src python3 -m unittest discover -s tests/evidence -p 'test_q*.py' -v
+      - name: Check native settings against pinned upstream loader
+        uses: actions/checkout@v4
+        with:
+          repository: searxng/searxng
+          ref: 8db8dcca1d56edcc537a5094384b6d32fa264ae4
+          path: upstream-searxng
+      - name: Validate names and actual pinned settings merge
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-yaml
+          PYTHONPATH=src /usr/bin/python3 scripts/c006_c007_q_settings_check.py upstream-searxng

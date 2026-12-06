@@ -3,7 +3,7 @@ The caller supplies the approved Standard request transport. Not a new daemon.
 """
 import json
 from .policy import fields,POOLS,WEB
-from .measure import normalize
+from .measure import normalize,public_reference
 from .rank import compact_rows,rank
 from tethys_evidence.lookup import lookup
 from tethys_evidence.lookup_ingest import structured_rows,wiki_entity
@@ -54,7 +54,7 @@ def execute(request,args,*,fetch_document=None):
             if market:
                 result.update(market=market,result_kind="market_references",identity_verified=False,availability_verified=False)
             return result
-        candidates=rank(rows,q,12,category=category)
+        candidates=rank(rows,q,min(12,limit),category=category)
         sources=[{"profile":"standard","url":r["url"],"title":r["title"],"kind":"snippet","text":r["snippet"]}
                  for r in candidates if r["snippet"]]
         boxes=structured_rows(payload,category,q)
@@ -69,13 +69,14 @@ def execute(request,args,*,fetch_document=None):
         for row in order[:fetch_top]:
             try:
                 doc=fetch_document(row["url"])
-                if doc.get("status")=="ok" and isinstance(doc.get("markdown"),str) and doc["markdown"].strip():
-                    sources.append({"profile":"standard","url":row["url"],"title":row["title"],"kind":"document","text":doc["markdown"][:16000]})
+                final=public_reference(doc.get("url")) if isinstance(doc,dict) else None
+                if final and doc.get("status")=="ok" and doc.get("profile")=="standard" and isinstance(doc.get("markdown"),str) and doc["markdown"].strip():
+                    sources.append({"profile":"standard","url":final,"title":str(doc.get("title") or row["title"])[:500],"kind":"document","text":doc["markdown"][:16000]})
                     fetched+=1
             except (OSError,ValueError,RuntimeError,TypeError):
                 continue
         result=lookup(q,sources,max_chars=budget)
         return result|{"language":params["language"],"search_sources":len(targets),"structured_sources":len(boxes),
                        "fetched_documents":fetched,"search_status":meta["status"]}
-    except (OSError,ValueError,KeyError,TypeError,RuntimeError,RecursionError):
+    except (OSError,ValueError,KeyError,TypeError,RuntimeError,RecursionError,AttributeError):
         return {"status":"unavailable","profile":"standard","error":"search_backend_failed"}
