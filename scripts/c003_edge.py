@@ -2,10 +2,15 @@
 """C003 existing Caddy CT installer. Only an explicit operator invocation mutates it."""
 import argparse
 import hashlib
+import http.client
+import ipaddress
 import json
 import os
 from pathlib import Path
 import pwd
+import re
+import socket
+import ssl
 import shutil
 import stat
 import subprocess
@@ -63,6 +68,27 @@ def bundle_read(bundle):
             raw["sites.caddy"].count(b"tls_trust_pool file") == 2, "unexpected site configuration")
     return raw
 
+def backend_preflight(raw):
+    text=raw["sites.caddy"].decode()
+    rows=re.findall(r"reverse_proxy https://([0-9.]+):(18443|18444) \{\s+header_up Host ([a-z0-9.-]+)",text)
+    require(len(rows)==2 and {p for _,p,_ in rows}=={"18443","18444"}
+            and len({ip for ip,_,_ in rows})==1, "invalid backend inventory")
+    ctx=ssl.create_default_context(cadata=raw["ca.pem"].decode())
+    for ip,port,host in rows:
+        addr=ipaddress.IPv4Address(ip)
+        require(any(addr in ipaddress.ip_network(n) for n in
+                    ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")), "backend not private IPv4")
+        path="/" if port=="18443" else "/search?format=json&q=fixture"
+        with socket.create_connection((ip,int(port)),timeout=5) as conn:
+            with ctx.wrap_socket(conn,server_hostname="tethys-search-backend.invalid") as tls:
+                tls.settimeout(5)
+                tls.sendall(("GET "+path+" HTTP/1.1\r\nHost: "+host+
+                             "\r\nConnection: close\r\n\r\n").encode())
+                resp=http.client.HTTPResponse(tls)
+                resp.begin()
+                require(resp.status==401,"backend source/TLS/auth preflight failed")
+                resp.close()
+
 def active_service(caddyfile):
     run(["systemctl","is-active","--quiet","caddy.service"])
     props = run(["systemctl","show","caddy.service","-p","ExecStart","-p","ExecReload","-p","User"])
@@ -92,6 +118,7 @@ def apply(bundle, path):
     require(path.parent == Path("/etc/caddy"), "custom Caddy layout requires manual review")
     gid = active_service(path)
     raw = bundle_read(bundle)
+    backend_preflight(raw)
     old = path.read_bytes()
     new = render_candidate(old)
     validate(path)
@@ -162,7 +189,7 @@ def main():
             return rollback()
         require(args.bundle is not None,"explicit private bundle required")
         return apply(args.bundle,args.caddyfile)
-    except (Gate,OSError,ValueError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
+    except (Gate,OSError,ValueError,KeyError,TypeError,subprocess.TimeoutExpired,http.client.HTTPException) as exc:
         print("C003_EDGE_FAILED",type(exc).__name__,str(exc) if isinstance(exc,Gate) else "")
         return 1
 
