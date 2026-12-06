@@ -4,7 +4,7 @@
 operator and fixed public text probes only (no external image uploads).
 """
 import argparse
-import contextlib
+import base64
 import json
 import os
 from pathlib import Path
@@ -134,7 +134,10 @@ def mock_backend(row):
 def verify_c005():
     p=sp.run(["/usr/bin/python3","-B","/opt/tethys-search/scripts/c005.py","verify"],
              capture_output=True,timeout=45)
-    return p.returncode==0 and json.loads(p.stdout).get("status")=="local_fetch_ready_external_gates_pending"
+    try:
+        return p.returncode==0 and json.loads(p.stdout).get("status")=="local_fetch_ready_external_gates_pending"
+    except (ValueError,TypeError):
+        return False
 
 def run(mode,revision):
     gateway_uid,model_uid,consent_uid,unknown_uid=available_uids()
@@ -192,7 +195,20 @@ def run(mode,revision):
                 return checks,probes
             if mode=="ci":
                 checks["search_through_both_sockets"]=model(query,user="fixture_search")["status"]=="ok"
+                pdf=b"%PDF-fixture"
             else:
+                from c006_c007_smoke import pdf_fixture
+                pdf=pdf_fixture()
+            a=consent("attachment_add",{"profile":"standard","mime":"application/pdf","data_b64":base64.b64encode(pdf).decode("ascii")},user="fixture_pdf")["attachment_id"]
+            row={"operation":"pdf","profile":"standard","attachment_id":a}
+            checks["pdf_other_chat_denied"]=model(row,user="fixture_pdf",chat="other_chat")["status"]=="invalid_request"
+            start=time.monotonic()
+            result=model(row,user="fixture_pdf")
+            probes["pdf"]={"status":result.get("status"),"page_count":result.get("page_count"),
+                           "elapsed_ms":round((time.monotonic()-start)*1000)}
+            checks["pdf_through_both_sockets"]=result.get("status")=="ok" and result.get("page_count")==1
+            checks["pdf_removed"]=consent("attachment_remove",{"profile":"standard","attachment_id":a},user="fixture_pdf")["status"]=="ok"
+            if mode=="guest":
                 cases=[("standard",query),
                     ("wiki",query|{"category":"wiki","query":"FreeBSD"}),
                     ("git",query|{"category":"git","query":"FreeBSD src"}),
@@ -230,12 +246,31 @@ def main():
         operator.preflight()
         revision=operator.git(ROOT,"rev-parse","HEAD")
         require(verify_c005(),"c005_before")
-    checks,probes=run("ci" if args.ci else "guest",revision)
+    checks,probes={},{}
+    try:
+        checks,probes=run("ci" if args.ci else "guest",revision)
+    except Exception:
+        checks["fixture_runtime"]=False
+    finally:
+        if args.guest:
+            try:
+                checks["c005_after"]=verify_c005()
+            except (OSError,sp.SubprocessError):
+                checks["c005_after"]=False
     if args.guest:
-        checks["c005_after"]=verify_c005()
-    result={"checkpoint":"C008-local-ipc","revision":revision,"checks":checks,"probes":probes,
-            "status":"fixture_passed" if all(checks.values()) else "fixture_failed",
-            "scope":"mock backend" if args.ci else "guest public text probes; no remote transport or image upload"}
+        checks["c005_before"]=True
+        wanted=("standard","wiki","git","tech","image","video","market","lookup","fetch")
+        probe_checks={}
+        for name in wanted:
+            p=probes.get(name,{})
+            field="evidence" if name=="lookup" else "markdown_chars" if name=="fetch" else "results"
+            probe_checks[name]=p.get("status") in ("ok","partial") and p.get(field,0)>0
+        status=("guest_local_ipc_text_probes_passed" if all(probe_checks.values()) else "guest_local_ipc_passed_live_categories_pending") if all(checks.values()) else "fixture_failed"
+    else:
+        probe_checks={}
+        status="fixture_passed" if all(checks.values()) else "fixture_failed"
+    result={"checkpoint":"C008-local-ipc","revision":revision,"checks":checks,"probes":probes,"probe_checks":probe_checks,
+            "status":status,"scope":"mock backend" if args.ci else "guest public text probes; no remote transport or image upload"}
     print(json.dumps(result,sort_keys=True),flush=True)
     return 0 if all(checks.values()) else 1
 
