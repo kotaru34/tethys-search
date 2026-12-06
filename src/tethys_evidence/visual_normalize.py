@@ -306,7 +306,7 @@ def merge_visual(results,mode,hint="",max_results=10):
                     event["duplicate_headers"]=[h for h in ("content-type","content-length","transfer-encoding","content-encoding","location") if h in headers]
                 if e.get("redirect_origin") in ("same_origin","other_origin","missing","invalid"):
                     event["redirect_origin"]=e["redirect_origin"]
-                if e.get("redirect_path") in ("challenge","login","consent","images_search","images_detail_search","knowledge","root","other","missing","invalid","ambiguous_location"):
+                if e.get("redirect_path") in ("challenge","login","consent","images_search","images_detail_search","knowledge","text_search","root","other","missing","invalid","ambiguous_location"):
                     event["redirect_path"]=e["redirect_path"]
                 if isinstance(e.get("page_schema"),dict):
                     event["page_schema"]=safe_schema(e["page_schema"])
