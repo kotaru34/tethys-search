@@ -22,36 +22,46 @@ def hostname(raw):
         raise ValueError("use a fully qualified DNS name, without URL or port")
     return s
 
-def inputs(bind, edge, family, api):
-    bind, edge = private_ipv4(bind), private_ipv4(edge)
-    family, api = hostname(family), hostname(api)
-    if bind == edge or family == api:
-        raise ValueError("distinct VM/edge addresses and family/API names required")
-    return bind, edge, family, api
+def inputs(bind, edge, family, ai_source):
+    bind, edge, ai_source = map(private_ipv4, (bind, edge, ai_source))
+    family = hostname(family)
+    if len({bind, edge, ai_source}) != 3:
+        raise ValueError("distinct VM, Caddy and AI source IPv4 addresses required")
+    try:
+        ipaddress.ip_address(family)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("family hostname must be a DNS name")
+    return bind, edge, family, ai_source
 
-def nft_rules(bind, edge):
-    bind, edge = private_ipv4(bind), private_ipv4(edge)
+def nft_rules(bind, edge, ai_source):
+    bind, edge, ai_source = map(private_ipv4, (bind, edge, ai_source))
+    if len({bind, edge, ai_source}) != 3:
+        raise ValueError("distinct VM, Caddy and AI source IPv4 addresses required")
     return f"""destroy table inet tethys_c003
 table inet tethys_c003 {{
     chain ingress {{
         type filter hook input priority -10; policy accept;
         iifname "lo" accept
-        ip daddr {bind} ip saddr {edge} tcp dport {{ 18443, 18444 }} accept
+        ip daddr {bind} ip saddr {edge} tcp dport 18443 accept
+        ip daddr {bind} ip saddr {ai_source} tcp dport 18444 accept
         tcp dport {{ 18443, 18444 }} drop
     }}
 }}
 """
 
-def nginx_config(bind, edge, family, api):
-    bind, edge, family, api = inputs(bind, edge, family, api)
-    def common(port, host, role):
+def nginx_config(bind, edge, family, ai_source):
+    bind, edge, family, ai_source = inputs(bind, edge, family, ai_source)
+    api = bind
+    def common(port, host, role, source):
         return f"""
         listen 127.0.0.1:{port} ssl;
         listen {bind}:{port} ssl;
         server_name {host};
         if ($host != {host}) {{ return 421; }}
         allow 127.0.0.1;
-        allow {edge};
+        allow {source};
         deny all;
         satisfy all;
         auth_basic "Tethys {role}";
@@ -104,7 +114,7 @@ http {{
     limit_conn_zone $server_port zone=family_conn:1m;
     limit_conn_zone $server_port zone=ai_conn:1m;
     server {{
-        {common(PORTS[0], family, "family")}
+        {common(PORTS[0], family, "family", edge)}
         limit_req zone=family_total burst=60 nodelay;
         location ~ ^/(image_proxy|favicon_proxy|stats|metrics)(/|$) {{ return 404; }}
         location = / {{
@@ -124,7 +134,7 @@ http {{
         }}
     }}
     server {{
-        {common(PORTS[1], api, "ai")}
+        {common(PORTS[1], api, "ai", ai_source)}
         location = /search {{
             if ($request_method != GET) {{ return 405; }}
             if ($arg_format != json) {{ return 400; }}
@@ -142,9 +152,9 @@ http {{
 }}
 """
 
-def caddy_sites(bind, edge, family, api, hashes):
-    bind, edge, family, api = inputs(bind, edge, family, api)
-    if set(hashes) != {"family1", "family2", "yuki"} or not all(
+def caddy_sites(bind, edge, family, ai_source, hashes):
+    bind, edge, family, ai_source = inputs(bind, edge, family, ai_source)
+    if set(hashes) != {"family1", "family2"} or not all(
             re.fullmatch(r"\$2[aby]\$10\$[./A-Za-z0-9]{53}", h) for h in hashes.values()):
         raise ValueError("invalid bcrypt credential inventory")
     def site(host, port, names):
@@ -166,7 +176,7 @@ def caddy_sites(bind, edge, family, api, hashes):
     }}
 }}
 """
-    return site(family, PORTS[0], ("family1", "family2")) + "\n" + site(api, PORTS[1], ("yuki",))
+    return site(family, PORTS[0], ("family1", "family2"))
 
 def settings_candidate(baseline):
     """Preserve the accepted template exactly except reviewed edits."""
