@@ -21,7 +21,8 @@ def handle(row):
         raise ValueError("invalid_request")
     op=row.get("operation")
     if op in ("sanitize_image","pdf_text"):
-        if set(row)!={"operation","data_b64"} or not isinstance(row["data_b64"],str):
+        allowed=({"operation","data_b64"},{"operation","data_b64","crop"}) if op=="sanitize_image" else ({"operation","data_b64"},)
+        if set(row) not in allowed or not isinstance(row["data_b64"],str):
             raise ValueError("invalid_attachment_request")
         if len(row["data_b64"])>4*((MAX_INPUT+2)//3):
             raise AttachmentError("attachment_size")
@@ -31,7 +32,7 @@ def handle(row):
             raise ValueError("invalid_base64") from None
         if op=="pdf_text":
             return pdf_text(raw)
-        image=sanitize_image(raw)
+        image=sanitize_image(raw,row.get("crop"))
         return {"status":"ok","mime":image.mime,"width":image.width,"height":image.height,
                 "sha256":image.sha256,"dhash":image.dhash,
                 "data_b64":base64.b64encode(image.content).decode("ascii")}
@@ -63,7 +64,7 @@ def main():
         safe={"offline_namespace_required","invalid_request","invalid_attachment_request",
               "attachment_size","invalid_base64","invalid_lookup_request","invalid_operation",
               "request_budget","reply_budget","image_format_or_animation","image_pixels",
-              "image_output_budget","invalid_image","invalid_pdf","pdf_encrypted","pdf_page_budget",
+              "image_output_budget","invalid_crop","invalid_image","invalid_pdf","pdf_encrypted","pdf_page_budget",
               "pdf_output_budget","pdf_parse_failed","invalid_query","invalid_budget","invalid_sources",
               "empty_query_terms","invalid_visual_request","visual_limits","visual_provider","source_profile_mismatch","invalid_source_text","invalid_source_kind"}
         encoded=json.dumps({"status":"rejected","error":code if code in safe else "invalid_payload"}).encode()
