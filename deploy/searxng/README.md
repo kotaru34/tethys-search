@@ -4,7 +4,11 @@ Source: upstream [container installation](https://docs.searxng.org/admin/install
 
 The first instance is intentionally loopback-only, one core service, 1.5 GiB memory ceiling, bounded local logs, cache volume, no public proxy, limiter or Valkey. This is a private local smoke environment, not the family deployment. Add Valkey, authorization/rate limits, image proxy and external endpoint only at C003. Do not bind to 0.0.0.0. Native private routing and Tor remain C004.
 
-## Operator run
+## Current active release (C002U)
+
+Production is on 2026.12.6-8db8dcca1. Canonical compose.yml now matches the successful promotion; settings.wikidata.yml.example is the current configuration template. See [C002U acceptance](../../docs/acceptance/C002U.md). The original image is retained in compose.rollback-c002.yml for explicit rollback only. Do not run historical bootstrap or migration commands against the active service. The following original C002 operator instructions are historical and apply only at that original revision. For current work follow CHECKPOINT.md.
+
+## Historical C002 operator run
 
 Use the exact commit provided for the current checkpoint; never run unreviewed mutable main as root. The C001 checkout is at /opt/tethys-search. The operator fast-forwards to the approved revision and invokes:
 

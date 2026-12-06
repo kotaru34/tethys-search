@@ -25,6 +25,8 @@ RECEIPT = Path("/var/lib/tethys-search/acceptance/C002U.json")
 WD_RECEIPT = Path("/var/lib/tethys-search/acceptance/C002WD.json")
 WD_REV = "9ca45d014a099361c8c2a3a23e2713180a2e38d1"
 UPSTREAM_COMPOSE = base.DEPLOY / "compose.upstream.yml"
+ROLLBACK_COMPOSE = base.DEPLOY / "compose.rollback-c002.yml"
+OLD_PIN = "ghcr.io/searxng/searxng:2026.12.4-e734a72f5@sha256:aec94a68730c42e7c9466490de4ebeb32c1285fda5047dcb50db8e8686d39eb5"
 EXCEPTIONS = quality.EXCEPTIONS
 
 def image_identity(data):
@@ -99,8 +101,8 @@ def canary_port(obj):
     return port
 
 def validate_compose():
-    original = (base.DEPLOY/"compose.yml").read_text()
-    expected = original.replace("image: " + base.image_ref(), "image: " + PIN)
+    original = ROLLBACK_COMPOSE.read_text()
+    expected = original.replace("image: " + OLD_PIN, "image: " + PIN)
     base.require(expected != original and UPSTREAM_COMPOSE.read_text() == expected,
                  "upstream compose differs beyond reviewed image")
  
@@ -114,6 +116,7 @@ def promote():
 def apply():
     base.RECEIPT = RECEIPT
     base.require(os.geteuid() == 0, "operator sudo required")
+    base.require(base.image_ref() == OLD_PIN, "historical migration already canonicalized; do not reapply")
     report = {"checkpoint":"C002U", "revision":base.check_target(), "status":"in_progress",
               "production_changed":False, "google_accepted":False, "ddg_accepted":False}
     base.save_receipt(report)
@@ -130,7 +133,7 @@ def apply():
                      "offline tests failed")
         stage = "preflight"
         base.smoke.ready()
-        production = base.inspect_core()
+        production = base.inspect_core(expected_image=OLD_PIN)
         original = base.fingerprint()
         live = json.loads(base.run(["docker", "inspect", production]))[0]
         network_names = list(live.get("NetworkSettings", {}).get("Networks", {}))
@@ -142,7 +145,7 @@ def apply():
                      and st.st_size <= 16384, "invalid C002WD receipt")
         wd = json.loads(WD_RECEIPT.read_text())
         base.require(wd.get("status") == "passed" and wd.get("revision") == WD_REV
-                     and wd.get("image") == base.image_ref(), "previous Wikimedia receipt differs")
+                     and wd.get("image") == OLD_PIN, "previous Wikimedia receipt differs")
         settings = quality.SETTINGS.read_bytes()
         settings_stat = quality.SETTINGS.lstat()
         validate_compose()
@@ -214,7 +217,7 @@ def apply():
                     candidate_id = None
                     report["canary_removed"] = True
         stage = "production_unchanged"
-        base.require(base.inspect_core() == production and base.fingerprint() == original,
+        base.require(base.inspect_core(expected_image=OLD_PIN) == production and base.fingerprint() == original,
                      "production identity or configuration changed")
         report["production_unchanged_verified"] = True
         base.save_receipt(report)
@@ -254,9 +257,9 @@ def apply():
             try:
                 if quality.SETTINGS.read_bytes() != settings:
                     quality.replace_settings(settings,settings_stat)
-                base.compose("up","-d","--no-deps","--force-recreate","--pull","never","core",timeout=180)
+                base.run(["docker","compose","-f",str(ROLLBACK_COMPOSE),"up","-d","--no-deps","--force-recreate","--pull","never","core"],timeout=180)
                 base.smoke.ready()
-                base.inspect_core()
+                base.inspect_core(expected_image=OLD_PIN)
                 base.require(base.fingerprint() == original, "rollback configuration mismatch")
                 w.inventory_gate()
                 w.wiki_gate()

@@ -1,0 +1,21 @@
+name: tethys-search-standard
+services:
+  core:
+    image: ghcr.io/searxng/searxng:2026.12.4-e734a72f5@sha256:aec94a68730c42e7c9466490de4ebeb32c1285fda5047dcb50db8e8686d39eb5
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - /etc/tethys-search/standard/secret.env
+    volumes:
+      - /etc/tethys-search/standard/core-config:/etc/searxng
+      - core-data:/var/cache/searxng
+    mem_limit: 1536m
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  core-data:

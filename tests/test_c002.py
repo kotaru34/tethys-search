@@ -25,7 +25,7 @@ class OperatorTests(unittest.TestCase):
                         c002.listening()
 
     def test_image_reference_is_pinned(self):
-        self.assertRegex(c002.image_ref(), r"^ghcr\.io/searxng/searxng:[^@]+@sha256:[0-9a-f]{64}$")
+        self.assertRegex(c002.image_ref(), r"^ghcr\.io/searxng/searxng(?::[^@]+)?@sha256:[0-9a-f]{64}$")
 
     def test_inspect_rejects_exposure_and_memory_drift(self):
         def fake_run(args, timeout=90):

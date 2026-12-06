@@ -1,7 +1,7 @@
 name: tethys-search-standard
 services:
   core:
-    image: ghcr.io/searxng/searxng:2026.12.4-e734a72f5@sha256:aec94a68730c42e7c9466490de4ebeb32c1285fda5047dcb50db8e8686d39eb5
+    image: ghcr.io/searxng/searxng@sha256:14f88ab9eea04b0ac5466d9b55bb6d8bb0cc513b016e24cc126fc095636ed583
     platform: linux/amd64
     restart: unless-stopped
     ports:
