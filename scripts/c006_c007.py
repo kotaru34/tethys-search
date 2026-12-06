@@ -125,7 +125,8 @@ def network(row):
         require(c.base.inspect_core()==cid and c.base.fingerprint()==fingerprint,"standard_core_changed")
 
 def reverse(row):
-    require(set(row)=={"operation","profile","provider","consent","data_b64","api_key"} and
+    common_fields={"operation","profile","provider","consent","api_key"}
+    require(set(row) in (common_fields|{"data_b64"},common_fields|{"url"}) and
             row["profile"]=="standard" and row["provider"] in ("trace.moe","tineye") and
             row["consent"] is True,"explicit_standard_provider_consent_required")
     # Reject missing paid credentials before image work. The root operator is
@@ -133,7 +134,14 @@ def reverse(row):
     require((row["provider"]=="trace.moe" and row["api_key"] is None) or
             (row["provider"]=="tineye" and isinstance(row["api_key"],str) and bool(row["api_key"])),
             "provider_key_required")
-    image=offline({"operation":"sanitize_image","data_b64":row["data_b64"]})
+    if "url" in row:
+        fetched=network({"operation":"fetch_public_image","url":row["url"]})
+        if fetched.get("status")!="ok":
+            return fetched
+        data=fetched["data_b64"]
+    else:
+        data=row["data_b64"]
+    image=offline({"operation":"sanitize_image","data_b64":data})
     if image.get("status")!="ok":
         return image
     return network({"provider":row["provider"],"profile":"standard","consent":True,
