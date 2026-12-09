@@ -31,3 +31,14 @@ class PromotionTests(unittest.TestCase):
         row["probes"]["browser"]["checks"]["native_pool_parity"]=False
         with self.assertRaisesRegex(RuntimeError,"trial_browser"):
             validate_trial(row,rev)
+
+    def test_atomic_replaces_without_partial_content(self):
+        import os
+        from c006_c007_q_promote import atomic,read_regular
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"settings.yml"
+            atomic(p,b"old",mode=0o600,uid=os.getuid(),gid=os.getgid())
+            atomic(p,b"new")
+            self.assertEqual(read_regular(p),b"new")
+            self.assertEqual(p.stat().st_mode&0o777,0o600)
+            self.assertEqual(list(Path(d).iterdir()),[p])

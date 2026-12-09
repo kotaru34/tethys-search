@@ -17,7 +17,7 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src"))
-sys.path.insert(0,str(ROOT/"tests"))
+sys.path.append(str(ROOT/"tests"))
 import c006_c007_q_batch as batch
 from tethys_quality.policy import production_settings,POOLS
 from tethys_quality.measure import target_rank,CASES

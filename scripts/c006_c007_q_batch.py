@@ -19,7 +19,7 @@ from html.parser import HTMLParser
 ROOT=Path(__file__).resolve().parents[1]
 CANDIDATE=Path("/opt/tethys-search-q")
 sys.path.insert(0,str(ROOT/"src"))
-sys.path.insert(0,str(ROOT/"tests"))
+sys.path.append(str(ROOT/"tests"))
 import c006_c007 as operator
 from tethys_quality.policy import POOLS,NATIVE,trial_settings,EXPERIMENTS
 from tethys_quality.measure import query_batch,assess,CASES
