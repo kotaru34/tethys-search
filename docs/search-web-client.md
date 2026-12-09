@@ -1,3 +1,5 @@
+> **Current state:** Q10 is deployed. Use [C008Y toolkit runbook](c008-yuki-toolkit.md) for the next workstation-mediated setup, not the historical direct host-to-host SSH workflow. Exact client pin, smoke and current limitations are recorded there.
+
 # search_web: simple harness client
 
 Operator direction: this is a private trusted infrastructure. Yuki may have

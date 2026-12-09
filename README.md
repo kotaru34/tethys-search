@@ -2,7 +2,7 @@
 
 Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
 
-**Status:** C003 standard family/AI ingress operational per operator evidence. C004 IPv4-only local profile checks passed; external acceptance pending. C005 bounded Web Fetch locally accepted. C006 visual-reference retrieval and C007 deterministic Quick Lookup locally verified; exact item identification remains unverified. C008 persistent local services accepted (14/14); remote ingress preflight accepted (8/8), activation and actual AI host binding pending. See [CHECKPOINT.md](CHECKPOINT.md), [local gateway](docs/c008-local-gateway.md) and [remote transport](docs/c008-remote-transport.md). Native Google remains deferred.
+**Status:** Q10 Standard production promoted and accepted at b1d4aed; browser text/image/video manually tested by operator. CSE, DDG, Seznam, Yahoo, image and video pools active; local/TLS C008, Web Fetch, Quick Lookup and PDF accepted. [C008Y toolkit](docs/c008-yuki-toolkit.md) prepared for actual AI-host smoke and native integration. [Q11 candidate](docs/q11-research-candidate.md) is not deployed. Private/Tor external acceptance, Lens and browser visual upload/privacy remain pending. See [CHECKPOINT.md](CHECKPOINT.md).
 
 ## Goals
 

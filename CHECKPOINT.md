@@ -1,3 +1,28 @@
+# C008Y / C008Q11 — Yuki client ready for actual host test; expanded search candidate
+
+Date: 2026-12-09. Operator additionally reports positive manual text,
+image and video searches in the Q10 browser UI. All installed pins
+from [C008Q4e](docs/acceptance/C008Q4e.md) remain unchanged.
+Client revision `43b956f8d78887c2a26fb5ee2cc20ab05d1366dd`: single search_web toolkit and native
+adapter, exact result budgets, in-process rate pacing, one
+workstation-mediated installation and actual AI-host smoke.
+[Client CI](https://github.com/kotaru34/tethys-search/actions/runs/48427143844),
+[full evidence lifecycle](https://github.com/kotaru34/tethys-search/actions/runs/48427143358)
+and offline suite all passed. [C008Y runbook](docs/c008-yuki-toolkit.md).
+Next operator action: run the one workstation setup command with
+existing SSH targets and toolkit account. No Search VM update.
+Actual toolkit/native registration remains pending receipt.
+
+Independent Q11 revision `c7288aba525bf87babf681cfd1ab96fcdb71c24a`: Science/News/Packages/Community
+disposable candidate, bounded Reddit web references, Lens consent
+structural diagnostics and local HTML/HAR exposure audit.
+[Q11 research](docs/q11-research-candidate.md), [pinned image boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48427924904) passed.
+No live Q11/Lens trial, browser packet acceptance, or production
+promotion. Defer guest command until client receipt. Browser visual
+UI and external Private/Tor acceptance still pending.
+
+## Prior checkpoint
+
 # C008Q4e — Q10 Standard quality promoted; production acceptance passed
 
 Date: 2026-12-09. Operator receipt at `b1d4aed93c425d5582c7b5e1d6d4f74c58ab4193`: `standard_quality_promoted_optional_providers_review_pending`, postflight completed. Local 12/12, TLS 14/14, service imports 3/3. Shared Q10 Tech API returned DDG/CSE/Seznam/Yahoo; video pool YouTube + SepiaSearch, 5 indexed results + 4 page references. Fetch, PDF and Quick Lookup passed. [Production acceptance and current pins](docs/acceptance/C008Q4e.md). Evidence checkout now pinned at this revision; C005 and transport pins unchanged. Retain both backup directories; do not reapply the migration. Remaining: Lens consent schema, browser visual UI and thumbnail privacy, additional categories, actual Yuki integration and external Private/Tor recovery acceptance. No operator action needed for this receipt.
