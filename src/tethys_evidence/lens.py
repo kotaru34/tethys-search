@@ -1,6 +1,6 @@
 """Experimental Google Lens HTTP flow, adapted to the inspected public markup.
-One sanitized JPEG POST, at most three result GETs; no cookie replay, JS,
-CAPTCHA automation or arbitrary navigation. Only Standard is admitted.
+One sanitized JPEG POST, bounded result GETs and one normal consent form.
+Per-job cookie jar only; no JS, CAPTCHA automation or arbitrary navigation.
 """
 from html.parser import HTMLParser
 from urllib.parse import urljoin,urlsplit,parse_qs
@@ -199,21 +199,47 @@ def normalize(parser,mode,tab_verified=False):
 
 def lens(transport,data,mode,trace):
     from .visual_transport import exchange,multipart
+    from .lens_consent import Session,consent_location,submission,SAVE
+    session=Session()
+    def send(url,method,body=None,mime=None,trace=None):
+        return exchange(transport,url,method,body,mime,trace,session=session)
     body,mime=multipart([("encoded_image",data,"image.jpg","image/jpeg")])
     url=UPLOAD
-    status,loc,typ,raw=exchange(transport,url,"POST",body,mime,trace)
+    status,loc,typ,raw=send(url,"POST",body,mime,trace)
     visited={url}
     gets=0
+    consent_done=False
     def follow():
-        nonlocal url,status,loc,typ,raw,gets
+        nonlocal url,status,loc,typ,raw,gets,consent_done
         while status in (301,302,303):
-            nxt=result_location(url,loc)
+            try:
+                nxt=result_location(url,loc)
+            except FetchError as exc:
+                if exc.code!="provider_consent_required" or consent_done or url==UPLOAD:
+                    raise
+                # A normal interstitial following a result request. Consent
+                # must return to the same already-issued Lens search URL.
+                consent_url=consent_location(url,loc)
+                consent_done=True
+                expected=url
+                code,_,kind,page=send(consent_url,"GET",trace=trace)
+                if code!=200 or kind not in ("text/html","application/xhtml+xml"):
+                    raise FetchError("provider_consent_schema")
+                form=submission(page,consent_url,expected)
+                code,location,_,_=send(SAVE,"POST",form,"application/x-www-form-urlencoded",trace)
+                if code not in (302,303) or result_location(SAVE,location)!=expected:
+                    raise FetchError("provider_consent_schema")
+                # Exactly one revisit of the already-issued result URL.
+                status,loc,typ,raw=send(expected,"GET",trace=trace)
+                if status in (301,302,303):
+                    raise FetchError("provider_consent_unresolved")
+                continue
             if nxt in visited or gets>=3:
                 raise FetchError("provider_redirect_budget")
             visited.add(nxt)
             gets+=1
             url=nxt
-            status,loc,typ,raw=exchange(transport,url,"GET",trace=trace)
+            status,loc,typ,raw=send(url,"GET",trace=trace)
         if status!=200:
             raise FetchError("provider_redirect_blocked")
         if typ not in ("text/html","application/xhtml+xml"):
@@ -229,7 +255,7 @@ def lens(transport,data,mode,trace):
         url=nxt
         visited.add(url)
         gets+=1
-        status,loc,typ,raw=exchange(transport,url,"GET",trace=trace)
+        status,loc,typ,raw=send(url,"GET",trace=trace)
         follow()
         page=parse_page(raw)
         verified=parse_qs(urlsplit(url).query,max_num_fields=100).get("udm")==[tab]

@@ -108,7 +108,7 @@ def redirect_metadata(base,location):
     except (ValueError,TypeError):
         return {"redirect_origin":"invalid","redirect_path":"invalid"}
 
-def exchange(transport,url,method,body=None,mime=None,trace=None):
+def exchange(transport,url,method,body=None,mime=None,trace=None,*,session=None):
     """One bounded HTTPS transaction. Caller controls all follow-up paths."""
     if transport.profile!="standard":
         raise FetchError("provider_not_admitted")
@@ -124,6 +124,10 @@ def exchange(transport,url,method,body=None,mime=None,trace=None):
         from .lens import result_location
         result_location("https://lens.google.com/v3/upload",t.url)
         allowed=True
+    if session is not None and t.host=="consent.google.com":
+        from .lens_consent import CONSENT_GET,SAVE,MAX_FORM
+        allowed=(method=="GET" and path in CONSENT_GET) or (method=="POST" and t.url==SAVE and
+                 mime=="application/x-www-form-urlencoded" and isinstance(body,bytes) and len(body)<=MAX_FORM)
     if t.scheme!="https" or not allowed:
         raise FetchError("visual_endpoint_blocked")
     if method not in ("GET","POST") or (method=="GET" and body is not None) or (method=="POST" and not isinstance(body,bytes)):
@@ -142,6 +146,11 @@ def exchange(transport,url,method,body=None,mime=None,trace=None):
     try:
         headers={"Host":t.host,"Accept":"text/html, application/json","Accept-Encoding":"identity",
                  "Connection":"close","User-Agent":"TethysSearch/1.0"}
+        if session is not None:
+            if t.host not in ("lens.google.com","www.google.com","consent.google.com"):
+                raise FetchError("visual_endpoint_blocked")
+            headers.update(session.headers(t.url))
+            headers["Accept-Language"]="en-US,en;q=0.8"
         if mime:
             headers["Content-Type"]=mime
         conn.request(method,t.path,body=body,headers=headers)
@@ -150,6 +159,8 @@ def exchange(transport,url,method,body=None,mime=None,trace=None):
         if sum(len(k)+len(v) for k,v in response.getheaders())>65536:
             raise FetchError("header_budget")
         status=response.status
+        if session is not None:
+            session.receive(t.url,response)
         duplicates=[key.lower() for key in CRITICAL_HEADERS if len(response.headers.get_all(key,[]))>1]
         event={"method":method,"http_status":status,"duplicate_headers":duplicates}
         if trace is not None:
