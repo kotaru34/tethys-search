@@ -1,3 +1,9 @@
+# C008Q4c — pinned image startup verified; retry prepared
+
+Date: 2026-12-09. Runtime code `a48674058c5e45235b7793d2bb4eda655420efb0`; CI-only follow-up `4334614af12a233901636d88743bbf64542438cd` runs fixture as root, matching guest and allowing cleanup after the image entrypoint changes mount ownership. [Real pinned-image boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48422163604) passed both trial and production configurations; 33 engines. [Evidence lifecycle CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930851) at runtime revision must be green before migration. No live guest retry or production change yet. Use exact runtime revision in [runbook](docs/q10-promotion.md). Original guest exception was not retained; Qwant dependency defect is verified, not a proven historical stack trace.
+
+## Prior checkpoint
+
 # C008Q4b — corrected bounded Docker log rotation
 
 Date: 2026-12-09. Code revision `a48674058c5e45235b7793d2bb4eda655420efb0`. Q4a pinned upstream merged network dependency check passed for 33 engines. First real pinned-image CI startup was blocked before SearXNG by Docker local logger: compression cannot be enabled when max file count is 1. Corrected both guest and CI trial log rotation to max-size=1m, max-file=2. This was an additional fixture/diagnostic error, not evidence of the original guest cause. Actual new [quality/boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930434) and [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930851) must succeed before trial_apply. No production mutation. See [runbook](docs/q10-promotion.md).

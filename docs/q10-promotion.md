@@ -164,3 +164,8 @@ with max-size=1m on both trial and fixture. Current command revision:
 a48674058c5e45235b7793d2bb4eda655420efb0. Require green [boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930434)
 and [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930851).
 No production change; no raw guest logs published.
+
+## Q4c real startup acceptance
+
+The trial reached readiness with all 33 engines at runtime revision a48674058c5e45235b7793d2bb4eda655420efb0.
+Its initial CI cleanup failed only because the image entrypoint changes ownership of the bind-mounted temporary config directory. CI-only revision 4334614af12a233901636d88743bbf64542438cd runs the fixture as root, as on the guest. Both real pinned-image startup checks now pass, including the production config with Qwant Videos enabled. No actual provider requests were tested by this isolated boot fixture. Runtime command remains revision a48674058c5e45235b7793d2bb4eda655420efb0. Verify [evidence lifecycle CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930851) is green before applying. [Passing boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48422163604).
