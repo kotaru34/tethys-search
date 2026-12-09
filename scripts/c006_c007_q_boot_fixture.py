@@ -13,7 +13,7 @@ from c006_c007_q_batch import Trial,out,call,require
 from tethys_quality.policy import trial_settings,production_settings,POOLS,ALL_ENGINES
 ROOT=Path(__file__).resolve().parents[1]
 
-def boot(image,settings,expected,production=False):
+def boot(image,settings,expected,production=False,extended=False):
     with tempfile.TemporaryDirectory(prefix="q-boot-") as tmp:
         path=Path(tmp)
         path.chmod(0o755)
@@ -54,7 +54,10 @@ def boot(image,settings,expected,production=False):
                         require(set(ALL_ENGINES)<=set(rows),"boot_missing_engine")
                         require(all(rows[e]["enabled"] for pool in POOLS.values() for e in pool),"boot_disabled_default")
                         require(rows["qwant videos"]["enabled"]==production,"boot_qwant_enabled")
-                        print(json.dumps({"scope":"production" if production else "trial","status":"ready","engines":len(rows)}),flush=True)
+                        if extended:
+                            from tethys_quality.extended import memberships
+                            require(memberships(json.loads(raw))["parity"],"boot_extended_categories")
+                        print(json.dumps({"scope":"extended" if extended else "production" if production else "trial","status":"ready","engines":len(rows)}),flush=True)
                         return
                 except (OSError,ValueError):
                     pass
@@ -73,6 +76,8 @@ def main():
     call("docker","pull",image,timeout=180)
     boot(image,trial_settings(secrets.token_hex(32)),"Tethys Search Quality Trial")
     boot(image,production_settings(["qwant videos"]),"Tethys Search",production=True)
+    from tethys_quality.extended import settings as extended_settings
+    boot(image,extended_settings(secrets.token_hex(32)),"Tethys Search Quality Trial",extended=True)
 
 if __name__=="__main__":
     main()

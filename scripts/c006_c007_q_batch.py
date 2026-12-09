@@ -81,8 +81,9 @@ def diagnostic_indicators(raw):
     return sorted(k for k,p in fixed.items() if re.search(p,raw))
 
 class Trial:
-    def __init__(self,c,tmp):
+    def __init__(self,c,tmp,settings_factory=trial_settings):
         self.c=c
+        self.settings_factory=settings_factory
         self.tmp=Path(tmp)
         self.name="tethys-q-trial-"+secrets.token_hex(8)
         self.tag=secrets.token_hex(16)
@@ -111,7 +112,7 @@ class Trial:
         conf.mkdir(mode=0o755)
         conf.chmod(0o755)
         path=conf/"settings.yml"
-        path.write_text(json.dumps(trial_settings(secrets.token_hex(32)),ensure_ascii=False))
+        path.write_text(json.dumps(self.settings_factory(secrets.token_hex(32)),ensure_ascii=False))
         path.chmod(0o600)
         # Reuse the already loaded image, existing Standard network, normal
         # entrypoint, fresh local cache. No published port or shared secret.
