@@ -71,7 +71,7 @@ nonempty API result. Failure before mutation preserves old installation.
 
 ```bash
 cd /opt/tethys-search-q
-REV=08e7d7b5acdde3a14b6df22e852ef17f09ff6573
+REV=a48674058c5e45235b7793d2bb4eda655420efb0
 sudo git fetch origin c006-c007-evidence &&
 sudo git checkout --detach "$REV" &&
 test "$(sudo git rev-parse HEAD)" = "$REV" &&
@@ -101,7 +101,7 @@ This does not mean Lens/video experiments succeeded. Report whole JSON.
 Explicit rollback (only if needed, not another routine command):
 ```bash
 cd /opt/tethys-search-q
-sudo python3 -B scripts/c006_c007_q_promote.py rollback --revision 08e7d7b5acdde3a14b6df22e852ef17f09ff6573
+sudo python3 -B scripts/c006_c007_q_promote.py rollback --revision a48674058c5e45235b7793d2bb4eda655420efb0
 ```
 
 Keep /opt/tethys-search C005 pin and /opt/tethys-search-transport
@@ -153,3 +153,14 @@ uses bounded temporary local logs rather than --rm/log-driver none, checks
 container state, reports fixed sanitized diagnostic codes before removing
 only its own container. No raw logs, credentials or URLs are returned.
 Revised revision 08e7d7b5acdde3a14b6df22e852ef17f09ff6573; exact CI status must be checked before apply.
+
+
+## Q4b Docker logging correction
+
+The 08e7d7b and cd98195 upstream merge checks passed. The pinned-image
+fixture failed before process startup, exit 128; CI daemon reported
+compression cannot be enabled when max file count is 1. Set max-file=2
+with max-size=1m on both trial and fixture. Current command revision:
+a48674058c5e45235b7793d2bb4eda655420efb0. Require green [boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930434)
+and [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930851).
+No production change; no raw guest logs published.
