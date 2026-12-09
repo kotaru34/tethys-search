@@ -26,19 +26,25 @@ def read(path,maximum,secret=False):
     need(1<=len(data)<=maximum,"export_size")
     return data
 
+def export_read(path,maximum,label,secret=False):
+    try:
+        return read(path,maximum,secret)
+    except (OSError,ValueError):
+        raise ValueError(label+"_export_unavailable") from None
+
 def private(value):
     ip=ipaddress.IPv4Address(value)
     need(any(ip in ipaddress.IPv4Network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")),"export_endpoint")
     return str(ip)
 
 def collect():
-    cfg=json.loads(read(Path("/etc/tethys-c008/local.json"),4096))
+    cfg=json.loads(export_read(Path("/etc/tethys-c008/local.json"),4096,"runtime_config"))
     need(cfg.get("revision")==REV,"export_unexpected_runtime")
-    op=json.loads(read(BASE/"operator.json",8192))
+    op=json.loads(export_read(BASE/"operator.json",8192,"ingress_config"))
     host,source=private(op["bind"]),private(op["ai_source"])
     need(host!=source,"export_endpoint")
-    values={"ca.pem":read(BASE/"ca.pem",65536),"model.secret":read(REMOTE/"model.secret",128,True),
-            "consent.secret":read(REMOTE/"consent.secret",128,True)}
+    values={"ca.pem":export_read(BASE/"ca.pem",65536,"ca"),"model.secret":export_read(REMOTE/"model.secret",128,"model_secret",True),
+            "consent.secret":export_read(REMOTE/"consent.secret",128,"consent_secret",True)}
     for name in ("model.secret","consent.secret"):
         need(re.fullmatch(rb"[A-Za-z0-9_-]{32,128}",values[name].strip()) is not None,"export_secret_format")
     need(values["model.secret"].strip()!=values["consent.secret"].strip(),"export_secret_format")

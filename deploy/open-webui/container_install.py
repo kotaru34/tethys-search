@@ -100,6 +100,7 @@ def install(values,code,smoke_code,report):
 def main():
     report={"checkpoint":"C008OW","stage":"container","status":"owui_setup_failed"}
     try:
+        os.umask(0o077)
         try:
             report["owui_version"]=importlib.metadata.version("open-webui")
         except importlib.metadata.PackageNotFoundError:

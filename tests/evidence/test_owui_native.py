@@ -84,3 +84,27 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         r=await self.call("search",query="a",__event_emitter__=em)
         self.assertEqual(r["status"],"ok")
         self.assertEqual(em.await_count,2)
+
+    async def test_native_source_events_only_real_passage(self):
+        self.client.execute.return_value={"status":"ok","results":[{"url":"https://docs.example.org/a","title":"A","snippet":"Real passage"},
+            {"url":"javascript:evil","title":"Bad","snippet":"bad"},
+            {"url":"https://docs.example.org/a","snippet":"duplicate"},
+            {"url":"https://example.org/no-passage","title":"No excerpt"}]}
+        emitter=AsyncMock()
+        r=await self.call("search",query="a",__event_emitter__=emitter)
+        self.assertEqual(r["status"],"ok")
+        events=[x.args[0] for x in emitter.call_args_list if x.args[0]["type"]=="source"]
+        self.assertEqual(len(events),1)
+        self.assertEqual(events[0]["data"]["document"],["Real passage"])
+        self.assertEqual(events[0]["data"]["metadata"][0]["url"],"https://docs.example.org/a")
+    async def test_inline_remote_is_not_fetched(self):
+        f=types.ModuleType("open_webui.models.files")
+        f.Files=Mock()
+        conf=types.ModuleType("open_webui.config")
+        conf.UPLOAD_DIR=Path("/nonexistent")
+        conf.STORAGE_PROVIDER="local"
+        with patch.dict(sys.modules,{"open_webui.models.files":f,"open_webui.config":conf}):
+            r=await self.call("reverse_image",mode="product",__messages__=[{"role":"user","content":[
+                {"type":"image_url","image_url":{"url":"https://example.org/private.png"}}]}])
+        self.assertEqual(r["status"],"invalid_request")
+        self.client.execute.assert_not_called()

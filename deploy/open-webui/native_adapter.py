@@ -5,7 +5,6 @@ import os
 import stat
 from pathlib import Path
 from typing import Optional, Literal
-from pydantic import BaseModel, Field
 
 CONFIG_DIR = Path("/app/backend/data/tethys-search")
 MIMES = ("image/jpeg", "image/png", "image/webp")
@@ -136,6 +135,32 @@ def _native_args(operation, profile, **kwargs):
     row.update({k:v for k,v in kwargs.items() if v is not None})
     return prepare(row)
 
+def _source_events(result,operation):
+    """Emit real text passages only; no automatic browser media loads."""
+    if result.get("status") not in ("ok","partial"):
+        return []
+    if operation=="search":
+        rows=result.get("results",[])
+        candidates=[(r.get("url"),r.get("title"),r.get("snippet")) for r in rows[:8] if isinstance(r,dict)]
+    elif operation=="quick_lookup":
+        rows=result.get("evidence",[])
+        candidates=[(r.get("url"),r.get("title"),r.get("excerpt")) for r in rows[:8] if isinstance(r,dict)]
+    elif operation=="fetch":
+        candidates=[(result.get("url"),result.get("title"),result.get("markdown"))]
+    else:
+        return []
+    seen=set()
+    out=[]
+    for url,title,passage in candidates:
+        key=url_key(url)
+        if not key or key in seen or not isinstance(passage,str) or not passage.strip():
+            continue
+        seen.add(key)
+        name=title[:250] if isinstance(title,str) and title.strip() else host(url)
+        out.append({"type":"source","data":{"source":{"name":name,"id":url},
+                    "document":[passage[:1200]],"metadata":[{"source":url,"name":name,"url":url}]}})
+    return out
+
 async def _emit(emitter,description,done):
     if emitter:
         try:
@@ -217,8 +242,15 @@ class Tools:
             client=await asyncio.to_thread(_native_client)
             result=await asyncio.to_thread(client.execute,args,user=user_key,chat=chat_key,
                 attachment=data,mime=mime,allow_upload=operation=="reverse_image")
+            if __event_emitter__:
+                for event in _source_events(result,operation):
+                    try:
+                        await __event_emitter__(event)
+                    except Exception:
+                        break
             return pack(result)
         except Exception:
+            result=error("tool_unavailable","unavailable")
             return pack(result)
         finally:
             await _emit(__event_emitter__,"Tethys Search: "+str(result.get("status","unavailable")),True)

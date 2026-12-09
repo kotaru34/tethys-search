@@ -1,0 +1,39 @@
+name: Native Open WebUI tool candidate
+on:
+  push:
+    branches: [c006-c007-evidence]
+    paths:
+      - 'deploy/open-webui/**'
+      - 'src/tethys_remote/**'
+      - 'scripts/build_owui_tool.py'
+      - 'scripts/c006_c007_owui_*.py'
+      - 'tests/evidence/test_owui_*.py'
+      - '.github/workflows/owui-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run adapter/install regression
+        run: |
+          python3 -m compileall -q deploy/open-webui scripts/build_owui_tool.py scripts/c006_c007_owui_*.py tests/evidence/test_owui_*.py
+          PYTHONPATH=src python3 -m unittest discover -s tests/evidence -p 'test_owui_*.py' -v
+      - uses: actions/checkout@v4
+        with:
+          repository: open-webui/open-webui
+          ref: v0.13.4
+          path: upstream-owui
+      - name: Actual pinned schema conversion
+        run: |
+          python3 -m pip install pydantic==2.13.4 langchain-core==1.4.8
+          PYTHONPATH=src python3 scripts/c006_c007_owui_specs_fixture.py upstream-owui
+      - name: Generate import package
+        run: python3 scripts/build_owui_tool.py --out dist/owui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tethys-search-native
+          path: dist/owui/
