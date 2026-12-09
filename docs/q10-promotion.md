@@ -169,3 +169,7 @@ No production change; no raw guest logs published.
 
 The trial reached readiness with all 33 engines at runtime revision a48674058c5e45235b7793d2bb4eda655420efb0.
 Its initial CI cleanup failed only because the image entrypoint changes ownership of the bind-mounted temporary config directory. CI-only revision 4334614af12a233901636d88743bbf64542438cd runs the fixture as root, as on the guest. Both real pinned-image startup checks now pass, including the production config with Qwant Videos enabled. No actual provider requests were tested by this isolated boot fixture. Runtime command remains revision a48674058c5e45235b7793d2bb4eda655420efb0. Verify [evidence lifecycle CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930851) is green before applying. [Passing boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48422163604).
+
+## Q4d cached retry after actual live acceptance and rollback
+
+Use [C008Q4d acceptance/retry](acceptance/C008Q4d.md) instead of the earlier trial_apply command. The new script deliberately reuses the saved successful trial after verifying restored baseline and unchanged runtime source. Do not delete the original state directory. Code b1d4aed93c425d5582c7b5e1d6d4f74c58ab4193.
