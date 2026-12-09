@@ -13,7 +13,7 @@ container smoke and config persistence only after success.
 passed (12 tests, pinned upstream v0.13.4 schema conversion, one function
 14 model-visible fields); [offline CI](https://github.com/kotaru34/tethys-search/actions/runs/48431311370)
 passed; [evidence lifecycle](https://github.com/kotaru34/tethys-search/actions/runs/48431311319)
-still running at checkpoint, require success. No production mutation.
+passed (verified via GitHub Actions on 2026-12-10; all three workflows completed successfully at the exact code pin). No production mutation.
 Next: one workstation setup, import JSON through Workspace -> Tools,
 attach to Yuki, disable duplicate built-in web search for that model/chat,
 verify actual native function calls and attachments. Q10 server pins
@@ -39,7 +39,7 @@ Actual toolkit/native registration remains pending receipt.
 Independent Q11 revision `c7288aba525bf87babf681cfd1ab96fcdb71c24a`: Science/News/Packages/Community
 disposable candidate, bounded Reddit web references, Lens consent
 structural diagnostics and local HTML/HAR exposure audit.
-[Q11 research](docs/q11-research-candidate.md), [pinned image boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48427924904) passed.
+[Q11 research](docs/q11-research-candidate.md), [pinned image boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48427924904) passed. [Q11 evidence lifecycle](https://github.com/kotaru34/tethys-search/actions/runs/48427923436) and [offline CI](https://github.com/kotaru34/tethys-search/actions/runs/48427923698) also completed successfully at the exact Q11 pin; still not deployed.
 No live Q11/Lens trial, browser packet acceptance, or production
 promotion. Defer guest command until client receipt. Browser visual
 UI and external Private/Tor acceptance still pending.
