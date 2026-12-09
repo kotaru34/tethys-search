@@ -63,7 +63,17 @@ def rank(rows,query,limit=10,*,category="standard"):
     anchor=next((x for x in re.findall(r"[^\W_]+",query.casefold()) if x in q),"")
     def anchored(item):
         providers=item[1].get("engines",[])
-        return (len(anchor)>=6 and anchor in item[2] and len(q&(item[2]|item[3]))>=2
+        # Mild inflection tolerance only for this guard, not model IDs or
+        # general ranking. A second query term must share an exact token
+        # or an alphabetic prefix of at least five characters.
+        others=q-{anchor}
+        evidence=item[2]|item[3]
+        extra=bool(others&evidence) or any(
+            x.isalpha() and y.isalpha() and min(len(x),len(y))>=5
+            and (x.startswith(y) or y.startswith(x))
+            for x in others for y in evidence
+        )
+        return (len(anchor)>=6 and anchor in item[2] and extra
                 and isinstance(providers,list) and len({e for e in providers if isinstance(e,str)})>=2)
     selected=[]
     counts=Counter()
