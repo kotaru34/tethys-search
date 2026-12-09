@@ -2,7 +2,7 @@
 
 Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
 
-**Status:** Q10 Standard production promoted and accepted at b1d4aed; browser text/image/video manually tested by operator. CSE, DDG, Seznam, Yahoo, image and video pools active; local/TLS C008, Web Fetch, Quick Lookup and PDF accepted. [C008Y toolkit](docs/c008-yuki-toolkit.md) prepared for actual AI-host smoke and native integration. [Q11 candidate](docs/q11-research-candidate.md) is not deployed. Private/Tor external acceptance, Lens and browser visual upload/privacy remain pending. See [CHECKPOINT.md](CHECKPOINT.md).
+**Status:** Q10 Standard production promoted and accepted at b1d4aed; browser text/image/video manually tested by operator. CSE, DDG, Seznam, Yahoo, image and video pools active; local/TLS C008, Web Fetch, Quick Lookup and PDF accepted. [C008OW native Open WebUI Tool](docs/c008-open-webui-native.md) is the primary Yuki integration; all three exact-pin CI workflows passed, actual Open WebUI container smoke and UI registration are pending. The historical C008Y shell setup is superseded. [Q11 candidate](docs/q11-research-candidate.md) passed its three exact-pin CI workflows but is not deployed. Private/Tor external acceptance, Lens and browser visual upload/privacy remain pending. See [CHECKPOINT.md](CHECKPOINT.md).
 
 ## Goals
 
