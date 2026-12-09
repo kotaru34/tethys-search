@@ -1,3 +1,26 @@
+# C008OW — native Open WebUI Tool and interactive installation candidate
+
+Date: 2026-12-10 Europe/Berlin. Operator's C008Y shell setup failed
+at search_export; user clarified preference for native Open WebUI.
+Primary integration now native Python Workspace Tool; no MCP server
+or shell invocation by model. Code `f715d04d3460b1fc76609f1b40d54e3e7cc0692f`.
+[Runbook](docs/c008-open-webui-native.md). One shared search_web
+function, native PDF/inline image attachment adapter, status/source
+events, deterministic import JSON. Interactive workstation SSH/SCP
+through existing admin connections, normal sudo, actual open-webui
+container smoke and config persistence only after success.
+[Native CI](https://github.com/kotaru34/tethys-search/actions/runs/48431311666)
+passed (12 tests, pinned upstream v0.13.4 schema conversion, one function
+14 model-visible fields); [offline CI](https://github.com/kotaru34/tethys-search/actions/runs/48431311370)
+passed; [evidence lifecycle](https://github.com/kotaru34/tethys-search/actions/runs/48431311319)
+still running at checkpoint, require success. No production mutation.
+Next: one workstation setup, import JSON through Workspace -> Tools,
+attach to Yuki, disable duplicate built-in web search for that model/chat,
+verify actual native function calls and attachments. Q10 server pins
+and Q11 candidates unchanged. Historical shell setup superseded.
+
+## Prior checkpoint
+
 # C008Y / C008Q11 — Yuki client ready for actual host test; expanded search candidate
 
 Date: 2026-12-09. Operator additionally reports positive manual text,

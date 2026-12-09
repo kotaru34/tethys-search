@@ -93,3 +93,14 @@ pools rather than querying every provider. Prefer native SearXNG adapters,
 short-lived in-memory/session state, bounded concurrency and response sizes,
 no additional always-on services, no extra LLM and no automatic full-page
 or video fetch per hit. Do not retry refusals without a new hypothesis.
+
+
+## Yuki integration choice (operator-approved, 2026-12-10)
+
+Prefer a native Open WebUI Workspace Python Tool with one shared search_web
+function for Yuki's normal chat. Shell toolkit is a fallback/library, not
+the primary model interface. MCP may be a later client for other agents;
+no additional MCP daemon merely to integrate the existing WebUI. Use
+actual current chat attachments and native reserved arguments, no model
+filesystem paths. Keep unrelated tools/model settings intact, avoid
+colliding built-in web search, and validate from the actual WebUI namespace.

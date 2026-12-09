@@ -1,3 +1,5 @@
+> **Superseded as primary integration (2026-12-10):** The operator's C008Y export failed before AI host setup and the preferred integration is native Open WebUI. Use [C008OW runbook](c008-open-webui-native.md). Keep this shell client as reusable fallback/library; do not rerun this historical setup for Yuki.
+
 # C008Y — Yuki client toolkit candidate
 
 Date: 2026-12-09. Operator reported successful manual browser text,
