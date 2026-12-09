@@ -1,3 +1,5 @@
+> **Current state (2026-12-09):** Q10 promotion succeeded at b1d4aed. See [C008Q4e production acceptance](acceptance/C008Q4e.md). The trial/apply and retry commands below are historical; do not run them again on the accepted installation. Preserve both backup directories.
+
 # C008Q4 — Q10 shared quality migration candidate (2026-12-09)
 
 Code revision: `08e7d7b5acdde3a14b6df22e852ef17f09ff6573`. Implementation committed; no production
