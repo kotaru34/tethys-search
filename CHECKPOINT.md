@@ -1,3 +1,26 @@
+# C008OW1 — real Open WebUI container smoke accepted; chat registration pending
+
+Date: 2026-12-10 Europe/Berlin. Operator receipt at exact native code
+`f715d04d3460b1fc76609f1b40d54e3e7cc0692f`: export_ready,
+owui_client_ready, configured=true, owui_workstation_ready, AI temporary
+directory removed. All 8/8 container checks passed: tech (5 results,
+2126 ms), image (3, 1948 ms), video (3 indexed results and 3 page
+references, 3204 ms), lookup (1 evidence passage, 5011 ms), fetch
+(HTTP 200, 5718 ms), synthetic PDF (1 page), Private blocked, Tor blocked.
+Generated tool SHA-256 e95f2a217dae2a4e3ee9d5c7e4fbc27546b92c0f4b9346e09b1e11e2e155e139.
+Actual package metadata version reported unknown; verify UI version,
+not a proven mismatch. No real chat call, actual DB-backed PDF attachment,
+or visual upload yet. Operator evidence, no independent Sentinel verification.
+No Search VM mutation; accepted runtime pins unchanged. Do not rerun
+installer for this successful receipt. Next: import
+owui-import/tethys_search.json, attach Tethys Search to Yuki with Native
+function calling, disable duplicate built-in web search only, verify
+real chat calls, source/status events and attachments per
+[runbook](docs/c008-open-webui-native.md). Q11 remains a separate
+CI-passed candidate; defer live trial until native chat acceptance.
+
+## Prior checkpoint
+
 # C008OW — native Open WebUI Tool and interactive installation candidate
 
 Date: 2026-12-10 Europe/Berlin. Operator's C008Y shell setup failed
