@@ -52,6 +52,26 @@ def execute(request,args,*,fetch_document=None):
                          "candidate_count":len(rows),"returned_count":len(results)}
             if rows and not results:
                 result["status"]="insufficient"
+            if category=="video":
+                from .video import needs_page_discovery,page_references,requested_site,within_site
+                site=requested_site(q)
+                if site:
+                    result["results"]=[r for r in results if within_site(r["url"],site)]
+                    result["returned_count"]=len(result["results"])
+                # Only when the dedicated result set is weak. No fallback
+                # across profiles, no automatic fetch or playback.
+                if needs_page_discovery(rows,q) and not meta.get("blocked_engines") and budget>=2000:
+                    refs=page_references(request,q,params["language"],min(5,limit))
+                    used={r["url"] for r in result["results"]}
+                    refs=[r for r in refs if r["url"] not in used]
+                    # Respect the overall character budget, not just per-list.
+                    while refs and len(json.dumps(result["results"]+refs,ensure_ascii=False,separators=(",",":")))>budget:
+                        refs.pop()
+                    result["video_page_references"]=refs
+                    if refs and not result["results"]:
+                        result["status"]="partial"
+                if not result["results"] and not result.get("video_page_references") and result["status"]=="ok":
+                    result["status"]="insufficient"
             if market:
                 result.update(market=market,result_kind="market_references",identity_verified=False,availability_verified=False)
             return result

@@ -30,3 +30,29 @@ class VideoTests(unittest.TestCase):
         self.assertTrue(youtube("https://www.youtube.com/watch?v=x"))
         self.assertTrue(youtube("https://youtu.be/x"))
         self.assertFalse(youtube("https://youtube.com.example.org/video"))
+
+    def test_video_fallback_separate_unverified_and_scoped(self):
+        import json
+        from tethys_quality.api import execute
+        from unittest.mock import Mock
+        clip={"url":"https://youtube.com/watch?v=other","title":"Unrelated","engine":"youtube"}
+        page={"url":"https://www.reddit.com/r/cats/comments/abc","title":"Cat knocking over glass","engine":"google cse"}
+        other={"url":"https://reddit.com.evil.example/cats","title":"Cat knocking over glass","engine":"google cse"}
+        def response(rows):
+            return 200,"application/json",json.dumps({"results":rows,"unresponsive_engines":[]}).encode()
+        request=Mock(side_effect=[response([clip]),response([page,other])])
+        r=execute(request,{"operation":"search","category":"video","query":"site:reddit.com cat knocking over glass","profile":"standard"})
+        self.assertEqual(r["status"],"partial")
+        self.assertEqual(r["results"],[])
+        self.assertEqual(len(r["video_page_references"]),1)
+        self.assertEqual(r["video_page_references"][0]["result_kind"],"video_page_reference")
+        self.assertEqual(request.call_count,2)
+    def test_video_healthy_no_fallback(self):
+        import json
+        from tethys_quality.api import execute
+        from unittest.mock import Mock
+        rows=[{"url":"https://youtube.com/watch?v="+str(i),"title":"BGP tutorial","engine":"youtube"} for i in range(3)]
+        req=Mock(return_value=(200,"application/json",json.dumps({"results":rows,"unresponsive_engines":[]}).encode()))
+        r=execute(req,{"operation":"search","category":"video","query":"BGP tutorial"})
+        self.assertEqual(r["status"],"ok")
+        req.assert_called_once()
