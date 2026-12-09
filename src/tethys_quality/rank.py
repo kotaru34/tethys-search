@@ -111,7 +111,7 @@ def compact_rows(rows,query,limit=10,*,category="standard",max_chars=12000):
     import json
     selected=[]
     for row in rank(rows,query,limit,category=category):
-        item={k:row[k] for k in ("url","title","snippet","engines","image_url","profile","market","identity_verified","availability_verified") if k in row}
+        item={k:row[k] for k in ("url","title","snippet","engines","image_url","profile","market","identity_verified","availability_verified","result_kind","playback_verified","author","length","duration","publishedDate") if k in row}
         if isinstance(item.get("title"),str):
             item["title"]=item["title"][:300]
         if isinstance(item.get("snippet"),str):

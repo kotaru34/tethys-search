@@ -4,19 +4,20 @@ No live settings change; only public Standard probes may use this policy.
 import re
 import unicodedata
 
-WEB=("duckduckgo","seznam","yahoo")
+WEB=("duckduckgo","seznam","yahoo","google cse")
 POOLS={
     "standard":WEB+("wikipedia","wikidata"),
     "wiki":("wikipedia","wikidata"),
     "git":("github",),
     "tech":WEB+("github","stackoverflow","arch linux wiki"),
-    "image":("bing images",),
-    "video":("youtube","bing videos"),
+    "image":("bing images","google cse images"),
+    "video":("youtube",),
 }
 NATIVE={"standard":"general","wiki":"wiki","git":"repos","tech":"it","image":"images","video":"videos"}
 # Explicit opt-in; disabled-by-default remains loaded for controlled probes.
-EXPERIMENTS=("google","google cse","google cse images","fynd","mwmbl","bing","brave",
-             "duckduckgo images","duckduckgo videos","duckduckgo web")
+VIDEO_EXPERIMENTS=("google videos","qwant videos","bing videos","duckduckgo videos","dailymotion","vimeo","sepiasearch","wikicommons.videos","mediathekviewweb")
+EXPERIMENTS=("google","fynd","mwmbl","bing","brave",
+             "duckduckgo images","duckduckgo web",*VIDEO_EXPERIMENTS)
 EXTRA=("tineye","arxiv","openstreetmap","bing news","duckduckgo news")
 ALL_ENGINES=tuple(dict.fromkeys((*[e for p in POOLS.values() for e in p],*EXPERIMENTS,*EXTRA)))
 LANGUAGES=("auto","all","en","en-US","en-GB","de","de-DE","de-AT","uk","pl","cs","fr","es","it","ja","ru")
@@ -75,7 +76,7 @@ def engine_overrides():
         rows.setdefault(name,{"name":name}).update(kw)
     for name in ALL_ENGINES:
         setrow(name,disabled=name in EXPERIMENTS or name=="tineye",inactive=False)
-    for name,weight in zip(WEB,(1.0,1.0,0.65)):
+    for name,weight in zip(WEB,(1.0,1.0,0.65,0.85)):
         setrow(name,weight=weight,categories=["general","web","it"])
     for name in ("wikipedia","wikidata"):
         setrow(name,categories=["general","wiki"],display_type=["infobox","list"],weight=1.0)
@@ -83,13 +84,16 @@ def engine_overrides():
     setrow("github",categories=["it","repos"])
     setrow("google",weight=1.0,categories=["general","web","it"])
     setrow("google cse",weight=0.85,categories=["general","web","it"])
+    setrow("google cse images",categories=["images"],weight=1.0)
+    for name in VIDEO_EXPERIMENTS:
+        setrow(name,categories=["videos"])
     setrow("fynd",weight=0.65,categories=["general","web","it"])
     setrow("mwmbl",weight=0.55,categories=["general","web","it"])
     # Media health is independent of Bing Web.
     setrow("bing",weight=0.35,categories=["general","web","it"])
     return list(rows.values())
 
-def trial_settings(secret,*,live=False):
+def trial_settings(secret):
     """JSON is valid YAML. Explicit trial allowlist, no production promotion.
     Listener bound to loopback inside disposable container; no host ports.
     """
@@ -110,3 +114,13 @@ def trial_settings(secret,*,live=False):
         "categories_as_tabs":dict.fromkeys(("general","images","videos","wiki","it","repos","news","map","science")),
         "engines":engine_overrides(),
     }
+
+def production_settings():
+    """Only candidate Standard app settings; keep compose env secret,
+    container listen defaults, network and ingress unchanged. No I/O.
+    """
+    cfg=trial_settings("a"*64)
+    cfg["general"]["instance_name"]="Tethys Search"
+    for key in ("secret_key","bind_address","port"):
+        del cfg["server"][key]
+    return cfg

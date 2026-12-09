@@ -279,6 +279,8 @@ def main():
                 stage="quality"
                 loaded=set(details["loaded_engines"])
                 report["probes"]["quality"]=query_batch(baseline_request,trial.request,loaded)
+                from tethys_quality.video import probe as video_probe
+                report["probes"]["video"]=video_probe(trial.request,loaded)
                 from tethys_quality.api import execute
                 api=execute(trial.request,{"operation":"search","query":"FRRouting BGP","category":"tech","language":"en","max_results":5})
                 report["probes"]["api"]={"status":api.get("status"),"returned_count":len(api.get("results",[])),"language":api.get("language")}

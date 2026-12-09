@@ -72,6 +72,9 @@ def normalize(payload,allowed,category="standard",market=None):
              "engines":sorted(names),"profile":"standard"}
         if image:
             row["image_url"]=image
+        if category=="video":
+            from .video import metadata
+            row.update(metadata(hit))
         if market:
             row.update(market=market,identity_verified=False,availability_verified=False)
         rows.append(row)
@@ -148,7 +151,7 @@ def query_batch(baseline,trial,loaded):
     # Do not retry CAPTCHA or other refusal. Only Google/CSE are new to this
     # run; independent media and Fynd are optional candidate experiments.
     probe_case=CASES[0]
-    for engine in ("google","google cse","fynd","mwmbl","seznam","yahoo","google cse images"):
+    for engine in ("google cse","google cse images","fynd","mwmbl","seznam","yahoo"):
         if engine not in loaded:
             out["providers"][engine]={"status":"not_loaded"}
             continue
@@ -157,7 +160,7 @@ def query_batch(baseline,trial,loaded):
         out["providers"][engine]=r
         blocked.update(r.get("blocked_engines",[]))
         time.sleep(0.5)
-    eligible=[e for e in ("google","google cse","fynd") if e not in blocked and out["providers"].get(e,{}).get("native_target_rank") is not None][:1]
+    eligible=[e for e in ("fynd",) if e not in blocked and out["providers"].get(e,{}).get("native_target_rank") is not None][:1]
     out["experimental_addition"]=eligible
     for case in CASES:
         label,q,cat,lang,_,_=case
