@@ -60,3 +60,20 @@ class RankTests(unittest.TestCase):
               hit("https://example.com/a?var=2","A")]
         self.assertEqual(len(rank(rows,"A")),2)
         self.assertIn("utm_source",rows[0]["url"])
+
+    def test_entity_anchor_preserves_native_utility(self):
+        a=hit("https://loe.lviv.ua/","Подати показник для побутових клієнтів — Львівобленерго")
+        a["engines"]=["duckduckgo","google cse","yahoo"]
+        b=hit("https://lez.com.ua/","Передати показники лічильника — Львівенергозбут")
+        self.assertEqual(rank([a,b],"Львівобленерго передати показники лічильника")[0],a)
+    def test_model_suffix_not_equivalent(self):
+        a=hit("https://images.nvidia.com/v100s.pdf","NVIDIA Tesla V100S Datasheet")
+        b=hit("https://example.org/v100","NVIDIA Tesla V100 PCIe 32 GB Specs")
+        self.assertEqual(rank([a,b],"NVIDIA Tesla V100 PCIe 32 GB datasheet")[0],b)
+        self.assertEqual(len(rank([a,b],"NVIDIA Tesla V100 PCIe 32 GB datasheet")),2)
+    def test_repeated_document_title_soft_penalty(self):
+        a=hit("https://docs.example.org/latest/bgp","BGP configuration documentation")
+        b=hit("https://docs.example.org/stable/bgp","BGP configuration documentation")
+        c=hit("https://other.example.org/bgp","BGP configuration documentation")
+        rows=rank([a,b,c],"BGP configuration documentation")
+        self.assertEqual(rows,[a,c,b])
