@@ -25,13 +25,23 @@ def boot(image,settings,expected,production=False):
         t=Trial(None,path)
         t.created=True
         try:
-            t.id=out("docker","run","-d","--pull","never","--name",t.name,
+            started=call("docker","run","-d","--pull","never","--name",t.name,
                 "--label","org.tethys.quality-trial="+t.tag,"--network","none",
                 "--memory","1024m","--memory-swap","1024m","--cpus","1.5","--pids-limit","192",
                 "--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1",
                 "--env","SEARXNG_BIND_ADDRESS="+("0.0.0.0" if production else "127.0.0.1"),
                 "--env","SEARXNG_PORT=8080","--env","SEARXNG_SECRET="+secrets.token_hex(32),
-                "--mount","type=bind,src="+str(conf)+",dst=/etc/searxng",image,timeout=60)
+                "--mount","type=bind,src="+str(conf)+",dst=/etc/searxng",image,timeout=60,check=False)
+            if started.returncode:
+                # CI-only synthetic paths and ephemeral configuration; this
+                # is never used on the operator guest. Surface runtime error.
+                print("CI Docker startup error:",started.stderr.decode("utf-8","replace")[-4096:],flush=True)
+                try:
+                    print("CI Docker state error:",t.inspect()["State"]["Error"][:4096],flush=True)
+                except Exception:
+                    pass
+                raise RuntimeError("ci_docker_start_failed")
+            t.id=started.stdout.decode().strip()
             t.python=out("docker","exec",t.name,"/bin/sh","-c","command -v python3 || command -v python")
             for _ in range(45):
                 require(t.inspect()["State"]["Running"],"boot_container_exited")
