@@ -107,3 +107,32 @@ def page_references(request,query,lang,limit=5):
         return [r|{"result_kind":"video_page_reference","playback_verified":False} for r in refs]
     except (OSError,ValueError,TypeError,RuntimeError,KeyError):
         return []
+
+
+def recommend_pool(report):
+    """Conservative selection: actually returned a topical non-YouTube
+    result in a composite, never an engine reported blocked/failed.
+    This is still a small sample, not a long-term provider guarantee.
+    """
+    if not isinstance(report,dict):
+        return []
+    chosen=report.get("comparison_pool",[])
+    providers=report.get("providers",{})
+    composites=report.get("composites",{})
+    blocked={e for r in composites.values() if isinstance(r,dict) for e in r.get("blocked_engines",[])}
+    names=[]
+    for name in chosen:
+        if name not in FIRST or name in blocked or providers.get(name,{}).get("status")!="ok":
+            continue
+        for label,q,_ in CASES:
+            site=requested_site(q)
+            rows=composites.get(label,{}).get("native_top5",[])
+            if any(name in r.get("engines",[]) and isinstance(r.get("host"),str)
+                   and not youtube("https://"+r["host"])
+                   and (not site or within_site("https://"+r["host"],site))
+                   and relevance(r,q)>=0.5 for r in rows):
+                names.append(name)
+                break
+        if len(names)>=2:
+            break
+    return names

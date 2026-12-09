@@ -115,12 +115,31 @@ def trial_settings(secret):
         "engines":engine_overrides(),
     }
 
-def production_settings():
+def production_settings(video_engines=()):
     """Only candidate Standard app settings; keep compose env secret,
     container listen defaults, network and ingress unchanged. No I/O.
     """
+    if not isinstance(video_engines,(list,tuple)) or len(video_engines)>2 or len(set(video_engines))!=len(video_engines) or any(e not in VIDEO_EXPERIMENTS for e in video_engines):
+        raise ValueError("invalid_video_pool")
     cfg=trial_settings("a"*64)
+    for row in cfg["engines"]:
+        if row["name"] in video_engines:
+            row["disabled"]=False
     cfg["general"]["instance_name"]="Tethys Search"
     for key in ("secret_key","bind_address","port"):
         del cfg["server"][key]
     return cfg
+
+def installed_video_pool(config):
+    """The trusted operator reads the existing generated Standard YAML/JSON.
+    Do not derive provider admission from model arguments or arbitrary cookies.
+    """
+    if not isinstance(config,dict) or not isinstance(config.get("engines"),list):
+        raise ValueError("invalid_installed_settings")
+    extras=[r["name"] for r in config["engines"] if isinstance(r,dict)
+            and r.get("name") in VIDEO_EXPERIMENTS and r.get("disabled") is False]
+    # Compare exactly the generated configuration, so the operator does not
+    # accidentally adopt a hand-edited/unreviewed pool.
+    if config!=production_settings(extras):
+        raise ValueError("invalid_installed_settings")
+    return POOLS["video"]+tuple(extras)

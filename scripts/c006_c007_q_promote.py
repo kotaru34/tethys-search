@@ -194,7 +194,9 @@ def configure(c,revision,meta,cfg,manifest):
     atomic(CONFIG,new_cfg)
     atomic(MANIFEST,new_manifest)
     settings=c.base.STATE/"core-config/settings.yml"
-    atomic(settings,canonical(production_settings()),mode=meta["settings_mode"],uid=meta["settings_uid"],gid=meta["settings_gid"])
+    candidate=canonical(production_settings(meta.get("video_pool",[])))
+    require(sha(candidate)==meta["candidate_sha"],"candidate_settings_mismatch")
+    atomic(settings,candidate,mode=meta["settings_mode"],uid=meta["settings_uid"],gid=meta["settings_gid"])
     restart_core(c)
 
 def restore(c,meta,cfg,manifest):
@@ -204,6 +206,9 @@ def restore(c,meta,cfg,manifest):
     clean_repo(LOCAL,current)
     settings=c.base.STATE/"core-config/settings.yml"
     require(sha(read_regular(settings)) in (meta["original_sha"],meta["candidate_sha"]),"settings_drift")
+    expected_cfg=canonical(json.loads(cfg)|{"revision":meta["new_revision"]})
+    expected_manifest=canonical(json.loads(manifest)|{"revision":meta["new_revision"],"config_sha256":sha(expected_cfg)})
+    require(read_regular(CONFIG) in (cfg,expected_cfg) and read_regular(MANIFEST) in (manifest,expected_manifest),"local_manifest_drift")
     pause(c)
     with c.lock():
         idle(c)
@@ -232,6 +237,8 @@ def probe(c,revision,meta):
     r=local.client(local.MODEL,"execute",row,user)
     require(r.get("ranking")=="shared_q10" and r.get("language")=="en" and len(r.get("results",[]))>0,"new_api_failed")
     probes["new_api"]={"status":r["status"],"results":len(r["results"]),"language":r["language"],"engines":sorted({e for x in r["results"] for e in x.get("engines",[])})}
+    r=local.client(local.MODEL,"execute",row|{"category":"video","query":"FRRouting BGP tutorial"},user+"_video")
+    probes["video"]={"status":r.get("status"),"results":len(r.get("results",[])),"page_references":len(r.get("video_page_references",[])),"engines":sorted({e for x in r.get("results",[]) for e in x.get("engines",[])})}
     # Reuse existing TLS smoke through the already installed remote ingress.
     # No credential output or network-policy mutation.
     import c006_c007_remote_install as remote
@@ -262,8 +269,10 @@ def main():
         c=batch.trusted_candidate(args.revision)
         if args.action=="rollback":
             meta,cfg,manifest=state()
+            require(meta["new_revision"]==args.revision,"revision_mismatch")
             restore(c,meta,cfg,manifest)
             report["status"]="rolled_back"
+            atomic(BACKUP/"rollback.json",canonical(report),mode=0o600,uid=0,gid=0)
         else:
             require(not BACKUP.exists(),"migration_state_exists")
             meta,old,cfg,manifest=snapshot(c,args.revision)
@@ -275,6 +284,10 @@ def main():
             trial=json.loads(p.stdout)
             report["trial"]=trial
             require(p.returncode==0 and validate_trial(trial,args.revision),"trial_not_accepted")
+            from tethys_quality.video import recommend_pool
+            meta["video_pool"]=recommend_pool(trial["probes"].get("video",{}))
+            meta["candidate_sha"]=sha(canonical(production_settings(meta["video_pool"])))
+            report["video_pool"]=["youtube",*meta["video_pool"]]
             stage="backup"
             save_state(meta,old,cfg,manifest,trial)
             stage="maintenance"
@@ -295,6 +308,7 @@ def main():
             report["status"]="standard_quality_promoted_optional_providers_review_pending"
             atomic(BACKUP/"result.json",canonical(report),mode=0o600,uid=0,gid=0)
     except (Exception,KeyboardInterrupt) as exc:
+        report["status"]="promotion_failed"
         report["failed_stage"]=stage
         report["error_type"]=type(exc).__name__
         report["error"]="promotion_stage_failed"

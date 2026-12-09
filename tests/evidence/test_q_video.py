@@ -56,3 +56,21 @@ class VideoTests(unittest.TestCase):
         r=execute(req,{"operation":"search","category":"video","query":"BGP tutorial"})
         self.assertEqual(r["status"],"ok")
         req.assert_called_once()
+
+    def test_select_only_evidenced_non_youtube_provider(self):
+        from tethys_quality.video import recommend_pool
+        from tethys_quality.policy import installed_video_pool
+        p={"comparison_pool":["qwant videos","vimeo"],"providers":{"qwant videos":{"status":"ok"},"vimeo":{"status":"ok"}},
+           "composites":{"community":{"native_top5":[{"host":"reddit.com","title":"Cat knocking over glass video","engines":["qwant videos"]},
+                         {"host":"youtube.com","title":"Cat knocking over glass video","engines":["vimeo"]}],"blocked_engines":[]}}}
+        self.assertEqual(recommend_pool(p),["qwant videos"])
+        cfg=production_settings(recommend_pool(p))
+        self.assertEqual(installed_video_pool(cfg),("youtube","qwant videos"))
+        cfg["server"]["image_proxy"]=True
+        with self.assertRaises(ValueError):
+            installed_video_pool(cfg)
+    def test_blocked_provider_not_selected(self):
+        from tethys_quality.video import recommend_pool
+        p={"comparison_pool":["qwant videos"],"providers":{"qwant videos":{"status":"ok"}},
+           "composites":{"community":{"native_top5":[{"host":"reddit.com","title":"Cat knocking over glass video","engines":["qwant videos"]}],"blocked_engines":["qwant videos"]}}}
+        self.assertEqual(recommend_pool(p),[])

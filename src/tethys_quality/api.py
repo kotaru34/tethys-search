@@ -8,7 +8,7 @@ from .rank import compact_rows,rank
 from tethys_evidence.lookup import lookup
 from tethys_evidence.lookup_ingest import structured_rows,wiki_entity
 
-def execute(request,args,*,fetch_document=None):
+def execute(request,args,*,fetch_document=None,video_engines=None):
     if not isinstance(args,dict) or args.get("operation") not in ("search","quick_lookup"):
         return {"status":"invalid_request","error":"invalid_operation"}
     profile=args.get("profile","standard")
@@ -36,6 +36,11 @@ def execute(request,args,*,fetch_document=None):
         if op=="quick_lookup" and category in ("image","video"):
             raise ValueError("invalid_lookup_category")
         params=fields(q,category,args.get("language","auto"),market)
+        if category=="video" and video_engines is not None:
+            from .policy import VIDEO_EXPERIMENTS
+            if not isinstance(video_engines,tuple) or not 1<=len(video_engines)<=3 or video_engines[0]!="youtube" or len(set(video_engines))!=len(video_engines) or any(e not in VIDEO_EXPERIMENTS for e in video_engines[1:]):
+                raise ValueError("invalid_video_pool")
+            params["engines"]=",".join(video_engines)
     except (ValueError,TypeError,KeyError):
         return {"status":"invalid_request","error":"invalid_search_arguments"}
     try:
@@ -43,7 +48,7 @@ def execute(request,args,*,fetch_document=None):
         if status!=200 or mime!="application/json":
             raise ValueError("search_response")
         payload=json.loads(raw)
-        allowed=set(WEB if market else POOLS[category])
+        allowed=set(video_engines if category=="video" and video_engines is not None else WEB if market else POOLS[category])
         rows,meta=normalize(payload,allowed,category,market)
         if op=="search":
             results=compact_rows(rows,q,limit,category=category,max_chars=budget)

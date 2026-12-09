@@ -201,7 +201,11 @@ def visual_search(row):
 
 def search_live(row):
     from tethys_quality.api import execute
-    return execute(c.base.smoke.request,dict(row,operation="search"))
+    video_engines=None
+    if row.get("category")=="video":
+        from tethys_quality.policy import installed_video_pool
+        video_engines=installed_video_pool(json.loads((c.base.STATE/"core-config/settings.yml").read_bytes()))
+    return execute(c.base.smoke.request,dict(row,operation="search"),video_engines=video_engines)
 
 def lookup_live(row):
     if "category" in row:

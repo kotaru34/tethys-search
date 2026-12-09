@@ -447,7 +447,7 @@ def merge_visual(results,mode,hint="",max_results=10):
         trace=result.get("http_trace")
         if isinstance(trace,list):
             events=[]
-            for e in trace[:4]:
+            for e in trace[:8]:
                 if not isinstance(e,dict) or e.get("method") not in ("GET","POST") or type(e.get("http_status")) is not int:
                     continue
                 event={"method":e["method"],"http_status":e["http_status"]}
