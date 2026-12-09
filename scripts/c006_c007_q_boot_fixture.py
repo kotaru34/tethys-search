@@ -28,7 +28,7 @@ def boot(image,settings,expected,production=False):
             started=call("docker","run","-d","--pull","never","--name",t.name,
                 "--label","org.tethys.quality-trial="+t.tag,"--network","none",
                 "--memory","1024m","--memory-swap","1024m","--cpus","1.5","--pids-limit","192",
-                "--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1",
+                "--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=2",
                 "--env","SEARXNG_BIND_ADDRESS="+("0.0.0.0" if production else "127.0.0.1"),
                 "--env","SEARXNG_PORT=8080","--env","SEARXNG_SECRET="+secrets.token_hex(32),
                 "--mount","type=bind,src="+str(conf)+",dst=/etc/searxng",image,timeout=60,check=False)

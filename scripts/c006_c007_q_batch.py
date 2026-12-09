@@ -120,7 +120,7 @@ class Trial:
         self.id=out("docker","run","-d","--pull","never","--name",self.name,
             "--label","org.tethys.quality-trial="+self.tag,"--network",self.network,
             "--memory","1024m","--memory-swap","1024m","--cpus","1.5","--pids-limit","192",
-            "--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1","--env","SEARXNG_BIND_ADDRESS=127.0.0.1",
+            "--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=2","--env","SEARXNG_BIND_ADDRESS=127.0.0.1",
             "--env","SEARXNG_PORT=8080","--mount","type=bind,src="+str(conf)+",dst=/etc/searxng",
             image,timeout=60)
         row=self.inspect()
