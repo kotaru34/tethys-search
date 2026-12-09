@@ -1,6 +1,6 @@
 # C008Q4 — Q10 shared quality migration candidate (2026-12-09)
 
-Code revision: `60039b641831c48d3482780f80d00482f2d895aa`. Implementation committed; no production
+Code revision: `08e7d7b5acdde3a14b6df22e852ef17f09ff6573`. Implementation committed; no production
 deployment or new live provider result yet. C008Q3 guest evidence is
 the basis for moving Google CSE and CSE Images into candidate defaults.
 User explicitly approved ordinary provider consent, broad video discovery,
@@ -71,7 +71,7 @@ nonempty API result. Failure before mutation preserves old installation.
 
 ```bash
 cd /opt/tethys-search-q
-REV=60039b641831c48d3482780f80d00482f2d895aa
+REV=08e7d7b5acdde3a14b6df22e852ef17f09ff6573
 sudo git fetch origin c006-c007-evidence &&
 sudo git checkout --detach "$REV" &&
 test "$(sudo git rev-parse HEAD)" = "$REV" &&
@@ -101,7 +101,7 @@ This does not mean Lens/video experiments succeeded. Report whole JSON.
 Explicit rollback (only if needed, not another routine command):
 ```bash
 cd /opt/tethys-search-q
-sudo python3 -B scripts/c006_c007_q_promote.py rollback --revision 60039b641831c48d3482780f80d00482f2d895aa
+sudo python3 -B scripts/c006_c007_q_promote.py rollback --revision 08e7d7b5acdde3a14b6df22e852ef17f09ff6573
 ```
 
 Keep /opt/tethys-search C005 pin and /opt/tethys-search-transport
@@ -120,7 +120,7 @@ historical receipts.
 The focused quality suite and pinned merge check passed at f64e3ee.
 Full evidence discovery failed at that revision because importing the
 new migration script inserted tests/ before tests/evidence and both
-have a test_search_quality module. Corrected path order at 60039b641831c48d3482780f80d00482f2d895aa
+have a test_search_quality module. Corrected path order at 08e7d7b5acdde3a14b6df22e852ef17f09ff6573
 and added atomic write regression. Final CI status must be checked
 for that exact revision. The migration itself has unit gates, not a
 full real production lifecycle fixture. Actual SearXNG restart and
@@ -129,3 +129,27 @@ browser thumbnail packet/privacy tests, Chromium fallback, AI-host
 harness integration, extended science/news/packages/community policy
 and external Private/Tor acceptance remain open. No live Lens success
 claimed and no production installation performed by agent.
+
+
+## Q4a startup correction
+
+The operator trial failed at HTML readiness before mutation on the original
+60039b6 code. C005 before and after and temporary container removal passed.
+The original image had no retained logs, so the exact guest stack trace was
+not available. Code inspection identified an orphan Qwant network reference
+in the whitelist; pinned upstream network.initialize resolves references even
+when the engine is disabled. See:
+- https://github.com/searxng/searxng/blob/8db8dcca1d56edcc537a5094384b6d32fa264ae4/searx/settings.yml
+- https://github.com/searxng/searxng/blob/8db8dcca1d56edcc537a5094384b6d32fa264ae4/searx/network/network.py
+- https://github.com/searxng/searxng/blob/8db8dcca1d56edcc537a5094384b6d32fa264ae4/searx/settings_loader.py
+
+The initial proposed engine.network={} override failed the actual upstream
+merge because an empty mapping recursively merges into the old scalar.
+Explicit outgoing.networks.qwant={} now provides a default HTTP network
+client with no new egress or host network. Added a general named network
+dependency check and actual pinned Docker image startup with trial and
+production config, no published port or live provider probes. Guest trial
+uses bounded temporary local logs rather than --rm/log-driver none, checks
+container state, reports fixed sanitized diagnostic codes before removing
+only its own container. No raw logs, credentials or URLs are returned.
+Revised revision 08e7d7b5acdde3a14b6df22e852ef17f09ff6573; exact CI status must be checked before apply.

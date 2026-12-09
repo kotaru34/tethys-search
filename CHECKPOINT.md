@@ -1,3 +1,9 @@
+# C008Q4a — trial boot failure diagnosed; revised migration pending
+
+Date: 2026-12-09. Operator receipt at 60039b641831c48d3482780f80d00482f2d895aa: trial_html_readiness; C005 before/after and trial cleanup true, no production mutation. Previous test did not preserve startup logs, so exact guest exception remains unconfirmed. Pinned upstream settings and network initializer demonstrate a real dependency defect: qwant videos references network qwant, while qwant web is absent from the whitelist. Disabled engines still participate in network initialization. Explicit outgoing.networks.qwant={} supplies the ordinary default HTTP client without adding an engine, host network, proxy or route. Initial engine-level empty-map override did not replace upstream scalar during recursive merge; the actual upstream merge test caught it. Corrected code revision `08e7d7b5acdde3a14b6df22e852ef17f09ff6573`. New CI includes both actual upstream merged-reference validation and real pinned-image startup (trial and production, no external search traffic). Trial now retains bounded local logs until cleanup and returns sanitized diagnostic indicators, running/exit/OOM state and readiness observations. [Runbook](docs/q10-promotion.md). [Quality CI](https://github.com/kotaru34/tethys-search/actions/runs/48421497783), [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48421497889). Require success before applying. Same existing checkout, same trial_apply workflow; no rollback needed for failed pre-mutation trial.
+
+## Prior checkpoint
+
 # C008Q4 — Q10 shared quality and promotion candidate; live trial/apply pending
 
 Date: 2026-12-09. Code revision `60039b641831c48d3482780f80d00482f2d895aa`. Candidate adds CSE
