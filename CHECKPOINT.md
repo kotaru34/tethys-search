@@ -1,3 +1,9 @@
+# C008Q3 — live quality trial accepted; production promotion pending
+
+Date: 2026-12-09. Operator receipt for code 47fc83f6a84ced230dbdc67c30cb45eb726b49ea: candidate_batch_completed_review_required, 10/10 infrastructure and 6/6 browser checks. Google CSE and CSE Images verified from real Standard VM (20 results each). Candidate native target rank 1 in seven navigation tests; remaining relevance issues include V100/V100S, utility entity confusion and duplicates. Lens blocked by provider consent redirect, no matches. [Detailed acceptance](docs/acceptance/C008Q3.md). No installed runtime modified. Next: reviewed reversible shared production policy migration, conservative ranking fixes, normal Lens consent research, browser visual UI. All three accepted runtime pins remain unchanged.
+
+## Prior checkpoint
+
 # C008Q2 — Q01–Q08 candidate implemented, CI accepted, live trial pending
 
 Date: 2026-12-07. Code revision `47fc83f6a84ced230dbdc67c30cb45eb726b49ea` (seven implementation commits). All three workflows succeeded: [91 baseline tests](https://github.com/kotaru34/tethys-search/actions/runs/47718815938), [25 focused quality tests and pinned upstream settings merge for 26 engines](https://github.com/kotaru34/tethys-search/actions/runs/47718815924), [207 evidence tests plus actual systemd/IPC/nginx TLS/install/rollback fixtures using simulated upstreams](https://github.com/kotaru34/tethys-search/actions/runs/47718815960). Focused tests overlap the evidence suite; do not sum them as unique tests. No live provider or guest acceptance from CI.
