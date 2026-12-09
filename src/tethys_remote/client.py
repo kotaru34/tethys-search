@@ -6,6 +6,7 @@ import json
 import re
 import ssl
 import time
+import threading
 
 from tethys_evidence.gateway_wire import unique_pairs,bad_constant
 
@@ -16,8 +17,32 @@ ROLE={"model":("c008-model","/v1/tool",65536,("execute",)),
                  ("attachment_add","attachment_grant","attachment_remove"))}
 PRIVATE=tuple(ipaddress.IPv4Network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
 
+class RequestPacer:
+    """Small in-process bucket shared by model/attachment calls.
+    Existing ingress admits 12 requests/minute with a small burst.
+    Not a global scheduler: other processes still receive explicit 429s.
+    """
+    def __init__(self,clock=time.monotonic,sleep=time.sleep):
+        self.clock=clock
+        self.sleep=sleep
+        self.lock=threading.Lock()
+        self.tokens=2.0
+        self.last=clock()
+
+    def acquire(self):
+        with self.lock:
+            now=self.clock()
+            self.tokens=min(2.0,self.tokens+max(0.0,now-self.last)/5.1)
+            self.last=now
+            if self.tokens<1:
+                self.sleep((1-self.tokens)*5.1)
+                self.last=self.clock()
+                self.tokens=0.0
+            else:
+                self.tokens-=1
+
 class RemoteClient:
-    def __init__(self,host,ca_file,role,password):
+    def __init__(self,host,ca_file,role,password,*,pacer=None):
         ip=ipaddress.IPv4Address(host)
         if not any(ip in net for net in PRIVATE) or role not in ROLE:
             raise ValueError("remote_endpoint_denied")
@@ -25,6 +50,7 @@ class RemoteClient:
             raise ValueError("credential_format")
         self.host=str(ip)
         self.role=role
+        self.pacer=pacer
         self._authorization="Basic "+base64.b64encode((ROLE[role][0]+":"+password).encode("ascii")).decode("ascii")
         self.context=ssl.create_default_context(cafile=str(ca_file))
         self.context.minimum_version=ssl.TLSVersion.TLSv1_2
@@ -42,6 +68,8 @@ class RemoteClient:
                         ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
         if not 1<=len(body)<=limit:
             raise ValueError("request_budget")
+        if self.pacer is not None:
+            self.pacer.acquire()
         conn=http.client.HTTPSConnection(self.host,18444,timeout=10,context=self.context)
         end=time.monotonic()+395
         try:

@@ -69,7 +69,7 @@ class ToolTests(unittest.TestCase):
     def test_search_one_call_and_limit(self):
         r=self.tool.execute({"operation":"search","query":"Linux","max_results":2},user="u",chat="c")
         self.assertEqual(len(r["results"]),1)
-        self.model.search_web.assert_called_once_with("u","c",{"operation":"search","profile":"standard","query":"Linux","max_results":20})
+        self.model.search_web.assert_called_once_with("u","c",{"operation":"search","profile":"standard","query":"Linux","max_results":2})
         self.consent.add_attachment.assert_not_called()
     def test_nonstandard_not_downgraded(self):
         r=self.tool.execute({"operation":"search","profile":"tor","query":"Linux"},user="u",chat="c")
