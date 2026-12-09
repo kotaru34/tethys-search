@@ -1,0 +1,9 @@
+{
+  "name": "search_web",
+  "skill": "search/SKILL.md",
+  "schema": "search/schema.json",
+  "entrypoint": "search/search.py",
+  "mode": "stdin_json",
+  "native_module": "tethys_remote.harness",
+  "notes": "Registration fragment only; adapt to the existing registry format after inspection."
+}
