@@ -14,6 +14,8 @@ import subprocess as sp
 import sys
 import time
 import tempfile
+import traceback
+import re
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src"))
@@ -29,7 +31,9 @@ REMOTE=Path("/opt/tethys-search-transport")
 REMOTE_REV="317d8e3afda30cc84d63066b1d4da2f4bd2940d7"
 CONFIG=Path("/etc/tethys-c008/local.json")
 MANIFEST=CONFIG.with_name("installed.json")
-BACKUP=Path("/var/lib/tethys-search/acceptance/C008Q4-state")
+PREVIOUS=Path("/var/lib/tethys-search/acceptance/C008Q4-state")
+TRIAL_REV="a48674058c5e45235b7793d2bb4eda655420efb0"
+BACKUP=PREVIOUS.with_name("C008Q4-retry-state")
 FAULT=Path("/run/tethys-c008-backend-fault")
 TRIAL=BACKUP/"trial.json"
 GATEWAY="tethys-c008-gateway"
@@ -84,6 +88,69 @@ def clean_repo(path,revision):
         batch.operator.trusted(p,True)
     require(batch.operator.git(path,"rev-parse","HEAD")==revision,"installed_revision")
     require(not batch.operator.git(path,"status","--porcelain","--untracked-files=all"),"checkout_dirty")
+
+def source_access(path):
+    """Only tracked source files and their ancestors; no secret/config chmod.
+    Git records executable bits, not read/traverse permission. Restore
+    root-owned code to readable, non-writable-by-others after umask 077.
+    """
+    raw=sp.check_output(["git","-C",str(path),"ls-files","-z","--","src"],timeout=20)
+    dirs={path,path/"src"}
+    for name in raw.decode("utf-8").split("\0"):
+        if not name:
+            continue
+        rel=Path(name)
+        require(not rel.is_absolute() and rel.parts[0]=="src" and ".." not in rel.parts,"source_inventory")
+        f=path/rel
+        for parent in f.parents:
+            if parent==path:
+                break
+            dirs.add(parent)
+        # lstat every ancestor before following it to the file.
+        for parent in reversed([p for p in f.parents if p==path or path in p.parents]):
+            batch.operator.trusted(parent,True)
+        batch.operator.trusted(f,False)
+        os.chmod(f,stat.S_IMODE(f.stat().st_mode)|0o444)
+    for p in sorted(dirs,key=lambda p:len(p.parts)):
+        batch.operator.trusted(p,True)
+        os.chmod(p,stat.S_IMODE(p.stat().st_mode)|0o555)
+
+def checkout(path,revision):
+    p=sp.run(["git","-C",str(path),"checkout","--detach",revision],
+             stdout=sp.PIPE,stderr=sp.PIPE,timeout=60,umask=0o022)
+    require(p.returncode==0,"checkout_failed")
+    clean_repo(path,revision)
+    source_access(path)
+
+def import_check(path):
+    # Read-only imports in real service identities before socket activation.
+    code="import sys; sys.path.insert(0,sys.argv[1]); import tethys_evidence.gateway_service, tethys_evidence.gateway_local"
+    results={}
+    for role in ("gateway","model","consent"):
+        p=sp.run(["/usr/sbin/runuser","-u","tethys-c008-"+role,"--","/usr/bin/python3","-I","-B","-c",code,str(path/"src")],
+                 stdout=sp.PIPE,stderr=sp.PIPE,timeout=20)
+        results[role]=p.returncode==0
+    return results
+
+def cached_trial(c,revision,meta,old,cfg,manifest):
+    # Reuse only the accepted root-owned local receipt from the immediately
+    # preceding attempt, against byte-identical restored baseline and
+    # identical search implementation. No external traffic or new upload.
+    prior,pc,pm=state(PREVIOUS)
+    require(prior["new_revision"]==TRIAL_REV,"cached_revision")
+    require(pc==cfg and pm==manifest and read_regular(PREVIOUS/"settings.before")==old,"cached_baseline")
+    for key in ("old_revision","original_sha","secret_sha","ingress_sha","tcp","settings_mode","settings_uid","settings_gid"):
+        require(prior[key]==meta[key],"cached_baseline")
+    changes=batch.operator.git(ROOT,"diff","--name-only",TRIAL_REV,revision).splitlines()
+    permitted={"scripts/c006_c007_q_promote.py","scripts/c006_c007_gateway_install.py",
+               "scripts/c006_c007_remote_install.py","CHECKPOINT.md","docs/q10-promotion.md",".github/workflows/q01-q08.yml"}
+    require(all(p in permitted or p.startswith("tests/evidence/test_q_") or p.startswith("docs/acceptance/") for p in changes),"cached_code_changed")
+    trial=json.loads(read_regular(PREVIOUS/"trial.json"))
+    validate_trial(trial,TRIAL_REV)
+    from tethys_quality.video import recommend_pool
+    pool=recommend_pool(trial["probes"].get("video",{}))
+    require(pool==prior.get("video_pool") and sha(canonical(production_settings(pool)))==prior["candidate_sha"],"cached_policy_changed")
+    return trial
 
 def validate_trial(r,revision):
     require(r.get("revision")==revision and r.get("status")=="candidate_batch_completed_review_required","trial_not_accepted")
@@ -168,13 +235,13 @@ def save_state(meta,original,cfg,manifest,trial):
                       ("metadata.json",canonical(meta)),("trial.json",canonical(trial))):
         atomic(BACKUP/name,data,mode=0o600,uid=0,gid=0)
 
-def state():
-    batch.operator.trusted(BACKUP,True)
-    require(stat.S_IMODE(BACKUP.stat().st_mode)==0o700,"unsafe_state")
-    meta=json.loads(read_regular(BACKUP/"metadata.json"))
-    require(meta["old_revision"]==OLD and sha(read_regular(BACKUP/"settings.before"))==meta["original_sha"],"backup_mismatch")
-    cfg=read_regular(BACKUP/"local.before")
-    manifest=read_regular(BACKUP/"manifest.before")
+def state(path=BACKUP):
+    batch.operator.trusted(path,True)
+    require(stat.S_IMODE(path.stat().st_mode)==0o700,"unsafe_state")
+    meta=json.loads(read_regular(path/"metadata.json"))
+    require(meta["old_revision"]==OLD and sha(read_regular(path/"settings.before"))==meta["original_sha"],"backup_mismatch")
+    cfg=read_regular(path/"local.before")
+    manifest=read_regular(path/"manifest.before")
     require(json.loads(cfg)["revision"]==OLD and json.loads(manifest)["config_sha256"]==sha(cfg),"backup_mismatch")
     return meta,cfg,manifest
 
@@ -184,11 +251,12 @@ def unchanged(c,meta):
     require(batch.listeners()==meta["tcp"],"tcp_changed")
     clean_repo(REMOTE,REMOTE_REV)
 
-def configure(c,revision,meta,cfg,manifest):
+def configure(c,revision,meta,cfg,manifest,report):
     # Local git transfer only. No new remote credentials or network path.
     batch.out("git","-C",str(LOCAL),"fetch","--no-tags",str(ROOT),revision,timeout=60)
-    batch.out("git","-C",str(LOCAL),"checkout","--detach",revision,timeout=60)
-    clean_repo(LOCAL,revision)
+    checkout(LOCAL,revision)
+    report["source_imports"]=import_check(LOCAL)
+    require(all(report["source_imports"].values()),"service_import_failed")
     new_cfg=canonical(json.loads(cfg)|{"revision":revision})
     new_manifest=canonical(json.loads(manifest)|{"revision":revision,"config_sha256":sha(new_cfg)})
     atomic(CONFIG,new_cfg)
@@ -212,7 +280,8 @@ def restore(c,meta,cfg,manifest):
     pause(c)
     with c.lock():
         idle(c)
-        batch.out("git","-C",str(LOCAL),"checkout","--detach",OLD,timeout=60)
+        checkout(LOCAL,OLD)
+        require(all(import_check(LOCAL).values()),"rollback_service_import_failed")
         atomic(CONFIG,cfg)
         atomic(MANIFEST,manifest)
         atomic(settings,read_regular(BACKUP/"settings.before"),mode=meta["settings_mode"],uid=meta["settings_uid"],gid=meta["settings_gid"])
@@ -221,41 +290,56 @@ def restore(c,meta,cfg,manifest):
     require(batch.verify_c005(),"rollback_c005")
     unchanged(c,meta)
     clean_repo(LOCAL,OLD)
+    # Verify restored service imports as well as C005. No public traffic.
+    import c006_c007_gateway_install as local
+    local.load_install(OLD)
+    r=local.client(local.MODEL,"execute",{"operation":"search","profile":"private","query":"fixture"},"rollback_"+os.urandom(5).hex())
+    require(r.get("status")=="blocked","rollback_gateway_failed")
 
-def probe(c,revision,meta):
+def probe(c,revision,meta,report):
     # Reuse the already implemented local gateway acceptance, not another
     # service. All callers go through the existing sockets.
     import c006_c007_gateway_install as local
+    report["acceptance_step"]="local_manifest"
     cfg,_=local.load_install(revision)
-    checks,probes=local.probe(cfg)
+    report["checks"]={"local":{},"remote":{}}
+    report["probes"]={"local":{},"remote":{}}
+    checks,probes=report["checks"]["local"],report["probes"]["local"]
+    report["acceptance_step"]="local_gateway"
+    local.probe(cfg,checks=checks,probes=probes)
     require(all(checks.values()),"local_gateway_probe")
     require(probes["standard"]["results"]>0,"standard_search_empty")
     require(probes["wiki_lookup_no_fetch"]["status"]=="ok","lookup_empty")
     require(probes["fetch"]["status"]=="ok","fetch_failed")
+    report["acceptance_step"]="new_api"
     user="q10_language_"+os.urandom(6).hex()
     row={"operation":"search","profile":"standard","category":"tech","language":"en","query":"FRRouting BGP","max_results":5}
     r=local.client(local.MODEL,"execute",row,user)
+    probes["new_api"]={"status":r.get("status"),"error":r.get("error"),"results":len(r.get("results",[])),"language":r.get("language"),"ranking":r.get("ranking"),"engines":sorted({e for x in r.get("results",[]) for e in x.get("engines",[])})}
     require(r.get("ranking")=="shared_q10" and r.get("language")=="en" and len(r.get("results",[]))>0,"new_api_failed")
-    probes["new_api"]={"status":r["status"],"results":len(r["results"]),"language":r["language"],"engines":sorted({e for x in r["results"] for e in x.get("engines",[])})}
+    report["acceptance_step"]="video_api"
     r=local.client(local.MODEL,"execute",row|{"category":"video","query":"FRRouting BGP tutorial"},user+"_video")
     probes["video"]={"status":r.get("status"),"results":len(r.get("results",[])),"page_references":len(r.get("video_page_references",[])),"engines":sorted({e for x in r.get("results",[]) for e in x.get("engines",[])})}
     # Reuse existing TLS smoke through the already installed remote ingress.
     # No credential output or network-policy mutation.
+    report["acceptance_step"]="remote_tls"
     import c006_c007_remote_install as remote
     remote.ROOT=REMOTE
     p=json.loads(read_regular(INGRESS.with_name("operator.json"),8192))
     values=(p["bind"],p["edge"],p["family"],p["ai_source"])
     passwords={role:read_regular(REMOTE_CONF/(role+".secret"),128).decode().strip() for role in ("model","consent")}
-    rc,rp=remote.tls_probe(values,passwords)
+    rc,rp=report["checks"]["remote"],report["probes"]["remote"]
+    remote.tls_probe(values,passwords,checks=rc,probes=rp)
     require(all(rc.values()) and rp["search"]["results"]>0,"remote_gateway_probe")
+    report["acceptance_step"]="postflight"
     require(batch.verify_c005(),"c005_after")
     unchanged(c,meta)
     require(not FAULT.exists() and not c.guard_exists(),"operator_fault")
-    return {"local":checks,"remote":rc},{"local":probes,"remote":rp}
+    return report["checks"],report["probes"]
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("action",choices=("trial_apply","rollback"))
+    parser.add_argument("action",choices=("trial_apply","retry_apply","rollback"))
     parser.add_argument("--revision",required=True)
     parser.add_argument("--public-lens",action="store_true")
     args=parser.parse_args()
@@ -277,13 +361,18 @@ def main():
             require(not BACKUP.exists(),"migration_state_exists")
             meta,old,cfg,manifest=snapshot(c,args.revision)
             stage="trial"
-            command=[sys.executable,"-B",str(ROOT/"scripts/c006_c007_q_batch.py"),"--revision",args.revision]
-            if args.public_lens:
-                command.append("--public-lens")
-            p=sp.run(command,capture_output=True,timeout=1200)
-            trial=json.loads(p.stdout)
-            report["trial"]=trial
-            require(p.returncode==0 and validate_trial(trial,args.revision),"trial_not_accepted")
+            if args.action=="retry_apply":
+                require(not args.public_lens,"retry_no_upload")
+                trial=cached_trial(c,args.revision,meta,old,cfg,manifest)
+                report["cached_trial"]={"revision":trial["revision"],"checks":trial["checks"],"status":trial["status"]}
+            else:
+                command=[sys.executable,"-B",str(ROOT/"scripts/c006_c007_q_batch.py"),"--revision",args.revision]
+                if args.public_lens:
+                    command.append("--public-lens")
+                p=sp.run(command,capture_output=True,timeout=1200)
+                trial=json.loads(p.stdout)
+                report["trial"]=trial
+                require(p.returncode==0 and validate_trial(trial,args.revision),"trial_not_accepted")
             from tethys_quality.video import recommend_pool
             meta["video_pool"]=recommend_pool(trial["probes"].get("video",{}))
             meta["candidate_sha"]=sha(canonical(production_settings(meta["video_pool"])))
@@ -298,11 +387,11 @@ def main():
                 unchanged(c,meta)
                 require(sha(read_regular(c.base.STATE/"core-config/settings.yml"))==meta["original_sha"],"settings_drift")
                 started=True
-                configure(c,args.revision,meta,cfg,manifest)
+                configure(c,args.revision,meta,cfg,manifest,report)
             resume()
             paused=False
             stage="acceptance"
-            checks,probes=probe(c,args.revision,meta)
+            checks,probes=probe(c,args.revision,meta,report)
             report["checks"]=checks
             report["probes"]=probes
             report["status"]="standard_quality_promoted_optional_providers_review_pending"
@@ -312,21 +401,32 @@ def main():
         report["failed_stage"]=stage
         report["error_type"]=type(exc).__name__
         report["error"]="promotion_stage_failed"
-        if isinstance(exc,RuntimeError) and str(exc) in ("trial_not_accepted","trial_infrastructure","trial_quality","trial_cse","trial_browser","trial_api","operator_busy_or_fault","migration_state_exists","standard_settings_drift","local_manifest","local_gateway_probe","standard_search_empty","lookup_empty","fetch_failed","new_api_failed","remote_gateway_probe","c005_after","tcp_changed"):
+        # Fixed code-shaped RuntimeError strings only, plus code locations;
+        # never subprocess stderr, URLs, credentials or arbitrary exception text.
+        if isinstance(exc,RuntimeError) and re.fullmatch(r"[a-z][a-z0-9_]{2,79}",str(exc)):
             report["error"]=str(exc)
+        report["error_frames"]=[{"file":Path(f.filename).name,"function":f.name,"line":f.lineno} for f in traceback.extract_tb(exc.__traceback__)[-5:]]
         if started and c is not None:
             try:
                 meta,cfg,manifest=state()
                 restore(c,meta,cfg,manifest)
                 report["rollback"]="restored"
-            except Exception:
+            except Exception as rb:
                 report["rollback"]="review_required"
+                report["rollback_error_type"]=type(rb).__name__
+                if isinstance(rb,RuntimeError) and re.fullmatch(r"[a-z][a-z0-9_]{2,79}",str(rb)):
+                    report["rollback_error"]=str(rb)
         elif paused:
             try:
                 resume()
                 report["rollback"]="no_mutation_sockets_resumed"
             except Exception:
                 report["rollback"]="review_required"
+    if BACKUP.exists() and report["status"]=="promotion_failed" and (started or paused):
+        try:
+            atomic(BACKUP/"failure.json",canonical(report),mode=0o600,uid=0,gid=0)
+        except OSError:
+            report["failure_receipt_saved"]=False
     print(json.dumps(report,ensure_ascii=False,sort_keys=True),flush=True)
     return 0 if report["status"] in ("standard_quality_promoted_optional_providers_review_pending","rolled_back") else 1
 

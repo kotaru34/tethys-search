@@ -42,3 +42,28 @@ class PromotionTests(unittest.TestCase):
             self.assertEqual(read_regular(p),b"new")
             self.assertEqual(p.stat().st_mode&0o777,0o600)
             self.assertEqual(list(Path(d).iterdir()),[p])
+
+    def test_source_access_repairs_restrictive_checkout(self):
+        import subprocess
+        import os
+        from unittest.mock import patch
+        from c006_c007_q_promote import source_access
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            subprocess.run(["git","init","-q",str(root)],check=True)
+            package=root/"src"/"new_package"
+            package.mkdir(parents=True,mode=0o700)
+            source=package/"__init__.py"
+            source.write_text("x=1\n")
+            source.chmod(0o600)
+            secret=root/"secret"
+            secret.write_text("not tracked")
+            secret.chmod(0o600)
+            subprocess.run(["git","-C",str(root),"add","src"],check=True)
+            # Ownership guard is separately enforced on the guest; CI unit
+            # tests run without root, so substitute its owner-only check.
+            with patch("c006_c007_q_promote.batch.operator.trusted"):
+                source_access(root)
+            self.assertEqual(source.stat().st_mode&0o777,0o644)
+            self.assertEqual(package.stat().st_mode&0o777,0o755)
+            self.assertEqual(secret.stat().st_mode&0o777,0o600)

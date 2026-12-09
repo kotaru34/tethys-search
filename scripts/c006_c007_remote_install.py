@@ -148,12 +148,12 @@ def credentials():
         out[role]=p.read_text().strip()
     return out
 
-def tls_probe(values,passwords):
+def tls_probe(values,passwords,*,checks=None,probes=None):
     ip,_,family,_=values
     ctx=ssl.create_default_context(cafile=str(STATE/"ca.pem"))
     ctx.minimum_version=ssl.TLSVersion.TLSv1_2
-    checks={}
-    probes={}
+    checks={} if checks is None else checks
+    probes={} if probes is None else probes
     last=0.0
     user="remote_probe_"+secrets.token_hex(8)
     query={"operation":"search","profile":"standard","category":"standard","query":"FreeBSD documentation","max_results":3}

@@ -166,9 +166,9 @@ def service_check(cfg):
             and g["NoNewPrivs"].strip()=="1" and set(map(int,b["Uid"].split()))=={0}
             and os.readlink("/proc/%d/ns/net"%gateway_pid)!=os.readlink("/proc/1/ns/net"))
 
-def probe(cfg):
-    checks={}
-    probes={}
+def probe(cfg,*,checks=None,probes=None):
+    checks={} if checks is None else checks
+    probes={} if probes is None else probes
     user="c008_"+secrets.token_hex(6)
     def model(row,chat="fixture"):
         return client(MODEL,"execute",row,user,chat)
