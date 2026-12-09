@@ -35,7 +35,8 @@ def main():
     for e in engines.values():
         if isinstance(e.get("network"),str) and not e.get("inactive"):
             assert e["network"] in names, ("unresolved_engine_network",e["name"],e["network"])
-    assert engines["qwant videos"]["network"]=={}
+    assert engines["qwant videos"]["network"]=="qwant"
+    assert config["outgoing"]["networks"]["qwant"]=={}
     assert not config["server"]["image_proxy"] and config["search"]["formats"]==["html","json"]
     print(json.dumps({"status":"passed","engine_count":len(engines),"scope":"actual pinned upstream pure YAML merge, not running engine availability"}))
 

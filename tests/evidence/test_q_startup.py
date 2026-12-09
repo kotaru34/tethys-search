@@ -10,7 +10,8 @@ class StartupTests(unittest.TestCase):
         for config in (trial_settings("a"*64),production_settings(["qwant videos"])):
             rows={x["name"]:x for x in config["engines"]}
             self.assertNotIn("qwant",rows)
-            self.assertEqual(rows["qwant videos"]["network"],{})
+            self.assertNotIn("network",rows["qwant videos"])
+            self.assertEqual(config["outgoing"]["networks"]["qwant"],{})
     def test_safe_diagnostics(self):
         raw="Traceback (most recent call last)\nKeyError: 'qwant'\nsecret=x\nhttps://private.example/path"
         self.assertEqual(diagnostic_indicators(raw),["missing_network_or_setting","qwant_network_missing","traceback"])

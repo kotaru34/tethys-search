@@ -87,9 +87,6 @@ def engine_overrides():
     setrow("google cse images",categories=["images"],weight=1.0)
     for name in VIDEO_EXPERIMENTS:
         setrow(name,categories=["videos"])
-    # Qwant videos inherits a named network from the excluded Qwant web
-    # engine. Give it its own ordinary default network (no added egress).
-    setrow("qwant videos",network={})
     setrow("fynd",weight=0.65,categories=["general","web","it"])
     setrow("mwmbl",weight=0.55,categories=["general","web","it"])
     # Media health is independent of Bing Web.
@@ -113,6 +110,10 @@ def trial_settings(secret):
         "ui":{"default_theme":"simple","query_in_title":False,"center_alignment":True,
               "theme_args":{"simple_style":"black"}},
         "preferences":{"lock":["image_proxy","favicon_resolver","autocomplete","method","query_in_title"]},
+        # Qwant Videos references a named HTTP client originally created by
+        # Qwant Web. Define it explicitly with inherited Standard defaults.
+        # Upstream recursive merge does not replace a scalar with an empty map.
+        "outgoing":{"networks":{"qwant":{}}},
         "valkey":{"url":None},
         "categories_as_tabs":dict.fromkeys(("general","images","videos","wiki","it","repos","news","map","science")),
         "engines":engine_overrides(),
