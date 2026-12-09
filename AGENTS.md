@@ -66,3 +66,30 @@ Share useful engine selection, ranking, multilingual discovery and privacy
 behavior between browser and AI clients; prefer a simple native UI and small
 extensions over a second frontend or a tool-for-tool UI mirror. No extra LLM,
 mandatory paid provider, new VM or database by default.
+
+
+## External provider consent, broad video discovery and resource efficiency (operator-approved, 2026-12-09)
+
+The operator authorizes ordinary provider consent flows for deliberately
+selected external search services, including Lens. Avoid repeated consent
+prompts or separate approval infrastructure for routine intended requests.
+Use the normal provider interface and minimal session state; preserve explicit
+profile selection, no silent cross-profile fallback, no undisclosed extra
+uploads or provider expansion, and no fabricated acceptance or CAPTCHA bypass.
+This authorization is not a request to create personal accounts, accept
+payments, or transfer unrelated private data. Existing explicit attachment
+authorization is a tool contract, not an adversarial security boundary; the
+trusted harness can supply it for an intended reverse-image search.
+
+Video search is a general web-wide discovery category, not a YouTube-only
+catalog. Evaluate cross-site video indexes and independent platforms using
+representative non-YouTube clips, Reddit/community posts, news and embedded
+video pages, plus ordinary YouTube results. Distinguish an indexed video
+result from a mere web-page reference and verified video metadata; do not
+invent playback URLs or stream video as part of search. DDG Web remains
+useful; health of its image/video/news adapters is separate. Retain proven
+engines and use finite budgets, native cooldowns and small evidence-driven
+pools rather than querying every provider. Prefer native SearXNG adapters,
+short-lived in-memory/session state, bounded concurrency and response sizes,
+no additional always-on services, no extra LLM and no automatic full-page
+or video fetch per hit. Do not retry refusals without a new hypothesis.

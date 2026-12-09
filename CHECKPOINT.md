@@ -2,6 +2,8 @@
 
 Date: 2026-12-09. Operator receipt for code 47fc83f6a84ced230dbdc67c30cb45eb726b49ea: candidate_batch_completed_review_required, 10/10 infrastructure and 6/6 browser checks. Google CSE and CSE Images verified from real Standard VM (20 results each). Candidate native target rank 1 in seven navigation tests; remaining relevance issues include V100/V100S, utility entity confusion and duplicates. Lens blocked by provider consent redirect, no matches. [Detailed acceptance](docs/acceptance/C008Q3.md). No installed runtime modified. Next: reviewed reversible shared production policy migration, conservative ranking fixes, normal Lens consent research, browser visual UI. All three accepted runtime pins remain unchanged.
 
+Operator additionally approved ordinary external-provider consent flows for intended requests and requires broad video discovery, not YouTube-only; resource optimization is a standing requirement. See [video discovery research](docs/video-discovery-research.md) and [AGENTS.md](AGENTS.md). No runtime change.
+
 ## Prior checkpoint
 
 # C008Q2 — Q01–Q08 candidate implemented, CI accepted, live trial pending
