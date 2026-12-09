@@ -123,7 +123,10 @@ def smoke(user,tool,conf):
 def install(rev,user,host,source,creds,code,report):
     route(host,source)
     report["route_source_matches"]=True
-    account=pwd.getpwnam(user)
+    try:
+        account=pwd.getpwnam(user)
+    except KeyError:
+        raise ValueError("toolkit_account_not_found") from None
     require(account.pw_uid!=0,"toolkit_user_required")
     uid,gid=account.pw_uid,account.pw_gid
     home=Path(account.pw_dir)
@@ -143,7 +146,7 @@ def install(rev,user,host,source,creds,code,report):
         directory(target,uid,gid)
         directory(conf,uid,gid)
         marker=target/"installed.json"
-        require(marker.is_file() and not marker.is_symlink() and decode(marker.read_bytes())==mark,"existing_tool_requires_review")
+        require(marker.is_file() and not marker.is_symlink() and marker.stat().st_size<=65536 and decode(marker.read_bytes())==mark,"existing_tool_requires_review")
         for name,expected in mark["sha256"].items():
             f=target/name
             require(f.is_file() and not f.is_symlink() and f.stat().st_size<=65536 and hashlib.sha256(f.read_bytes()).hexdigest()==expected,"existing_tool_drift")
@@ -183,7 +186,7 @@ def install(rev,user,host,source,creds,code,report):
         report["installed"]=True
         return result["status"]
     except Exception:
-        if config_published and not target.exists():
+        if config_published and not target.exists() and not target.is_symlink():
             os.rename(conf,cstage)
         raise
     finally:

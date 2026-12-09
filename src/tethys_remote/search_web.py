@@ -134,6 +134,13 @@ class SearchWeb:
                 # Q10 already ranks a larger internal candidate set. Ask for
                 # exactly the requested result count, not 20 serialized rows.
                 if result.get("ranking")=="shared_q10":
+                    if not isinstance(result.get("results"),list):
+                        return error("invalid_search_response","unavailable")
+                    result=dict(result)
+                    result["results"]=result["results"][:request["max_results"]]
+                    result["returned_count"]=len(result["results"])
+                    if isinstance(result.get("video_page_references"),list):
+                        result["video_page_references"]=result["video_page_references"][:min(5,request["max_results"])]
                     return result
                 return compact(result,request,request["max_results"])
             return result

@@ -1,0 +1,27 @@
+name: Yuki client toolkit candidate
+on:
+  push:
+    branches: [c006-c007-evidence]
+    paths:
+      - 'src/tethys_remote/**'
+      - 'deploy/yuki/**'
+      - 'scripts/c006_c007_yuki_*.py'
+      - 'tests/evidence/test_yuki_*.py'
+      - 'tests/evidence/test_search_quality.py'
+      - '.github/workflows/yuki-client.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  toolkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Client syntax and deterministic tests
+        run: |
+          python3 -m compileall -q src/tethys_remote deploy/yuki scripts/c006_c007_yuki_*.py
+          PYTHONPATH=src python3 -m unittest discover -s tests/evidence -p 'test_yuki_*.py' -v
+          PYTHONPATH=src python3 -m unittest discover -s tests/evidence -p 'test_search_quality.py' -v
+      - name: Real Linux user toolkit installer and cleanup fixture
+        run: sudo env GITHUB_ACTIONS=true PYTHONPATH="$PWD/src" /usr/bin/python3 -B scripts/c006_c007_yuki_install_fixture.py

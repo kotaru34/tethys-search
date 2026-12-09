@@ -84,7 +84,7 @@ def smoke(client):
     checks["image_results"]=r.get("status") in ("ok","partial") and len(r.get("results",[]))>0
     r=run("video",{"operation":"search","query":"FRRouting BGP tutorial","category":"video","max_results":3})
     checks["video_results"]=r.get("status") in ("ok","partial") and bool(r.get("results") or r.get("video_page_references"))
-    r=run("fetch",{"operation":"fetch","url":"https://example.org/","mode":"article","max_chars":3000})
+    r=run("fetch",{"operation":"fetch","url":"https://www.rfc-editor.org/rfc/rfc2606.html","mode":"documentation","max_chars":3000})
     checks["fetch"]=r.get("status")=="ok" and bool(r.get("markdown"))
     r=run("lookup",{"operation":"quick_lookup","query":"FreeBSD","category":"wiki","language":"en","fetch_top":0,"max_chars":1200})
     checks["lookup"]=r.get("status") in ("ok","partial") and bool(r.get("evidence"))

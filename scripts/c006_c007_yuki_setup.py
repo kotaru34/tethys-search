@@ -78,6 +78,7 @@ def main():
         code,raw=remote(args.ai_ssh,root_command(["/usr/bin/python3","-B","-c",program]),payload,690)
         del payload
         # The installer returns only a receipt. Do not print raw SSH output.
+        require(bool(raw),"ai_ssh_or_sudo_failed")
         receipt=json.loads(raw)
         require(isinstance(receipt,dict) and receipt.get("checkpoint")=="C008Y","ai_receipt_schema")
         report=receipt
