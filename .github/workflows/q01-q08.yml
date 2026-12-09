@@ -7,7 +7,8 @@ on:
       - 'src/tethys_evidence/lens.py'
       - 'src/tethys_evidence/visual_transport.py'
       - 'tests/evidence/test_q*.py'
-      - 'scripts/c006_c007_q_batch.py'
+      - 'scripts/c006_c007_q_*.py'
+      - 'deploy/searxng/compose.yml'
       - '.github/workflows/q01-q08.yml'
   workflow_dispatch:
 permissions:
@@ -15,7 +16,7 @@ permissions:
 jobs:
   quality:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Compile candidate and guest batch
@@ -33,3 +34,5 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-yaml
           PYTHONPATH=src /usr/bin/python3 scripts/c006_c007_q_settings_check.py upstream-searxng
+      - name: Boot real pinned SearXNG image with candidate and production settings
+        run: PYTHONPATH=src python3 -B scripts/c006_c007_q_boot_fixture.py

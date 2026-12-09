@@ -27,6 +27,15 @@ def main():
     assert all(isinstance(e.get("engine"),str) and e["engine"] for e in engines.values())
     assert all(not engines[e]["disabled"] for p in POOLS.values() for e in p)
     assert all(engines[e]["disabled"] for e in EXPERIMENTS)
+    # Upstream creates all non-reference networks first, then resolves
+    # references, including engines disabled by default. A missing name
+    # raises KeyError before the web app is ready.
+    names={"ipv4","ipv6","default"}|set(config["outgoing"].get("networks",{}))
+    names.update(e["name"] for e in engines.values() if not isinstance(e.get("network"),str) and not e.get("inactive"))
+    for e in engines.values():
+        if isinstance(e.get("network"),str) and not e.get("inactive"):
+            assert e["network"] in names, ("unresolved_engine_network",e["name"],e["network"])
+    assert engines["qwant videos"]["network"]=={}
     assert not config["server"]["image_proxy"] and config["search"]["formats"]==["html","json"]
     print(json.dumps({"status":"passed","engine_count":len(engines),"scope":"actual pinned upstream pure YAML merge, not running engine availability"}))
 

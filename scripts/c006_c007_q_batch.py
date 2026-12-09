@@ -7,6 +7,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import signal
@@ -70,6 +71,15 @@ def trusted_candidate(revision):
     require(verify_c005(),"c005_before")
     return operator.c
 
+def diagnostic_indicators(raw):
+    fixed={"qwant_network_missing":r"KeyError: [\x27\x22]qwant[\x27\x22]",
+           "missing_network_or_setting":r"\bKeyError:", "engine_import_error":r"\b(?:ModuleNotFoundError|ImportError):",
+           "config_error":r"\b(?:ValueError|TypeError|ValidationError|YAMLError|ParserError):",
+           "permission_denied":r"\b(?:PermissionError|Permission denied)",
+           "address_in_use":r"Address already in use","out_of_memory":r"(?:MemoryError|Out of memory)",
+           "traceback":r"Traceback \(most recent call last\)"}
+    return sorted(k for k,p in fixed.items() if re.search(p,raw))
+
 class Trial:
     def __init__(self,c,tmp):
         self.c=c
@@ -80,6 +90,7 @@ class Trial:
         self.id=None
         self.python=None
         self.network=None
+        self.readiness={"attempts":0,"last_http_status":None,"last_is_html":False,"last_expected_title":False}
     def inspect(self):
         rows=json.loads(out("docker","inspect",self.name))
         require(len(rows)==1 and rows[0]["Config"]["Labels"].get("org.tethys.quality-trial")==self.tag,"trial_ownership")
@@ -106,14 +117,15 @@ class Trial:
         # entrypoint, fresh local cache. No published port or shared secret.
         # The candidate is never routed through production nginx.
         self.created=True
-        self.id=out("docker","run","-d","--rm","--pull","never","--name",self.name,
+        self.id=out("docker","run","-d","--pull","never","--name",self.name,
             "--label","org.tethys.quality-trial="+self.tag,"--network",self.network,
             "--memory","1024m","--memory-swap","1024m","--cpus","1.5","--pids-limit","192",
-            "--log-driver","none","--env","SEARXNG_BIND_ADDRESS=127.0.0.1",
+            "--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1","--env","SEARXNG_BIND_ADDRESS=127.0.0.1",
             "--env","SEARXNG_PORT=8080","--mount","type=bind,src="+str(conf)+",dst=/etc/searxng",
             image,timeout=60)
         row=self.inspect()
-        require(row["State"]["Running"] and row["Image"]==core["Image"],"trial_image_or_state")
+        require(row["Image"]==core["Image"],"trial_image_or_state")
+        require(row["State"]["Running"],"trial_exited_before_ready")
         require(set(row["NetworkSettings"]["Networks"])=={self.network} and
                 not any(row["NetworkSettings"]["Ports"].values()) and
                 not row["HostConfig"]["Privileged"],"trial_network_or_ports")
@@ -121,9 +133,12 @@ class Trial:
         require(self.python.startswith("/"),"trial_python")
         deadline=time.monotonic()+90
         while time.monotonic()<deadline:
+            require(self.inspect()["State"]["Running"],"trial_exited_before_ready")
+            self.readiness["attempts"]+=1
             try:
                 status,mime,body=self.request("/",timeout=4)
-                if status==200 and mime=="text/html" and b"Tethys Search Quality Trial" in body:
+                self.readiness.update(last_http_status=status,last_is_html=mime=="text/html",last_expected_title=b"Tethys Search Quality Trial" in body)
+                if status==200 and self.readiness["last_is_html"] and self.readiness["last_expected_title"]:
                     return
             except (OSError,ValueError,RuntimeError,sp.TimeoutExpired):
                 pass
@@ -140,6 +155,19 @@ class Trial:
         import base64
         r=json.loads(raw)
         return r["status"],r["mime"],base64.b64decode(r["body"],validate=True)
+    def diagnostics(self):
+        """Fixed diagnostic vocabulary only, never raw logs/env/config."""
+        info=dict(self.readiness)
+        try:
+            st=self.inspect()["State"]
+            info.update(running=st["Running"],oom_killed=st["OOMKilled"],exit_code=st["ExitCode"])
+            logs=call("docker","logs","--tail","100",self.name,check=False,timeout=10)
+            raw=(logs.stdout+logs.stderr)[-262144:].decode("utf-8","replace")
+            info.update(log_indicators=diagnostic_indicators(raw),logs_available=logs.returncode==0)
+        except (RuntimeError,OSError,ValueError,sp.TimeoutExpired,KeyError):
+            info["diagnostic_unavailable"]=True
+        return info
+
     def stop(self):
         if not self.created:
             return True
@@ -290,6 +318,9 @@ def main():
                     report["probes"]["lookup"]=quick_lookup(trial,c)
                 except (OSError,ValueError,RuntimeError,KeyError):
                     report["probes"]["lookup"]={"status":"unavailable","error":"lookup_probe_failed"}
+            except (Exception,KeyboardInterrupt):
+                report["probes"]["trial_diagnostics"]=trial.diagnostics()
+                raise
             finally:
                 checks["trial_removed"]=trial.stop()
         stage="lens"
@@ -312,11 +343,16 @@ def main():
         # Only fixed codes; never print command stderr or raw config.
         known={"candidate_checkout_required","revision_mismatch","c005_before","insufficient_trial_ram","standard_network_inventory",
                "standard_ipv4_bridge_required","pinned_core_image","trial_network_or_ports","trial_html_readiness",
-               "trial_exit_mismatch","browser_policy_mismatch","trial_ownership","trial_id_changed","docker_cleanup_unconfirmed"}
+               "trial_exit_mismatch","browser_policy_mismatch","trial_ownership","trial_id_changed","docker_cleanup_unconfirmed","trial_exited_before_ready","trial_image_or_state","trial_python"}
         report["error"]=str(exc) if str(exc) in known else "candidate_stage_failed"
         if c is not None:
             try:
                 checks["c005_after"]=verify_c005()
+                if "standard_unchanged" not in checks and "before" in locals() and "cid" in locals():
+                    checks["standard_unchanged"]=c.base.inspect_core()==cid and c.base.fingerprint()==before
+                if "tcp" in locals():
+                    checks["tcp_listeners_unchanged"]=listeners()==tcp
+                checks["no_guard_retained"]=not c.guard_exists()
             except Exception:
                 checks["c005_after"]=False
     print(json.dumps(report,ensure_ascii=False,sort_keys=True),flush=True)

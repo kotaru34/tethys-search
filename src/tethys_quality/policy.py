@@ -87,6 +87,9 @@ def engine_overrides():
     setrow("google cse images",categories=["images"],weight=1.0)
     for name in VIDEO_EXPERIMENTS:
         setrow(name,categories=["videos"])
+    # Qwant videos inherits a named network from the excluded Qwant web
+    # engine. Give it its own ordinary default network (no added egress).
+    setrow("qwant videos",network={})
     setrow("fynd",weight=0.65,categories=["general","web","it"])
     setrow("mwmbl",weight=0.55,categories=["general","web","it"])
     # Media health is independent of Bing Web.
