@@ -1,3 +1,20 @@
+# C008Q4 — Q10 shared quality and promotion candidate; live trial/apply pending
+
+Date: 2026-12-09. Code revision `60039b641831c48d3482780f80d00482f2d895aa`. Candidate adds CSE
+defaults, language-aware existing C008 API, broad video probe and
+evidence-based default selection, one bounded API video-page fallback,
+normal Lens consent form/session, and reversible Standard + C008
+migration. [Runbook and research](docs/q10-promotion.md).
+Final code CI pending at time of checkpoint; do not run migration until
+all workflows succeed. See exact [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48419008692).
+No production mutation. The previous Q3 accepted pins remain active;
+the proposed migration changes Standard settings and evidence pin only
+after live trial gates, with backup and rollback. C005 and transport
+pins remain unchanged. No new permanent services. Lens, browser visual
+UI, actual remote AI integration and Private/Tor acceptance remain open.
+
+## Prior checkpoint
+
 # C008Q3 — live quality trial accepted; production promotion pending
 
 Date: 2026-12-09. Operator receipt for code 47fc83f6a84ced230dbdc67c30cb45eb726b49ea: candidate_batch_completed_review_required, 10/10 infrastructure and 6/6 browser checks. Google CSE and CSE Images verified from real Standard VM (20 results each). Candidate native target rank 1 in seven navigation tests; remaining relevance issues include V100/V100S, utility entity confusion and duplicates. Lens blocked by provider consent redirect, no matches. [Detailed acceptance](docs/acceptance/C008Q3.md). No installed runtime modified. Next: reviewed reversible shared production policy migration, conservative ranking fixes, normal Lens consent research, browser visual UI. All three accepted runtime pins remain unchanged.

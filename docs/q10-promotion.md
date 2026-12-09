@@ -1,0 +1,131 @@
+# C008Q4 — Q10 shared quality migration candidate (2026-12-09)
+
+Code revision: `60039b641831c48d3482780f80d00482f2d895aa`. Implementation committed; no production
+deployment or new live provider result yet. C008Q3 guest evidence is
+the basis for moving Google CSE and CSE Images into candidate defaults.
+User explicitly approved ordinary provider consent, broad video discovery,
+resource efficiency, and continuation in large batches.
+
+## Implemented
+
+- Shared native SearXNG policy and existing C008 operator: CSE/DDG/Seznam/
+  Yahoo + Wikimedia, Tech web + repositories/docs, exact Git API lookup,
+  Bing Images + CSE Images, language/locale and character budgets.
+  Ordinary Google remains off. Old client does not need a new endpoint;
+  updated client honors shared_q10 ranking rather than ranking twice.
+- Video experiments: Google Videos, Qwant Videos, Bing Videos,
+  Dailymotion, Vimeo, SepiaSearch, Wikimedia Commons, MediathekViewWeb.
+  Fixed public technical, Reddit, DW and federated queries; one initial
+  probe each and bounded composite comparisons. At most two extra
+  engines admitted to production defaults when they contributed topical
+  non-YouTube results; blocked engines excluded. The operator reads the
+  generated installed config to keep native/API video pools aligned.
+  This is lexical sampling, not sustained coverage or playback verification.
+  DDG text retained; no blind DDG Videos retry after previous refusal.
+- Dedicated video results preserve bounded metadata, never fetch streams.
+  If insufficient, the Standard API can make at most one extra ordinary
+  web search (CSE + DDG) and label page references separately. Explicit
+  site scope is enforced on returned URLs. Native browser has the selected
+  video engines, not the API-only fallback. No automatic external embeds
+  in API responses.
+- Lens: one normal Google consent form submission, rejecting optional
+  cookies by preference, provider-issued cookies in RAM for one job.
+  Strict exact allowed Google hosts/actions, same original continuation,
+  no generated consent tokens, no accounts, no challenge handling, no
+  image reupload. The previously observed consent redirect is the new
+  test hypothesis. Form markup or session changes can still cause failure.
+  Lens remains experimental/operator-only until a real successful result.
+  Existing Yandex/trace.moe stay admitted.
+- Resource limits unchanged: temporary trial 1024 MiB / 1.5 CPUs; no new
+  persistent daemon/container/account/DB/LLM/port or dependencies. Existing
+  C005 guard and request/byte/deadline limits reused.
+
+## Research
+
+See [prior video research](video-discovery-research.md) and
+[Google Lens research](google-lens-research.md). Additional references:
+- https://github.com/searxng/searxng/issues/5286 (October 2025 onward):
+  developers discuss normal consent form submission and provider-issued
+  cookies; not evidence that a specific old cookie value remains usable.
+- https://github.com/darcodev/chrome-lens-search/blob/main/glens/lens.py :
+  real browser consent handling; no stealth, browser fingerprint spoofing
+  or cookie fabrication adopted.
+- https://github.com/cavi-au/Consent-O-Matic : existing normal consent
+  preference automation project; choose optional-cookie rejection.
+- https://github.com/uBlockOrigin/uAssets/blob/master/filters/annoyances-cookies.txt :
+  warns against static shared Google consent cookie values; normal form
+  interaction preferred. No shared or invented cookie values in Tethys.
+- https://www.melonslab.com/guides/searxng-podman : practical multi-engine
+  video setup and provider failure observations. Probe actual installed
+  version/egress rather than assume community success.
+
+## Trial + promotion in one command
+
+Use the existing separate /opt/tethys-search-q checkout. Code has
+not yet been deployed. Run only after all workflows for the exact
+code revision are successful, when no one is actively searching.
+The first phase repeats the temporary Standard trial with expanded
+video tests and optional public Lens upload. Text/image gates include
+browser category parity, CSE provenance, six target ranks <=3 and
+nonempty API result. Failure before mutation preserves old installation.
+
+```bash
+cd /opt/tethys-search-q
+REV=60039b641831c48d3482780f80d00482f2d895aa
+sudo git fetch origin c006-c007-evidence &&
+sudo git checkout --detach "$REV" &&
+test "$(sudo git rev-parse HEAD)" = "$REV" &&
+sudo python3 -B scripts/c006_c007_q_promote.py trial_apply --revision "$REV" --public-lens
+```
+
+If trial passes, back up exact old Standard settings, local C008 config
+and manifest under /var/lib/tethys-search/acceptance/C008Q4-state (0700).
+Stop only existing gateway/backend sockets/services during maintenance.
+Under the existing operator lock, update /opt/tethys-search-evidence
+from the local Q checkout to this reviewed revision and repin local
+manifest/config. Replace Standard settings atomically, restart only
+Standard core, start existing sockets. Reuse local PDF/fetch/lookup and
+TLS ingress acceptance; require nonempty text search and verify C005,
+TCP listener inventory, secret/ingress hashes and unchanged transport pin.
+No Caddy/VyOS, C004 worker, C005, nginx or transport code changes.
+Gateway RAM attachment vault is lost during restart; do not run while
+an attachment/job is active. Browser requests may fail during restart.
+Normal failure after mutation attempts exact rollback. A retained guard,
+fault marker, unexpected settings/config drift or unconfirmed rollback
+requires review rather than blind retry. State retained deliberately.
+
+Successful status:
+standard_quality_promoted_optional_providers_review_pending.
+This does not mean Lens/video experiments succeeded. Report whole JSON.
+
+Explicit rollback (only if needed, not another routine command):
+```bash
+cd /opt/tethys-search-q
+sudo python3 -B scripts/c006_c007_q_promote.py rollback --revision 60039b641831c48d3482780f80d00482f2d895aa
+```
+
+Keep /opt/tethys-search C005 pin and /opt/tethys-search-transport
+pin unchanged. The *planned* migration advances only evidence checkout
+and its local revision metadata together with Standard settings. Old
+C004 apply/rollback helpers compare exact C003 settings and old remote
+installer verifies historical C008 revision; don't run those old
+installation paths against new state. Roll back Q first if reverting
+to the old checkpoint. Q migration uses C005's actual runtime checks,
+which fingerprint settings during jobs, not against the historical
+baseline. New runtime acceptance is recorded separately, not rewriting
+historical receipts.
+
+## CI / limitations
+
+The focused quality suite and pinned merge check passed at f64e3ee.
+Full evidence discovery failed at that revision because importing the
+new migration script inserted tests/ before tests/evidence and both
+have a test_search_quality module. Corrected path order at 60039b641831c48d3482780f80d00482f2d895aa
+and added atomic write regression. Final CI status must be checked
+for that exact revision. The migration itself has unit gates, not a
+full real production lifecycle fixture. Actual SearXNG restart and
+revision migration are guest acceptance steps. Browser photo upload UI,
+browser thumbnail packet/privacy tests, Chromium fallback, AI-host
+harness integration, extended science/news/packages/community policy
+and external Private/Tor acceptance remain open. No live Lens success
+claimed and no production installation performed by agent.
