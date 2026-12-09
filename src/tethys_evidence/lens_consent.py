@@ -4,7 +4,7 @@ No generated consent cookie, login, challenge solving or persistent session.
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar,DefaultCookiePolicy
 from urllib.request import Request
-from urllib.parse import urljoin,urlsplit,urlencode
+from urllib.parse import urljoin,urlsplit,urlencode,parse_qsl
 import re
 from tethys_search.fetch_policy import FetchError,target
 
@@ -53,7 +53,7 @@ class Forms(HTMLParser):
         if tag=="form":
             if self.current is not None or len(self.forms)>=8:
                 raise FetchError("provider_consent_schema")
-            self.current={"action":a.get("action",""),"method":(a.get("method") or "").lower(),
+            self.current={"action":a.get("action") or "","method":(a.get("method") or "").lower(),
                           "hidden":[],"buttons":[],"unsupported":False}
             if "captcha" in self.current["action"].casefold() or "/sorry/" in self.current["action"]:
                 self.challenge=True
@@ -70,8 +70,11 @@ class Forms(HTMLParser):
                     raise FetchError("provider_consent_schema")
                 self.current["hidden"].append((name,value))
             elif typ=="submit":
+                if len(self.current["buttons"])>=16:
+                    raise FetchError("provider_consent_schema")
                 self.current["buttons"].append((a.get("aria-label") or value,name,value))
-            else:
+            elif name:
+                # Unnamed controls are not successful form fields.
                 self.current["unsupported"]=True
         if tag=="button":
             if self.button is not None:
@@ -80,7 +83,7 @@ class Forms(HTMLParser):
                 if any(k in a for k in ("formaction","formmethod","formenctype")):
                     self.current["unsupported"]=True
                 self.button=[a.get("aria-label") or "",a.get("name"),a.get("value") or "",[]]
-        if tag in ("select","textarea"):
+        if tag in ("select","textarea") and a.get("name"):
             self.current["unsupported"]=True
     def handle_data(self,data):
         if self.button is not None and len(self.button[3])<32:
@@ -88,6 +91,8 @@ class Forms(HTMLParser):
     def handle_endtag(self,tag):
         if tag=="button" and self.current is not None and self.button is not None:
             label,name,value,body=self.button
+            if len(self.current["buttons"])>=16:
+                raise FetchError("provider_consent_schema")
             self.current["buttons"].append((label or " ".join(body),name,value))
             self.button=None
         if tag=="form" and self.current is not None:
@@ -95,36 +100,98 @@ class Forms(HTMLParser):
             self.current=None
             self.button=None
 
-def submission(raw,page_url,expected_result):
+CONSENT_COUNTS=("forms","post_forms","save_forms","unsupported_forms","duplicate_fields",
+                "continuation_missing","continuation_invalid","continuation_mismatch","continuation_equal",
+                "reject_buttons","invalid_buttons","eligible_forms","hidden_fields","submit_buttons")
+CONSENT_REASONS=("body_budget","parse_failed","challenge","no_unique_choice","selected")
+
+def safe_consent_schema(info):
+    if not isinstance(info,dict):
+        return {}
+    out={k:info[k] for k in CONSENT_COUNTS if type(info.get(k)) is int and 0<=info[k]<=512}
+    if info.get("outcome") in CONSENT_REASONS:
+        out["outcome"]=info["outcome"]
+    return out
+
+def same_result(a,b):
+    # Only use after result_location validation of both destinations.
+    # Percent encoding and order may differ, but query values and their
+    # multiplicities, host and path must be the same. Never drop tokens.
+    try:
+        x,y=urlsplit(a),urlsplit(b)
+        if (x.scheme,x.netloc,x.path)!=(y.scheme,y.netloc,y.path):
+            return False
+        for p in (x,y):
+            if re.search(r"%(?![0-9a-fA-F]{2})",p.query):
+                return False
+        return sorted(parse_qsl(x.query,keep_blank_values=True,errors="strict",max_num_fields=100))==sorted(parse_qsl(y.query,keep_blank_values=True,errors="strict",max_num_fields=100))
+    except (ValueError,TypeError,UnicodeError):
+        return False
+
+def submission(raw,page_url,expected_result,diagnostic=None):
     from .lens import result_location
+    diag=diagnostic if isinstance(diagnostic,dict) else {}
+    diag.update(dict.fromkeys(CONSENT_COUNTS,0))
+    def fail(reason,code="provider_consent_schema"):
+        diag["outcome"]=reason
+        raise FetchError(code)
     if not isinstance(raw,bytes) or len(raw)>1024*1024:
-        raise FetchError("provider_consent_schema")
+        fail("body_budget")
     forms=Forms()
-    forms.feed(raw.decode("utf-8","replace"))
-    forms.close()
+    try:
+        forms.feed(raw.decode("utf-8","replace"))
+        forms.close()
+    except (FetchError,ValueError,TypeError,RecursionError):
+        fail("parse_failed")
+    diag["forms"]=len(forms.forms)
     if forms.challenge:
-        raise FetchError("provider_challenge")
+        fail("challenge","provider_challenge")
     choices=[]
     for f in forms.forms:
-        if f["method"]!="post" or urljoin(page_url,f["action"])!=SAVE or f["unsupported"]:
+        diag["hidden_fields"]+=len(f["hidden"])
+        diag["submit_buttons"]+=len(f["buttons"])
+        if f["method"]!="post":
+            continue
+        diag["post_forms"]+=1
+        if urljoin(page_url,f["action"])!=SAVE:
+            continue
+        diag["save_forms"]+=1
+        if f["unsupported"]:
+            diag["unsupported_forms"]+=1
             continue
         hidden=f["hidden"]
         if len({k for k,_ in hidden})!=len(hidden):
+            diag["duplicate_fields"]+=1
             continue
         cont=[v for k,v in hidden if k=="continue"]
-        if len(cont)!=1 or result_location(page_url,cont[0])!=expected_result:
+        if len(cont)!=1:
+            diag["continuation_missing"]+=1
             continue
+        try:
+            actual=result_location(page_url,cont[0])
+        except (FetchError,ValueError,TypeError):
+            # One irrelevant form must not poison another valid form.
+            diag["continuation_invalid"]+=1
+            continue
+        if not same_result(actual,expected_result):
+            diag["continuation_mismatch"]+=1
+            continue
+        diag["continuation_equal"]+=1
         for label,name,value in f["buttons"]:
             if " ".join(label.casefold().split()) not in REJECT_LABELS:
                 continue
+            diag["reject_buttons"]+=1
             fields=list(hidden)
             if name:
                 if not NAME.fullmatch(name) or name in dict(fields) or len(value)>4096:
+                    diag["invalid_buttons"]+=1
                     continue
                 fields.append((name,value))
             encoded=urlencode(fields).encode("ascii")
             if len(encoded)<=MAX_FORM:
                 choices.append(encoded)
+                diag["eligible_forms"]+=1
     if len(choices)!=1:
-        raise FetchError("provider_consent_schema")
+        fail("no_unique_choice")
+    diag["outcome"]="selected"
     return choices[0]

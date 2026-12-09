@@ -199,7 +199,7 @@ def normalize(parser,mode,tab_verified=False):
 
 def lens(transport,data,mode,trace):
     from .visual_transport import exchange,multipart
-    from .lens_consent import Session,consent_location,submission,SAVE
+    from .lens_consent import Session,consent_location,submission,same_result,SAVE
     session=Session()
     def send(url,method,body=None,mime=None,trace=None):
         return exchange(transport,url,method,body,mime,trace,session=session)
@@ -225,9 +225,12 @@ def lens(transport,data,mode,trace):
                 code,_,kind,page=send(consent_url,"GET",trace=trace)
                 if code!=200 or kind not in ("text/html","application/xhtml+xml"):
                     raise FetchError("provider_consent_schema")
-                form=submission(page,consent_url,expected)
+                diagnostic={}
+                if trace and trace[-1].get("method")=="GET" and trace[-1].get("http_status")==200:
+                    trace[-1]["consent_schema"]=diagnostic
+                form=submission(page,consent_url,expected,diagnostic)
                 code,location,_,_=send(SAVE,"POST",form,"application/x-www-form-urlencoded",trace)
-                if code not in (302,303) or result_location(SAVE,location)!=expected:
+                if code not in (302,303) or not same_result(result_location(SAVE,location),expected):
                     raise FetchError("provider_consent_schema")
                 # Exactly one revisit of the already-issued result URL.
                 status,loc,typ,raw=send(expected,"GET",trace=trace)
