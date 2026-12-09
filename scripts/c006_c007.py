@@ -200,17 +200,14 @@ def visual_search(row):
     return merged|{"acquisition":acquisition,"stage":"visual_providers"}
 
 def search_live(row):
-    required={"operation","profile","query","category","max_results"}
-    require(required<=set(row)<=required|{"market"} and
-            row["profile"]=="standard","invalid_request")
-    from tethys_evidence.search_policy import search_fields,normalize_search
-    fields=search_fields(row["query"],row["category"],row.get("market"))
-    require(type(row["max_results"]) is int and 1<=row["max_results"]<=20,"invalid_limit")
-    code,mime,raw=c.base.smoke.request("/search",fields,timeout=25)
-    require(code==200 and mime=="application/json","search_response")
-    return normalize_search(json.loads(raw),row["category"],row["max_results"],row.get("market"))
+    from tethys_quality.api import execute
+    return execute(c.base.smoke.request,dict(row,operation="search"))
 
 def lookup_live(row):
+    if "category" in row:
+        from tethys_quality.api import execute
+        return execute(c.base.smoke.request,dict(row,operation="quick_lookup"),
+                       fetch_document=lambda url:c.job_run({"url":url,"profile":"standard","mode":"documentation","max_chars":16000}))
     require(set(row)<={"operation","profile","query","max_chars","fetch_top","category","max_results"} and
             row.get("profile")=="standard","standard_only")
     q=row.get("query")

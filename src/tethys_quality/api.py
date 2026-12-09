@@ -48,6 +48,7 @@ def execute(request,args,*,fetch_document=None):
         if op=="search":
             results=compact_rows(rows,q,limit,category=category,max_chars=budget)
             result=meta|{"profile":"standard","category":category,"language":params["language"],"results":results,
+                         "ranking":"shared_q10",
                          "candidate_count":len(rows),"returned_count":len(results)}
             if rows and not results:
                 result["status"]="insufficient"
@@ -77,6 +78,8 @@ def execute(request,args,*,fetch_document=None):
                 continue
         result=lookup(q,sources,max_chars=budget)
         return result|{"language":params["language"],"search_sources":len(targets),"structured_sources":len(boxes),
+                       "snippet_sources":len([r for r in sources if r["kind"]=="snippet"]),
+                       "structured_provenance":"searxng_entity_reference_not_independent_fetch",
                        "fetched_documents":fetched,"search_status":meta["status"]}
     except (OSError,ValueError,KeyError,TypeError,RuntimeError,RecursionError,AttributeError):
         return {"status":"unavailable","profile":"standard","error":"search_backend_failed"}

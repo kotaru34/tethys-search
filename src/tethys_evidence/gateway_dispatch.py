@@ -10,7 +10,7 @@ import threading
 import time
 
 from .gateway_contract import AttachmentVault,ContractError,Principal,plan
-from .search_policy import search_fields
+from tethys_quality.policy import fields as search_fields
 
 MAX_RESPONSE=256*1024
 WINDOW=60
@@ -21,8 +21,8 @@ STATUS=("ok","partial","no_results","insufficient","ambiguous","conflicting","bl
 # The public-facing projection excludes HTTP traces, credentials, raw
 # provider payloads, byte fields and operator details.
 PUBLIC_FIELDS={
-    "search_live":("results","category","foreign_rows","unresponsive_engines","market","outside_market_rows","result_kind","availability_verified","identity_verified"),
-    "quick_lookup_live":("evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
+    "search_live":("results","category","language","ranking","candidate_count","returned_count","foreign_rows","unresponsive_engines","errors","engines_returned","market","outside_market_rows","result_kind","availability_verified","identity_verified","video_page_references"),
+    "quick_lookup_live":("language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
     "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","warnings","redirects"),
     "pdf_text":("pages","page_count","truncated","text_chars"),
     "reverse_image":("provider","matches","http_status"),
@@ -41,7 +41,7 @@ def envelope(status,profile="standard",error=None):
 def backend_request(p):
     op=p["operation"]
     if op in ("search","quick_lookup"):
-        search_fields(p["query"],p["category"],p.get("market"))
+        search_fields(p["query"],p["category"],p.get("language","auto"),p.get("market"))
         return dict(p,operation="search_live" if op=="search" else "quick_lookup_live")
     if op=="fetch":
         return dict(p,operation="fetch_live")

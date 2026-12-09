@@ -17,6 +17,7 @@ TOOL={"type":"function","function":{"name":"search_web",
         "operation":{"type":"string","enum":list(OPERATIONS)},
         "profile":{"type":"string","enum":list(PROFILES),"default":"standard"},
         "query":{"type":"string","maxLength":500},
+        "language":{"type":"string","description":"Search language or locale, e.g. auto, en, de, uk"},
         "category":{"type":"string","enum":["standard","wiki","git","tech","image","video"]},
         "market":{"type":"string","enum":["aliexpress","amazon_de","ebay_de","ebay_com","kleinanzeigen"]},
         "url":{"type":"string","maxLength":8192},
@@ -45,9 +46,9 @@ class SearchWeb:
         request.setdefault("profile","standard")
         op=request["operation"]
         allowed={
-            "search":{"query","category","market","max_results"},
+            "search":{"query","category","market","max_results","language","max_chars"},
             "fetch":{"url","mode","max_chars"},
-            "quick_lookup":{"query","category","max_results","max_chars","fetch_top"},
+            "quick_lookup":{"query","category","max_results","max_chars","fetch_top","language"},
             "pdf":set(),
             "reverse_image":{"mode","hint","crop","max_results"},
         }[op]|{"operation","profile"}
@@ -66,6 +67,12 @@ class SearchWeb:
                     return {"status":"invalid_request","error":"invalid_limit"}
                 upstream=request|{"max_results":20}
                 result=self.model.search_web(user,chat,upstream)
+                if result.get("ranking")=="shared_q10":
+                    # Server already applied ranking and budget. Do not rank again.
+                    result=dict(result)
+                    result["results"]=result.get("results",[])[:count]
+                    result["returned_count"]=len(result["results"])
+                    return result
                 return compact(result,request,count)
             return self.model.search_web(user,chat,request)
         if self.consent is None:

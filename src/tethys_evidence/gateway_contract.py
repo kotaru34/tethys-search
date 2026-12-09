@@ -171,12 +171,20 @@ def plan(row,principal,vault):
     op=row["operation"]
     base={"operation","profile"}
     if op in ("search","quick_lookup"):
-        fields(row,base|{"query"},{"category","max_results","max_chars","fetch_top"} if op=="quick_lookup" else {"category","max_results","market"})
+        fields(row,base|{"query"},{"category","max_results","max_chars","fetch_top","language"} if op=="quick_lookup" else {"category","max_results","market","language","max_chars"})
         category=row.get("category","standard")
         require(category in CATEGORIES,"invalid_category")
         query=string(row["query"],500,"invalid_query")
         count=integer(row.get("max_results",10),1,20,"invalid_limit")
         result={"operation":op,"profile":profile,"category":category,"query":query,"max_results":count}
+        if "language" in row:
+            from tethys_quality.policy import language
+            try:
+                result["language"]=language(row["language"])
+            except ValueError:
+                raise ContractError("invalid_language") from None
+        if op=="search" and "max_chars" in row:
+            result["max_chars"]=integer(row["max_chars"],1000,48000,"invalid_limit")
         if op=="search" and "market" in row:
             require(category=="standard" and isinstance(row["market"],str) and row["market"] in MARKETS,"invalid_market")
             result["market"]=row["market"]
