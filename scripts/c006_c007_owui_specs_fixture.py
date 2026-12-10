@@ -35,6 +35,10 @@ def main():
     assert set(props["profile"]["enum"])==set(mod.PROFILES)
     assert params["required"]==["operation"]
     assert props["crop"]["type"]=="array"
+    from importlib.util import spec_from_file_location,module_from_spec
+    s=spec_from_file_location("native_update",Path(__file__).resolve().parents[1]/"deploy/open-webui/native_update.py")
+    update=module_from_spec(s);s.loader.exec_module(update)
+    assert update.exact_schema(specs)
     assert props["max_results"]["type"]=="integer"
     assert json.loads(raw)[0]["content"]==code
     print(json.dumps({"status":"passed","scope":"actual Open WebUI v0.13.4 pure schema conversion","function_count":1,"model_fields":len(props)}))
