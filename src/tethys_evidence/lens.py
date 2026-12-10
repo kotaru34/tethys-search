@@ -72,6 +72,8 @@ class LensParser(HTMLParser):
         self.page_title_depth=None
         self.scripts=0
         self.known_cards=0
+        self.visual_containers=0
+        self.related_cards=0
         self.exact_card=None
         self.exact_title_depth=None
     def handle_starttag(self,tag,attrs):
@@ -79,6 +81,10 @@ class LensParser(HTMLParser):
         cls=set((attrs.get("class") or "").split())
         if len(self.stack)>256:
             raise FetchError("visual_schema_changed")
+        if {"vEWxFf","RCxtQc","my5z3d"}<=cls:
+            self.visual_containers+=1
+        if tag=="a" and "Kg0xqe" in cls:
+            self.related_cards+=1
         if tag=="script":
             self.scripts+=1
         if tag=="form":
@@ -152,12 +158,18 @@ class LensParser(HTMLParser):
             self.exact_title_depth=None
         del self.stack[i:]
 
-def parse_page(raw):
+def parse_page(raw,diagnostic=None):
     if not isinstance(raw,bytes) or len(raw)>MAX_HTML:
         raise FetchError("visual_body_budget")
     parser=LensParser()
     parser.feed(raw.decode("utf-8","replace"))
     parser.close()
+    if diagnostic is not None:
+        diagnostic.update({"body_bytes":len(raw),"scripts":parser.scripts,"known_cards":parser.known_cards,
+                           "visual_containers":parser.visual_containers,"related_cards":parser.related_cards,
+                           "parsed_rows":len(parser.rows),"titled_rows":sum(bool(r[2]) for r in parser.rows),
+                           "product_tab":TAB["product"] in parser.tabs,"visual_tab":TAB["visual_similarity"] in parser.tabs,
+                           "duplicate_tab":TAB["duplicate"] in parser.tabs})
     title=" ".join(parser.page_title).casefold()
     if "unusual traffic" in title or "captcha" in title or "challenge" in parser.flags:
         raise FetchError("provider_challenge")
@@ -248,7 +260,10 @@ def lens(transport,data,mode,trace):
         if typ not in ("text/html","application/xhtml+xml"):
             raise FetchError("provider_content_type")
     follow()
-    page=parse_page(raw)
+    diagnostic={}
+    if trace:
+        trace[-1]["lens_schema"]=diagnostic
+    page=parse_page(raw,diagnostic)
     tab=TAB[mode]
     verified=parse_qs(urlsplit(url).query,max_num_fields=100).get("udm")==[tab]
     if not verified and tab in page.tabs:
@@ -260,6 +275,10 @@ def lens(transport,data,mode,trace):
         gets+=1
         status,loc,typ,raw=send(url,"GET",trace=trace)
         follow()
-        page=parse_page(raw)
+        diagnostic={}
+        if trace:
+            trace[-1]["lens_schema"]=diagnostic
+        page=parse_page(raw,diagnostic)
         verified=parse_qs(urlsplit(url).query,max_num_fields=100).get("udm")==[tab]
+    diagnostic["requested_tab_verified"]=verified
     return normalize(page,mode,verified)|{"http_status":200}

@@ -460,6 +460,10 @@ def merge_visual(results,mode,hint="",max_results=10):
                     event["redirect_path"]=e["redirect_path"]
                 if isinstance(e.get("page_schema"),dict):
                     event["page_schema"]=safe_schema(e["page_schema"])
+                if provider=="google_lens" and isinstance(e.get("lens_schema"),dict):
+                    schema=e["lens_schema"]
+                    event["lens_schema"]={k:schema[k] for k in ("body_bytes","scripts","known_cards","visual_containers","related_cards","parsed_rows","titled_rows") if type(schema.get(k)) is int and 0<=schema[k]<=MAX_HTML}
+                    event["lens_schema"].update({k:schema[k] for k in ("product_tab","visual_tab","duplicate_tab","requested_tab_verified") if type(schema.get(k)) is bool})
                 if provider=="google_lens" and isinstance(e.get("consent_schema"),dict):
                     from .lens_consent import safe_consent_schema
                     event["consent_schema"]=safe_consent_schema(e["consent_schema"])
