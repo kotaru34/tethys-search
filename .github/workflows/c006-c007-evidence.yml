@@ -1,7 +1,7 @@
 name: C006-C007 evidence candidate
 on:
   push:
-    branches: [c006-c007-evidence]
+    branches: [c006-c007-evidence, q13-fast-lookup]
     paths:
       - 'src/tethys_evidence/**'
       - 'src/tethys_remote/**'

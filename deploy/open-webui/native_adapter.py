@@ -335,6 +335,7 @@ class Tools:
         data=mime=None
         await _emit(__event_emitter__,"Tethys Search: "+operation,False)
         result=error("tool_unavailable","unavailable")
+        timing_label=""
         try:
             if operation in ("pdf","reverse_image"):
                 try:
@@ -351,6 +352,15 @@ class Tools:
             client=await asyncio.to_thread(_native_client)
             result=await asyncio.to_thread(client.execute,args,user=user_key,chat=chat_key,
                 attachment=data,mime=mime,allow_upload=operation=="reverse_image")
+            if operation=="quick_lookup":
+                queue=result.pop("client_queue_ms",None)
+                transport=result.pop("client_transport_ms",None)
+                provider=result.pop("lookup_ms",None)
+                if type(queue) is int and type(transport) is int:
+                    timing_label=f" · {(queue+transport)/1000:.2f}s (queue {queue/1000:.2f}s"
+                    if type(provider) is int and not result.get("cache_hit"):
+                        timing_label+=f", search {provider/1000:.2f}s"
+                    timing_label+=")"
             if __event_emitter__:
                 for event in _source_events(result,operation):
                     try:
@@ -362,4 +372,4 @@ class Tools:
             result=error("tool_unavailable","unavailable")
             return pack(result)
         finally:
-            await _emit(__event_emitter__,"Tethys Search: "+str(result.get("status","unavailable")),True)
+            await _emit(__event_emitter__,"Tethys Search: "+str(result.get("status","unavailable"))+timing_label,True)

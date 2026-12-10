@@ -128,6 +128,8 @@ def exchange(transport,url,method,body=None,mime=None,trace=None,*,session=None)
         from .lens_consent import CONSENT_GET,SAVE,MAX_FORM
         allowed=(method=="GET" and path in CONSENT_GET) or (method=="POST" and t.url==SAVE and
                  mime=="application/x-www-form-urlencoded" and isinstance(body,bytes) and len(body)<=MAX_FORM)
+    if t.host=="iqdb.org" and t.url=="https://iqdb.org/" and method=="POST" and session is None:
+        allowed=True
     if t.scheme!="https" or not allowed:
         raise FetchError("visual_endpoint_blocked")
     if method not in ("GET","POST") or (method=="GET" and body is not None) or (method=="POST" and not isinstance(body,bytes)):
@@ -304,7 +306,7 @@ def visual_upload(row,transport):
     if not isinstance(row,dict) or set(row)!={"operation","provider","profile","consent","image_b64","sha256","mode"}:
         raise FetchError("invalid_request")
     provider=row["provider"]
-    if provider not in ("bing_visual","yandex_cbir","google_lens") or row["profile"]!="standard" or row["consent"] is not True:
+    if provider not in ("bing_visual","yandex_cbir","google_lens","iqdb") or row["profile"]!="standard" or row["consent"] is not True:
         raise FetchError("provider_not_admitted")
     mode=row["mode"]
     if mode not in MODES:
@@ -325,6 +327,9 @@ def visual_upload(row,transport):
         if provider=="google_lens":
             from .lens import lens
             result=lens(transport,data,mode,trace)
+        elif provider=="iqdb":
+            from .iqdb import iqdb
+            result=iqdb(transport,data,mode,trace)
         else:
             result=(yandex if provider=="yandex_cbir" else bing)(transport,data,mode,trace)
     except FetchError as exc:

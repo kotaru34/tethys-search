@@ -68,8 +68,16 @@ class RemoteClient:
                         ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
         if not 1<=len(body)<=limit:
             raise ValueError("request_budget")
+        measure=action=="execute" and request.get("operation")=="quick_lookup"
+        began=time.monotonic()
         if self.pacer is not None:
             self.pacer.acquire()
+        dispatched=time.monotonic()
+        def timing(result):
+            if measure:
+                result["client_queue_ms"]=round((dispatched-began)*1000)
+                result["client_transport_ms"]=round((time.monotonic()-dispatched)*1000)
+            return result
         conn=http.client.HTTPSConnection(self.host,18444,timeout=10,context=self.context)
         end=time.monotonic()+395
         try:
@@ -80,8 +88,8 @@ class RemoteClient:
             tls_sock.settimeout(max(1,end-time.monotonic()))
             response=conn.getresponse()
             if response.status!=200:
-                return {"status":"rate_limited" if response.status==429 else "blocked" if response.status in (401,403) else "unavailable",
-                        "error":"remote_http_status","http_status":response.status}
+                return timing({"status":"rate_limited" if response.status==429 else "blocked" if response.status in (401,403) else "unavailable",
+                        "error":"remote_http_status","http_status":response.status})
             headers=response.headers
             for key in ("Content-Type","Content-Length","Transfer-Encoding","Content-Encoding"):
                 if len(headers.get_all(key,[]))>1:
@@ -106,9 +114,9 @@ class RemoteClient:
             result=json.loads(data.decode("utf-8"),object_pairs_hook=unique_pairs,parse_constant=bad_constant)
             if not isinstance(result,dict) or not isinstance(result.get("status"),str):
                 raise ValueError("response_schema")
-            return result
+            return timing(result)
         except (OSError,ValueError,TypeError,AttributeError,RecursionError,http.client.HTTPException):
-            return {"status":"unavailable","error":"remote_transport_failed"}
+            return timing({"status":"unavailable","error":"remote_transport_failed"})
         finally:
             conn.close()
 

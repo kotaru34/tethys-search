@@ -159,12 +159,17 @@ def visual_search(row):
     hint=row.get("hint","")
     count=row.get("max_results",10)
     require(isinstance(providers,list) and 1<=len(providers)<=2 and
-            all(isinstance(p,str) and p in ("bing_visual","yandex_cbir","google_lens") for p in providers)
+            all(isinstance(p,str) and p in ("bing_visual","yandex_cbir","google_lens","iqdb") for p in providers)
             and len(set(providers))==len(providers) and mode in ("duplicate","visual_similarity","product")
             and isinstance(hint,str) and len(hint)<=500 and type(count) is int and 1<=count<=20,"visual_limits")
+    # IQDB is a public-fixture-only candidate. It is not admitted to the
+    # ordinary model gateway, arbitrary image input or product matching.
+    if "iqdb" in providers:
+        require(providers==["iqdb"] and row.get("fixture")=="trace_public" and mode=="visual_similarity",
+                "iqdb_public_fixture_only")
     acquisition=[]
     if "fixture" in row:
-        require(row["fixture"]=="nalgene_public","invalid_visual_fixture")
+        require(row["fixture"] in ("nalgene_public","trace_public"),"invalid_visual_fixture")
         # Same licensed photograph, two independent public source locations.
         # Only input retrieval may fall back. Each visual provider gets at
         # most one upload, and only after offline normalization succeeds.
@@ -172,6 +177,9 @@ def visual_search(row):
             ("wikimedia","https://upload.wikimedia.org/wikipedia/commons/4/47/Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg"),
             ("flickr_original","https://live.staticflickr.com/65535/49126638208_54b49566d0_o.jpg"),
         )
+        if row["fixture"]=="trace_public":
+            require(providers==["iqdb"],"iqdb_public_fixture_only")
+            locations=(("existing_public_trace_fixture","https://images.plurk.com/32B15UXxymfSMwKGTObY5e.jpg"),)
         for name,url in locations:
             fetched=network({"operation":"fetch_public_image","url":url})
             acquisition.append({"source":name,**{k:fetched[k] for k in ("status","error","http_status","mime","bytes") if k in fetched}})

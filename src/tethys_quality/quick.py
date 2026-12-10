@@ -9,6 +9,7 @@ from tethys_remote.quality import terms
 from tethys_evidence.lookup import NUM
 from .measure import normalize
 from .policy import POOLS
+from tethys_evidence.lookup_ingest import structured_rows
 
 FAST_POOLS={
     "standard":("duckduckgo","google cse"),
@@ -118,7 +119,7 @@ def summarize(rows,query,limit,budget):
         if remaining<80:
             break
         excerpt=clip(r["snippet"],min(per,remaining-1))
-        item={"url":r["url"],"title":clip(r["title"],180),"excerpt":excerpt,"kind":"snippet"}
+        item={"url":r["url"],"title":clip(r["title"],180),"excerpt":excerpt,"kind":r.get("kind","snippet")}
         # Keep a secondary URL only for nearly identical excerpts; lexical
         # overlap is not independent confirmation.
         duplicate=next((x["row"]["url"] for x in group[1:]
@@ -144,14 +145,22 @@ def execute_fast(request,params,query,category,limit,budget):
                           timeout_limit=str(ENGINE_TIMEOUT)),timeout=HTTP_TIMEOUT)
     if status!=200 or mime!="application/json":
         return {"status":"unavailable","profile":"standard","error":"fast_search_response"}
-    rows,meta=normalize(json.loads(raw),set(pool),category)
+    payload=json.loads(raw)
+    rows,meta=normalize(payload,set(pool),category)
+    if category=="wiki":
+        # Preserve structured evidence provenance; only the selected wiki
+        # pool may supply infoboxes. These are not fresh page retrievals.
+        for box in structured_rows(payload,category,query):
+            rows.append({"title":box["title"],"url":box["url"],"snippet":box["text"][:800],"kind":"structured"})
     result=summarize(rows,query,limit,budget)
     if not result["evidence"] and meta["status"]=="unavailable":
         result["status"]="unavailable"
     if not result["evidence"]:
         result["next_step"]="Use search for wider coverage or retry with a more specific query."
-    # Native result provenance: every excerpt is an engine preview, not
-    # an independent retrieval. No structured boxes in the fast path.
+    # Native result provenance: snippets and structured previews are not
+    # independently fetched documents.
+    if any(x.get("kind")=="structured" for x in result["evidence"]):
+        result["structured_provenance"]="searxng_entity_reference_not_independent_fetch"
     result.update(profile="standard",lookup_mode="fast_preview",
                   search_status=meta["status"],
                   lookup_ms=round((time.monotonic()-start)*1000),

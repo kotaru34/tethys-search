@@ -8,7 +8,7 @@ from tethys_search.fetch_policy import FetchError,target
 from .lookup import tokens
 
 MODES=("duplicate","visual_similarity","product")
-PROVIDERS=("bing_visual","yandex_cbir","google_lens")
+PROVIDERS=("bing_visual","yandex_cbir","google_lens","iqdb")
 MAX_HTML=4*1024*1024
 MAX_PER_SECTION=60
 # Fixed public schema vocabulary. Never expose raw page text, keys, URLs,
@@ -527,6 +527,9 @@ def merge_visual(results,mode,hint="",max_results=10):
             basis=row.get("link_basis")
             source_rank=row.get("source_rank")
             evidence={"rank":rank,"match_type":kind}
+            sim=row.get("provider_similarity_percent")
+            if provider=="iqdb" and type(sim) in (float,int) and 0<=sim<=100:
+                evidence["provider_similarity_percent"]=sim
             if provider=="yandex_cbir" and kind=="visual_similarity" and basis in ("image_url_exact","title_exact","image_url_and_title_exact") and type(source_rank) is int and 1<=source_rank<=120:
                 evidence["link_basis"]=basis
                 evidence["source_rank"]=source_rank

@@ -1,7 +1,7 @@
 name: Q01-Q08 search quality candidate
 on:
   push:
-    branches: [c006-c007-evidence]
+    branches: [c006-c007-evidence, q13-fast-lookup]
     paths:
       - 'src/tethys_quality/**'
       - 'src/tethys_evidence/lens.py'
