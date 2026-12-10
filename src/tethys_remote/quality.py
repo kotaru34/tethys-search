@@ -139,6 +139,14 @@ def compact(result,request,limit=None):
         sources=rerank(result.get("source_evidence",[]),hint,count,visual=True,
                        preserve_order=not terms(hint))
         out["source_evidence"]=[x for x in sources if url_key(x.get("source_url")) not in used][:3]
+        if mode in ("duplicate","visual_similarity") and any(duplicate(r) for r in out["source_evidence"]):
+            out["visual_lead_quality"]="provider_duplicate_leads"
+            # Keep source references distinct from visual matches; reduce
+            # unrelated visual candidates when a useful source lead exists.
+            if q:
+                out["matches"]=[r for r in matches if duplicate(r) or coverage(r)>=.5][:count]
+            else:
+                out["matches"]=matches[:min(count,2)]
         titles.update(normalized_title(x.get("title")) for x in out["source_evidence"])
         hints=[]
         for row in result.get("image_hints",[])[:20]:
@@ -151,5 +159,7 @@ def compact(result,request,limit=None):
         out["image_hints"]=hints[:2]
         if out["visual_lead_quality"]=="weak_or_unscored_leads":
             out["next_step"]="Treat visual matches as weak leads; avoid repeated speculative searches. Refine the hint or use a distinct provider when available."
+        elif out["visual_lead_quality"]=="provider_duplicate_leads":
+            out["next_step"]="Inspect the best source lead before broad text searches; a provider duplicate label is not independently verified identity."
         out["ranking"]="visual_provider_order" if not terms(hint) else "visual_reference_hint_reranking"
     return out

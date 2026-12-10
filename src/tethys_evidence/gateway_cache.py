@@ -1,7 +1,7 @@
 """Bounded same-chat application snapshots, never a shared HTTP proxy cache.
 No persistence, raw attachments, cross-profile reuse, stale fallback or network.
-C005 currently exposes only a bounded extracted document (not origin cache
-directives); this is temporary reading state, not HTTP revalidation.
+C005 must supply an explicit positive origin freshness hint before a
+fetch snapshot is retained. Older C005 replies are deliberately not cached.
 """
 from collections import OrderedDict
 import json
@@ -74,7 +74,9 @@ def cacheable(op,row):
     if (row.get("status")!="ok" and not (op=="quick_lookup" and row.get("status")=="ambiguous")) or row.get("profile")!="standard":
         return False
     if op=="fetch":
-        return isinstance(row.get("markdown"),str) and bool(row["markdown"].strip()) and not row.get("warnings")
+        ttl=row.get("cache_ttl_seconds")
+        return (type(ttl) is int and 0<ttl<=120 and isinstance(row.get("markdown"),str)
+                and bool(row["markdown"].strip()) and not row.get("warnings"))
     return bool(row.get("results" if op=="search" else "evidence"))
 
 def document_window(snapshot,plan):

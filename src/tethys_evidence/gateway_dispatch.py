@@ -30,7 +30,7 @@ STATUS=("ok","partial","no_results","insufficient","ambiguous","conflicting","bl
 PUBLIC_FIELDS={
     "search_live":("results","category","language","ranking","candidate_count","returned_count","foreign_rows","unresponsive_engines","errors","engines_returned","market","outside_market_rows","result_kind","availability_verified","identity_verified","video_page_references","video_scope","weak_video_rows"),
     "quick_lookup_live":("lookup_mode","lookup_ms","topics_omitted","next_step","engines_returned","language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
-    "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","warnings","redirects"),
+    "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","method","warnings","redirects","media_assets","canonical_url","canonical_verified","canonical_provenance","cache_ttl_seconds"),
     "pdf_text":("pages","page_count","truncated","text_chars","chars","ocr_performed","ocr_required","text_layer","empty_text_pages","pages_examined","ocr_status","ocr_attempted_pages","ocr_pages","ocr_pending_pages","ocr_languages"),
     "reverse_image":("provider","matches","http_status"),
     "visual_search":("mode","matches","source_evidence","image_hints","identity_verified","score_semantics","providers"),
@@ -118,6 +118,8 @@ def public_response(op,result,limit=None,*,snapshot=False):
     if status not in ("ok","partial","no_results","insufficient","ambiguous","conflicting"):
         # Never pass free-form backend errors from untrusted providers.
         out["error"]="backend_"+status
+    if op=="fetch_live" and result.get("error") in ("access_interstitial","no_extracted_text"):
+        out["error"]=result["error"]
     if op=="pdf_text" and result.get("status")=="insufficient" and result.get("text_layer")=="none":
         out["error"]="no_text_layer"
     if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>(768*1024 if snapshot else MAX_RESPONSE):
@@ -224,10 +226,16 @@ class Gateway:
                     request["max_chars"]=SNAPSHOT_CHARS
                 result=self.backend(request)
                 out=public_response(request["operation"],result,p.get("max_results"),snapshot=op=="fetch")
+                retained=False
                 if key is not None and cacheable(op,out):
-                    self.cache.put(key,out,TTL[op])
+                    lifetime=TTL[op] if op!="fetch" else min(TTL[op],out["cache_ttl_seconds"])
+                    retained=self.cache.put(key,out,lifetime)
                 if op=="fetch":
                     out=document_window(out,p)
+                    if not retained and "next_offset" in out:
+                        # Cannot continue a snapshot which is not retained.
+                        out.pop("next_offset",None)
+                        out["continuation_unavailable"]="origin_freshness_or_cache_budget"
                 return respond(out)
             except Exception:
                 return respond(envelope("unavailable",error="backend_failed"))

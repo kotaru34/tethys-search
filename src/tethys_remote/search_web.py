@@ -2,6 +2,11 @@
 No new services, database, model calls, accounts or remote-provider retries.
 """
 from pathlib import Path
+from collections import OrderedDict
+import hashlib
+import json
+import time
+import threading
 from .client import RemoteClient,MAX_INPUT,RequestPacer
 from .quality import compact
 
@@ -113,11 +118,57 @@ def read_secret(path):
         raise ValueError("credential_format")
     return raw.decode("ascii").strip()
 
+class VisualResultCache:
+    """Exact same-chat result reuse, no raw attachment storage or reupload.
+    Only successful references, short-lived, bounded RAM. Consent remains
+    required for every intended reverse-image call, including cache hits.
+    """
+    def __init__(self,clock=time.monotonic):
+        self.clock=clock
+        self.lock=threading.Lock()
+        self.entries=OrderedDict()
+        self.bytes=0
+    def _remove(self,key):
+        row=self.entries.pop(key,None)
+        if row:
+            self.bytes-=len(row[1])
+    def _prune(self):
+        now=self.clock()
+        for key,(expires,raw) in list(self.entries.items()):
+            if expires<=now:
+                self._remove(key)
+    def get(self,key):
+        with self.lock:
+            self._prune()
+            row=self.entries.get(key)
+            if row is None:
+                return None
+            self.entries.move_to_end(key)
+            result=json.loads(row[1])
+            # Earlier quota data does not describe the current gateway state.
+            result.pop("budget",None)
+            result["cache_hit"]=True
+            return result
+    def put(self,key,result):
+        if result.get("status")!="ok" or not (result.get("matches") or result.get("source_evidence")):
+            return
+        raw=json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode()
+        if len(raw)>128*1024:
+            return
+        with self.lock:
+            self._prune()
+            self._remove(key)
+            while self.entries and (len(self.entries)>=8 or self.bytes+len(raw)>512*1024):
+                self._remove(next(iter(self.entries)))
+            self.entries[key]=(self.clock()+90,raw)
+            self.bytes+=len(raw)
+
 class SearchWeb:
     def __init__(self,host,ca,model_password,consent_password=None):
         pacer=RequestPacer()
         self.model=RemoteClient(host,ca,"model",model_password,pacer=pacer)
         self.consent=RemoteClient(host,ca,"consent",consent_password,pacer=pacer) if consent_password else None
+        self.visual_cache=VisualResultCache()
 
     @classmethod
     def from_files(cls,host,ca,model_secret,consent_secret=None):
@@ -172,6 +223,13 @@ class SearchWeb:
                 return error("explicit_visual_consent_required","blocked")
             if mime not in ("image/jpeg","image/png","image/webp"):
                 return error("invalid_mime")
+        visual_key=None
+        if op=="reverse_image":
+            visual_key=(user,chat,profile,mime,hashlib.sha256(attachment).hexdigest(),
+                        json.dumps(request,sort_keys=True,ensure_ascii=True,separators=(",",":")))
+            cached=self.visual_cache.get(visual_key)
+            if cached is not None:
+                return cached
         added=self._call(self.consent.add_attachment,user,chat,mime,attachment)
         if added["status"]!="ok":
             return added
@@ -206,3 +264,8 @@ class SearchWeb:
             cleanup=self._call(self.consent.remove_attachment,user,chat,aid)
             if cleanup.get("status")!="ok":
                 result["attachment_cleanup"]="ttl_pending"
+            elif visual_key is not None:
+                try:
+                    self.visual_cache.put(visual_key,result)
+                except (ValueError,TypeError,RecursionError):
+                    pass

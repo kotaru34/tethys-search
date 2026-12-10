@@ -1,3 +1,18 @@
+# C008Q13 — fast lookup and visual lead candidate; no production mutation
+
+Date: 2026-12-10 Europe/Berlin. New Q13 branch contains fast lookup,
+compact topic groups, native lookup-first guidance, latency diagnostics,
+visual source lead ranking and short same-chat visual result cache.
+IQDB public-fixture-only candidate; Lens remains unaccepted. See
+[Q13 notes and benchmark](docs/q13-quick-visual.md). Q12 exact-pin
+Evidence and C005 browser CI passed, but production migration remains
+pending. Gateway now consumes explicit freshness/media metadata; old
+C005 does not supply freshness and is not cached by this candidate.
+No deployment or actual chat performance claim. Run exact-pin CI
+before any read-only guest benchmark; require review before migration.
+
+## Prior checkpoint
+
 # C008Q12 — retrieval quality candidates; production unchanged
 
 Date: 2026-12-10 Europe/Berlin. Operator reports updated C008OW2 native

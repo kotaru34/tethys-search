@@ -13,7 +13,7 @@ class RetrievalTests(unittest.TestCase):
         self.p=Principal("user","chat")
         self.v=AttachmentVault(clock=self.clock)
         self.body="# Intro\n"+("one two three\n"*180)+"\n## Release history\nVersion two.\n## Other\nOther text."
-        self.backend=Mock(return_value={"status":"ok","profile":"standard","url":"https://example.org/doc","markdown":self.body,"truncated":False,"warnings":[]})
+        self.backend=Mock(return_value={"status":"ok","profile":"standard","url":"https://example.org/doc","markdown":self.body,"truncated":False,"warnings":[],"cache_ttl_seconds":120})
         self.g=Gateway(self.v,self.backend,clock=self.clock)
     def fetch(self,**kwargs):
         return {"operation":"fetch","profile":"standard","url":"https://example.org/doc","max_chars":1000}|kwargs
@@ -65,6 +65,15 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(self.backend.call_count,2)
         r=self.g.execute(self.fetch(profile="private"),self.p)
         self.assertEqual(r["status"],"blocked")
+        self.assertEqual(self.backend.call_count,2)
+    def test_origin_no_store_and_legacy_no_cache(self):
+        self.backend.return_value["cache_ttl_seconds"]=0
+        first=self.g.execute(self.fetch(),self.p)
+        self.assertNotIn("next_offset",first)
+        self.assertIn("continuation_unavailable",first)
+        self.backend.return_value.pop("cache_ttl_seconds")
+        second=self.g.execute(self.fetch(),self.p)
+        self.assertFalse(second["cache_hit"])
         self.assertEqual(self.backend.call_count,2)
     def test_exact_search_cache_not_across_categories(self):
         self.backend.return_value={"status":"ok","profile":"standard","results":[{"title":"Test","url":"https://example.org/"}]}

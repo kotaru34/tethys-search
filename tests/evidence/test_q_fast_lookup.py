@@ -58,3 +58,15 @@ class FastLookupTests(unittest.TestCase):
         r=compact({"status":"ok","result_kind":"visual_references","matches":rows},{"operation":"reverse_image","mode":"visual_similarity","hint":"blue spaceship"},5)
         self.assertEqual([x["source_url"] for x in r["matches"]],["https://example.org/exact"])
         self.assertEqual(r["visual_lead_quality"],"provider_duplicate_leads")
+
+    def test_alias_is_weak_context_signal_not_entity_certification(self):
+        r=summarize(self.rows,"Aster sowi",5,1100)
+        self.assertEqual(r["evidence"][0]["url"],"https://example.org/game")
+    def test_visual_source_lead_not_relabelled(self):
+        result={"status":"ok","result_kind":"visual_references",
+                "matches":[{"source_url":"https://example.org/weak","title":"Cooking recipes","description":"","match_type":"visual_similarity"}],
+                "source_evidence":[{"source_url":"https://example.org/art","title":"Artwork","description":"","match_type":"duplicate"}]}
+        r=compact(result,{"operation":"reverse_image","mode":"visual_similarity","hint":"blue spaceship"},5)
+        self.assertEqual(r["matches"],[])
+        self.assertEqual(r["source_evidence"][0]["match_type"],"duplicate")
+        self.assertEqual(r["visual_lead_quality"],"provider_duplicate_leads")
