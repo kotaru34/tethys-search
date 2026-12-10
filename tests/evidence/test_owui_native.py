@@ -171,3 +171,32 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(r["attachment_count"],2)
                 r=await self.call("reverse_image",__messages__=[{"role":"user","files":[{"id":"foreign","type":"image"}],"content":"test"}])
                 self.assertEqual(r["error"],"attachment_required")
+
+    async def test_saved_user_turn_when_replayed_files_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            p=root/"sample.pdf"
+            p.write_bytes(b"%PDF-1.4")
+            f=types.ModuleType("open_webui.models.files")
+            f.Files=Mock()
+            f.Files.get_file_by_id_and_user_id=AsyncMock(return_value=types.SimpleNamespace(path=str(p),meta={"content_type":"application/pdf"}))
+            conf=types.ModuleType("open_webui.config")
+            conf.UPLOAD_DIR=root
+            conf.STORAGE_PROVIDER="local"
+            chats=types.ModuleType("open_webui.models.chats")
+            chats.Chats=Mock()
+            chats.Chats.get_chat_by_id_and_user_id=AsyncMock(return_value=object())
+            chats.Chats.get_message_by_id_and_message_id=AsyncMock(return_value={"role":"user","id":"current","files":[{"id":"pdf"}]})
+            with patch.dict(sys.modules,{"open_webui.models.files":f,"open_webui.config":conf,"open_webui.models.chats":chats}):
+                args={"__user__":{"id":"user"},"__metadata__":{"chat_id":"chat","user_message_id":"current"},
+                      "__messages__":[{"role":"user","id":"current","content":"read"}]}
+                r=json.loads(await self.tool.search_web("pdf",**args))
+                self.assertEqual(r["status"],"ok")
+                self.assertEqual(self.client.execute.call_args.kwargs["attachment"],p.read_bytes())
+                chats.Chats.get_chat_by_id_and_user_id.assert_awaited_once_with("chat","user")
+                chats.Chats.get_message_by_id_and_message_id.assert_awaited_once_with("chat","current")
+                chats.Chats.get_chat_by_id_and_user_id.return_value=None
+                chats.Chats.get_message_by_id_and_message_id.reset_mock()
+                r=json.loads(await self.tool.search_web("pdf",**args))
+                self.assertEqual(r["error"],"attachment_required")
+                chats.Chats.get_message_by_id_and_message_id.assert_not_awaited()
