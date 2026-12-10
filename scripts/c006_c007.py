@@ -18,7 +18,7 @@ import urllib.parse
 
 ROOT=Path("/opt/tethys-search-evidence")
 C005_ROOT=Path("/opt/tethys-search")
-C005_REV="adcd6be9f94a769874615bc0720a886d76264f90"
+C005_REV="2033cf64f69c7539de44d2ae2ffe95d45263629e"
 C005_LIB=Path("/usr/local/lib/tethys-search-c005")
 MAX_IN=12*1024*1024
 MAX_REPLY=6*1024*1024

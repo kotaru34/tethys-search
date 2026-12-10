@@ -300,7 +300,7 @@ class Tools:
         :param max_results: 1–20, default 5 for search/lookup/visual.
         :param max_chars: Search/fetch 1000–48000; lookup 300–6000.
         :param fetch_top: Quick lookup only: omit or 0 for fast snippets. Set 1–2 only when source documents are genuinely needed (much slower).
-        :param offset: Fetch only, next_offset from the same cached snapshot; omit for first read.
+        :param offset: Fetch only, next_offset from the same cached snapshot (up to 160000 chars); omit for first read.
         :param section: Fetch only, exact or unique heading in Markdown. Do not combine with offset.
         :param refresh: Force fresh search, lookup or fetch instead of same-chat cache; not with continuation offset.
         :param video_scope: Video search only: all (default), youtube, or federated. No automatic fallback for explicit scopes.

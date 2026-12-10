@@ -160,7 +160,7 @@ def integer(value,lo,hi,code):
 def fields(row,needed,optional=()):
     require(set(needed)<=set(row)<=set(needed)|set(optional),"invalid_fields")
 
-def plan(row,principal,vault):
+def plan(row,principal,vault,*,internal_fetch=False):
     """Compile typed tool JSON to internal operation. Never executes it."""
     require(isinstance(principal,Principal) and isinstance(vault,AttachmentVault),"authentication_required")
     require(isinstance(row,dict) and isinstance(row.get("operation"),str),"invalid_request")
@@ -209,9 +209,9 @@ def plan(row,principal,vault):
         mode=row.get("mode","documentation")
         require(mode in ("documentation","auto","rendered","full","article"),"invalid_fetch_mode")
         result={"operation":"fetch","profile":profile,"url":url,"mode":mode,
-                "max_chars":integer(row.get("max_chars",12000),1000,48000,"invalid_limit")}
+                "max_chars":integer(row.get("max_chars",12000),1000,160000 if internal_fetch else 48000,"invalid_limit")}
         if "offset" in row:
-            result["offset"]=integer(row["offset"],0,48000,"invalid_offset")
+            result["offset"]=integer(row["offset"],0,160000,"invalid_offset")
         if "section" in row:
             require(not result.get("offset"),"section_offset_conflict")
             result["section"]=string(row["section"],200,"invalid_section").strip()

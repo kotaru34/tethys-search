@@ -23,7 +23,7 @@ class RetrievalTests(unittest.TestCase):
         self.assertTrue(first["truncated"])
         self.assertFalse(first["snapshot_truncated"])
         self.assertEqual(first["budget"]["remaining"],5)
-        self.assertEqual(self.backend.call_args.args[0]["max_chars"],48000)
+        self.assertEqual(self.backend.call_args.args[0]["max_chars"],160000)
         second=self.g.execute(self.fetch(offset=first["next_offset"]),self.p)
         self.assertTrue(second["cache_hit"])
         self.assertEqual(second["budget"]["remaining"],5)
@@ -66,6 +66,22 @@ class RetrievalTests(unittest.TestCase):
         r=self.g.execute(self.fetch(profile="private"),self.p)
         self.assertEqual(r["status"],"blocked")
         self.assertEqual(self.backend.call_count,2)
+    def test_long_snapshot_and_private_internal_limit(self):
+        from tethys_evidence.gateway_backend import validate_backend
+        from tethys_evidence.gateway_contract import ContractError,plan
+        self.backend.return_value["markdown"]="a"*100000+"\n## Late heading\nImportant content."
+        a=self.g.execute(self.fetch(),self.p)
+        self.assertEqual(a["snapshot_chars"],len(self.backend.return_value["markdown"]))
+        r=self.g.execute(self.fetch(section="Late heading"),self.p)
+        self.assertTrue(r["cache_hit"])
+        self.assertGreater(r["offset"],48000)
+        self.assertIn("Important content.",r["markdown"])
+        r=self.g.execute(self.fetch(offset=99000),self.p)
+        self.assertTrue(r["cache_hit"])
+        validate_backend(self.backend.call_args.args[0])
+        with self.assertRaises(ContractError):
+            plan(self.fetch(max_chars=160000),self.p,self.v)
+        self.backend.assert_called_once()
     def test_origin_no_store_and_legacy_no_cache(self):
         self.backend.return_value["cache_ttl_seconds"]=0
         first=self.g.execute(self.fetch(),self.p)

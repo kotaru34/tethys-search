@@ -43,7 +43,7 @@ def validate_backend(row):
     op=row.get("operation")
     if op in ("search_live","quick_lookup_live","fetch_live"):
         original={"search_live":"search","quick_lookup_live":"quick_lookup","fetch_live":"fetch"}[op]
-        p=plan(dict(row,operation=original),Principal("local","local"),AttachmentVault())
+        p=plan(dict(row,operation=original),Principal("local","local"),AttachmentVault(),internal_fetch=op=="fetch_live")
         require(backend_request(p)==row)
     elif op=="pdf_text":
         require(set(row)=={"operation","data_b64"})

@@ -11,9 +11,9 @@ import time
 
 MAX_ENTRIES=64
 MAX_BYTES=8*1024*1024
-MAX_ENTRY=768*1024
+MAX_ENTRY=1024*1024
 TTL={"fetch":120,"search":30,"quick_lookup":45}
-SNAPSHOT_CHARS=48000
+SNAPSHOT_CHARS=160000
 
 class ReadingCache:
     def __init__(self,clock=time.monotonic):
@@ -48,7 +48,7 @@ class ReadingCache:
             self._remove(key)
 
     def put(self,key,value,ttl):
-        raw=json.dumps(value,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode()
+        raw=json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode("utf-8")
         if len(raw)>MAX_ENTRY:
             return False
         with self.lock:

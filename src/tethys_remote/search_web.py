@@ -39,7 +39,7 @@ TOOL={"type":"function","function":{"name":"search_web",
         "crop":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":4,"maxItems":4,"description":"Optional [left,top,right,bottom] in thousandths after EXIF orientation."},
         "max_results":{"type":"integer","minimum":1,"maximum":20,"default":5},
         "max_chars":{"type":"integer","minimum":300,"maximum":48000,"description":"Search/fetch 1000–48000; quick_lookup 300–6000."},
-        "offset":{"type":"integer","minimum":0,"maximum":48000,"description":"Fetch continuation within the same cached snapshot."},
+        "offset":{"type":"integer","minimum":0,"maximum":160000,"description":"Fetch continuation within the same cached snapshot."},
         "section":{"type":"string","maxLength":200,"description":"Fetch a named Markdown heading; do not combine with offset."},
         "refresh":{"type":"boolean","description":"Force a fresh text search/lookup/fetch instead of reusing a same-chat snapshot."},
         "video_scope":{"type":"string","enum":["all","youtube","federated"],"description":"Video search only; default all."},
@@ -94,7 +94,7 @@ def prepare(args):
     if "max_chars" in r and not bounded_int(r["max_chars"],300 if op=="quick_lookup" else 1000,6000 if op=="quick_lookup" else 48000):
         raise ValueError("invalid_limit")
     if op=="fetch":
-        if "offset" in r and not bounded_int(r["offset"],0,48000):
+        if "offset" in r and not bounded_int(r["offset"],0,160000):
             raise ValueError("invalid_offset")
         if "section" in r and (not string(r["section"],200) or r.get("offset")):
             raise ValueError("invalid_section")

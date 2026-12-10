@@ -122,7 +122,7 @@ def public_response(op,result,limit=None,*,snapshot=False):
         out["error"]=result["error"]
     if op=="pdf_text" and result.get("status")=="insufficient" and result.get("text_layer")=="none":
         out["error"]="no_text_layer"
-    if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>(768*1024 if snapshot else MAX_RESPONSE):
+    if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>(2*1024*1024+256*1024 if snapshot else MAX_RESPONSE):
         raise ValueError("response_budget")
     return out
 
