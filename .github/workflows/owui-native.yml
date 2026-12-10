@@ -1,7 +1,7 @@
 name: Native Open WebUI tool candidate
 on:
   push:
-    branches: [c006-c007-evidence, q13-fast-lookup, q14-coordinated-retrieval, q15-post-retrieval]
+    branches: [c006-c007-evidence, q13-fast-lookup, q14-coordinated-retrieval, q15-post-retrieval, q16-artwork-lookup]
     paths:
       - 'deploy/open-webui/**'
       - 'src/tethys_remote/**'

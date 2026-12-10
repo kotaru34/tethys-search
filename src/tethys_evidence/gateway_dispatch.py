@@ -10,7 +10,7 @@ import math
 import threading
 import time
 
-from .gateway_contract import AttachmentVault,ContractError,Principal,plan
+from .gateway_contract import AttachmentVault,ContractError,Principal,plan,admitted_visual
 from tethys_quality.policy import fields as search_fields
 from .gateway_cache import ReadingCache,TTL,SNAPSHOT_CHARS,cache_key,cacheable,document_window
 
@@ -60,9 +60,9 @@ def backend_request(p):
         return {"operation":op,"profile":"standard","provider":"trace.moe",
                 "api_key":None,"consent":True,"data_b64":base64.b64encode(p["data"]).decode("ascii")}
     if op=="visual_search":
-        if p["providers"]!=["yandex_cbir"]:
+        if not admitted_visual(p["mode"],p["providers"]):
             raise ContractError("provider_not_admitted")
-        return {"operation":op,"profile":"standard","providers":["yandex_cbir"],"consent":True,
+        return {"operation":op,"profile":"standard","providers":p["providers"],"consent":True,
                 "mode":p["mode"],"data_b64":base64.b64encode(p["data"]).decode("ascii"),
                 "crop":p["crop"],"hint":p["hint"],"max_results":p["max_results"]}
     raise ContractError("invalid_operation")
@@ -212,7 +212,7 @@ class Gateway:
         if not self.active.acquire(blocking=False):
             return respond(envelope("rate_limited",error="backend_busy"))
         try:
-            if row.get("operation")=="reverse_image" and row.get("providers") not in (["yandex_cbir"],["trace.moe"]):
+            if row.get("operation")=="reverse_image" and not admitted_visual(row.get("mode"),row.get("providers")):
                 return respond(envelope("unsupported",error="provider_not_admitted"))
             if not self.admit(principal):
                 return respond(envelope("rate_limited",error="request_budget"))
@@ -233,6 +233,8 @@ class Gateway:
                 retained=False
                 if key is not None and cacheable(op,out):
                     lifetime=TTL[op] if op!="fetch" else min(TTL[op],out["cache_ttl_seconds"])
+                    if op=="quick_lookup" and out.get("status")=="partial":
+                        lifetime=min(lifetime,15)
                     retained=self.cache.put(key,out,lifetime)
                 if op=="fetch":
                     out=document_window(out,p)

@@ -12,7 +12,7 @@ import signal
 import stat
 import subprocess as sp
 
-from .gateway_contract import AttachmentVault,Principal,plan,valid_crop
+from .gateway_contract import AttachmentVault,Principal,plan,valid_crop,admitted_visual
 from .gateway_dispatch import backend_request
 from .gateway_wire import MAX_REPLY
 from .attachments import MAX_INPUT
@@ -55,7 +55,7 @@ def validate_backend(row):
         attachment_data(row["data_b64"])
     elif op=="visual_search":
         require(set(row)=={"operation","profile","providers","consent","mode","data_b64","crop","hint","max_results"}
-                and row["profile"]=="standard" and row["providers"]==["yandex_cbir"]
+                and row["profile"]=="standard" and admitted_visual(row["mode"],row["providers"])
                 and row["consent"] is True and row["mode"] in MODES
                 and isinstance(row["hint"],str) and len(row["hint"])<=500
                 and type(row["max_results"]) is int and 1<=row["max_results"]<=20)

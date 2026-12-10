@@ -112,6 +112,32 @@ def compact(result,request,limit=None):
     elif op=="reverse_image" and result.get("result_kind")=="visual_references":
         hint=request.get("hint","")
         candidates=result.get("matches",[])
+        if request.get("providers")==["iqdb"]:
+            # Generic IQDB titles repeat across different illustrations.
+            # Rank actual provider similarity, not title overlap or identity.
+            scored=[]
+            for row in candidates[:40]:
+                if not isinstance(row,dict) or not url_key(row.get("source_url")):
+                    continue
+                scores=[e.get("provider_similarity_percent") for e in row.get("evidence",[])
+                        if isinstance(e,dict) and e.get("provider")=="iqdb"
+                        and type(e.get("provider_similarity_percent")) in (int,float)
+                        and 0<=e["provider_similarity_percent"]<=100]
+                if scores:
+                    scored.append((max(scores),row))
+            seen=set()
+            matches=[]
+            for _,row in sorted(scored,key=lambda x:-x[0]):
+                key=url_key(row.get("source_url"))
+                if key not in seen:
+                    matches.append(dict(row,identity_verified=False,availability_verified=False))
+                    seen.add(key)
+            out["matches"]=matches[:count]
+            out["visual_lead_quality"]="provider_ranked_artwork_leads" if matches else "weak_or_unscored_leads"
+            out["market_search_required"]=False
+            out["next_step"]="Inspect artwork source links; similarity is a provider score, not verified identity."
+            out["ranking"]="iqdb_provider_similarity"
+            return out
         mode=request.get("mode")
         q=terms(hint)
         def duplicate(r):

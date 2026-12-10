@@ -73,12 +73,19 @@ def valid_crop(crop):
     require(0<=x1<x2<=1000 and 0<=y1<y2<=1000,"invalid_crop")
     return tuple(crop)
 
+def admitted_visual(mode,providers):
+    # Exactly one explicit external destination. No implicit fallback.
+    return ((mode in MODES and providers==["yandex_cbir"])
+            or (mode=="anime_scene" and providers==["trace.moe"])
+            or (mode=="visual_similarity" and providers==["iqdb"]))
+
 def visual_destinations(mode,providers):
     require(mode in (*MODES,"anime_scene"),"invalid_visual_mode")
-    allowed=("trace.moe",) if mode=="anime_scene" else VISUAL_PROVIDERS
+    allowed=("trace.moe",) if mode=="anime_scene" else VISUAL_PROVIDERS+(("iqdb",) if mode=="visual_similarity" else ())
     require(isinstance(providers,list) and 1<=len(providers)<=len(allowed)
             and all(isinstance(p,str) and p in allowed for p in providers)
             and len(set(providers))==len(providers),"invalid_providers")
+    require("iqdb" not in providers or providers==["iqdb"],"invalid_providers")
     return tuple(sorted(providers))
 
 class AttachmentVault:

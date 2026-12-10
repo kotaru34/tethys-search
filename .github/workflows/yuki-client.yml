@@ -1,7 +1,7 @@
 name: Yuki client toolkit candidate
 on:
   push:
-    branches: [c006-c007-evidence, q13-fast-lookup, q14-coordinated-retrieval]
+    branches: [c006-c007-evidence, q13-fast-lookup, q14-coordinated-retrieval, q16-artwork-lookup]
     paths:
       - 'src/tethys_remote/**'
       - 'deploy/yuki/**'

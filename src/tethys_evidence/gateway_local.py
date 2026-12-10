@@ -7,7 +7,7 @@ import binascii
 import os
 import socket
 from .attachments import MAX_INPUT
-from .gateway_contract import AttachmentVault,ContractError,Principal
+from .gateway_contract import AttachmentVault,ContractError,Principal,admitted_visual
 from .gateway_dispatch import Gateway,MAX_RESPONSE,envelope
 from .gateway_wire import MAX_REQUEST,MAX_REPLY,exchange,serve_connection
 
@@ -49,7 +49,7 @@ class LocalGateway:
                 if set(req) not in ({"profile","attachment_id","mode","providers"},
                                      {"profile","attachment_id","mode","providers","crop"}):
                     raise ValueError("invalid_fields")
-                if req["providers"] not in (["yandex_cbir"],["trace.moe"]):
+                if not admitted_visual(req["mode"],req["providers"]):
                     return envelope("unsupported",error="provider_not_admitted")
                 grant=self.vault.grant(p,req["attachment_id"],"standard",req["mode"],req["providers"],req.get("crop"))
                 return envelope("ok")|{"consent_id":grant,"ttl_seconds":120,"one_use":True}
