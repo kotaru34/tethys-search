@@ -1,3 +1,9 @@
+# C008Q20 / C009Q21R — exact candidate CI accepted, guest acceptance pending
+
+2026-12-10, issue #144: both relay authorizations verified. The interface rejected the attempted command submission; subsequent issue inspection showed only authorization comments, no submitted execution request. No host change or new guest verification. Last accepted production Evidence Q20 `79bc5297caf1f2a5d30fef01f11b875c846bd562`. Native retry `89d9b49f9014283d3b87e78ace680db5e3d3ec10` remains CI-green but not installed. Q21R exact candidate `67e9493f6d546f957f2d3d935931d8b84840572d` all three CI green: Offline 48655349045, Quality 48655349049, Evidence 48655349089. Evidence log confirms 325 tests including full scratch bundle restore/reverification, legacy modules, corrupt payload and symlink rejection, and concurrent hot-cache reads for ok/partial/ambiguous results. Real guest backup verification, cache latency and native application still pending. No bypass of rejected relay submission. This is a documentation-only checkpoint, not a deployment pin.
+
+## Prior checkpoint
+
 # C008Q20 / C009Q21R — offline resilience audit correction, live acceptance pending
 
 2026-12-10: both issue #144 relay authorizations verified, but attempted request submission was rejected by the interface; no command request appeared in the issue. No host changes in this session. Last accepted production Q20 remains as recorded below, not reverified today. Native retry 89d9b49f9014283d3b87e78ace680db5e3d3ec10 both CI green; actual Core update pending. Q21R corrects the scratch backup rehearsal to restore and reverify the metadata as well as payload/module files. Requires fresh CI and guest acceptance. No bypass of the rejected relay request.
