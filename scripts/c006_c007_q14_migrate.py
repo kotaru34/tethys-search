@@ -27,7 +27,8 @@ C005=Path("/opt/tethys-search")
 OLD_C005="adcd6be9f94a769874615bc0720a886d76264f90"
 NEW_C005="2033cf64f69c7539de44d2ae2ffe95d45263629e"
 OLD_LOCAL="b1d4aed93c425d5582c7b5e1d6d4f74c58ab4193"
-BACKUP=Path("/var/lib/tethys-search/acceptance/C008Q14-state")
+PREVIOUS=Path("/var/lib/tethys-search/acceptance/C008Q14-state")
+BACKUP=PREVIOUS.with_name("C008Q14R-state")
 RUNTIME=Path("/usr/local/lib/tethys-search-c005/src/tethys_search")
 STATE=Path("/etc/tethys-search/c005")
 RECEIPT=BACKUP.with_name("C005.json")
@@ -170,6 +171,13 @@ def new_state(data,new,revision):
             "gateway_config":cfg,
             "gateway_manifest":canonical(gw|{"revision":revision,"config_sha256":sha(cfg)})}
 
+def transfer_pins(path,source,c005_revision,revision):
+    # Local transfer of BOTH independent pins, not just the evidence head.
+    for pin in (c005_revision,revision):
+        command("git","-C",str(path),"fetch","--no-tags",str(source),pin,timeout=60)
+        command("git","-C",str(path),"cat-file","-e",pin+"^{commit}")
+    require(not git(path,"diff","--name-only",c005_revision,revision,"--",*PARITY),"production_c005_source_parity")
+
 def checkout_local(path,revision):
     batch.out("git","-C",str(path),"fetch","--no-tags",str(ROOT),revision,timeout=60)
     promote.checkout(path,revision)
@@ -204,6 +212,24 @@ def scanned_pdf():
     im.save(b,format="PDF")
     return b.getvalue()
 
+def operator_gate(report):
+    # Execute the real production script under its exact path before
+    # sockets are opened. No new network operation: only synthetic PDF.
+    operator=promote.LOCAL/"scripts/c006_c007.py"
+    code="import runpy,sys; runpy.run_path(sys.argv[1])['preflight']()"
+    r=command("/usr/bin/python3","-I","-B","-c",code,str(operator),timeout=60,check=False)
+    report["operator_preflight_exit"]=r.returncode
+    require(r.returncode==0,"production_operator_preflight")
+    row={"operation":"pdf_text","data_b64":base64.b64encode(scanned_pdf()).decode("ascii")}
+    r=sp.run(["/usr/bin/python3","-I","-B",str(operator)],input=canonical(row),
+             stdout=sp.PIPE,stderr=sp.PIPE,timeout=90)
+    require(0<len(r.stdout)<=6*1024*1024,"production_operator_protocol")
+    result=json.loads(r.stdout)
+    report["operator_ocr"]={k:result[k] for k in ("status","error","error_type","ocr_status","ocr_performed","ocr_pages","ocr_pending_pages") if k in result}
+    require(r.returncode==0 and result.get("status")=="ok" and result.get("ocr_performed") is True
+            and any("TETHYS DOCUMENT TEST" in p.get("text","").upper() for p in result.get("pages",[])),
+            "production_operator_ocr")
+
 def live_probe(revision,report):
     import c006_c007_gateway_install as local
     cfg,_=local.load_install(revision)
@@ -220,17 +246,19 @@ def live_probe(revision,report):
     aid=a["attachment_id"]
     try:
         r=model({"operation":"pdf","profile":"standard","attachment_id":aid})
-        probes["ocr"]={k:r[k] for k in ("status","page_count","ocr_status","ocr_performed","ocr_pages","ocr_pending_pages") if k in r}
+        probes["ocr"]={k:r[k] for k in ("status","error","fault_reason","page_count","ocr_status","ocr_performed","ocr_pages","ocr_pending_pages") if k in r}
         checks["scanned_pdf_ocr"]=r.get("status")=="ok" and r.get("ocr_performed") is True and any("TETHYS DOCUMENT TEST" in p.get("text","").upper() for p in r.get("pages",[]))
     finally:
         checks["attachment_removed"]=consent("attachment_remove",{"profile":"standard","attachment_id":aid})["status"]=="ok"
+    require(checks["scanned_pdf_ocr"] and checks["attachment_removed"] and not os.path.lexists(promote.FAULT),"ocr_acceptance_failed")
     q={"operation":"quick_lookup","profile":"standard","query":"FreeBSD operating system","category":"standard","fetch_top":0,"max_results":5}
     r=model(q)
-    probes["lookup"]={k:r[k] for k in ("status","lookup_mode","lookup_ms","search_status","blocked_engines","budget") if k in r}|{"evidence":len(r.get("evidence",[]))}
+    probes["lookup"]={k:r[k] for k in ("status","error","fault_reason","lookup_mode","lookup_ms","search_status","blocked_engines","budget") if k in r}|{"evidence":len(r.get("evidence",[]))}
     checks["fast_lookup"]=r.get("status") in ("ok","partial","ambiguous") and r.get("lookup_mode")=="fast_preview" and bool(r.get("evidence"))
+    require(checks["fast_lookup"] and not os.path.lexists(promote.FAULT),"lookup_acceptance_failed")
     f={"operation":"fetch","profile":"standard","url":"https://docs.python.org/3/library/ipaddress.html","mode":"documentation","max_chars":1000}
     r=model(f)
-    probes["fetch"]={k:r[k] for k in ("status","snapshot_chars","snapshot_truncated","cache_ttl_seconds","next_offset","continuation_unavailable") if k in r}
+    probes["fetch"]={k:r[k] for k in ("status","error","fault_reason","snapshot_chars","snapshot_truncated","cache_ttl_seconds","next_offset","continuation_unavailable") if k in r}
     checks["fetch"]=r.get("status")=="ok" and bool(r.get("markdown")) and type(r.get("snapshot_chars")) is int
     if r.get("next_offset"):
         s=model(f|{"offset":r["next_offset"]})
@@ -308,6 +336,9 @@ def main():
             promote.clean_repo(C005,OLD_C005)
             promote.clean_repo(promote.LOCAL,OLD_LOCAL)
             verified_c005(OLD_C005)
+            stage="transfer_pins"
+            transfer_pins(promote.LOCAL,ROOT,NEW_C005,args.revision)
+            report["production_git_objects_verified"]=True
             stage="packages"
             report["ocr_packages"]=packages(args.install_ocr)
             stage="backup"
@@ -337,6 +368,8 @@ def main():
                 require(all(promote.import_check(promote.LOCAL).values()),"gateway_import_failed")
                 for k in ("gateway_config","gateway_manifest"):
                     atomic(FILES[k],want[k])
+            stage="operator_gate"
+            operator_gate(report)
             promote.resume()
             paused=False
             stage="live_acceptance"
@@ -357,6 +390,9 @@ def main():
             except Exception as rb:
                 report["rollback"]="review_required"
                 report["rollback_error_type"]=type(rb).__name__
+                if isinstance(rb,RuntimeError) and re.fullmatch(r"[a-z][a-z0-9_]{2,79}",str(rb)):
+                    report["rollback_error"]=str(rb)
+                report["rollback_frames"]=[{"file":Path(f.filename).name,"function":f.name,"line":f.lineno} for f in traceback.extract_tb(rb.__traceback__)[-4:]]
         elif paused:
             try:
                 promote.resume()

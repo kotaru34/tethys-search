@@ -135,10 +135,10 @@ class OperatorBackend:
             result=json.loads(out)
             if not isinstance(result,dict) or not isinstance(result.get("status"),str):
                 raise ValueError("operator_protocol")
-            if result.get("error") in ("operator_failed","worker_runtime_failed","upload_process_remains_guard_retained",
+            if result.get("error") in ("operator_failed","c005_object_missing","worker_runtime_failed","upload_process_remains_guard_retained",
                                        "stale_guard_review","standard_core_changed","network_preflight"):
                 self.latch()
-                return {"status":"unavailable","error":"operator_review_required"}
+                return {"status":"unavailable","error":"operator_review_required","fault_reason":result["error"]}
             self.finish()
             return result
         except (OSError,ValueError,TypeError,RecursionError,sp.SubprocessError):

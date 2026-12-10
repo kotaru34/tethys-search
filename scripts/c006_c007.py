@@ -44,6 +44,10 @@ def preflight():
             trusted(p,True)
         require(not git(root,"status","--porcelain","--untracked-files=all"),"checkout_dirty")
     require(git(C005_ROOT,"rev-parse","HEAD")==C005_REV,"c005_checkout_revision")
+    try:
+        git(ROOT,"cat-file","-e",C005_REV+"^{commit}")
+    except sp.SubprocessError:
+        raise RuntimeError("c005_object_missing") from None
     require(not git(ROOT,"diff","--name-only",C005_REV,"HEAD","--","src/tethys_search","deploy/fetch","scripts/c005.py","scripts/c002.py","scripts/c004_config.py","scripts/c004_runtime.py"),"c005_base_changed")
     # Check actual paths used by the workers, not merely Git's tracked state.
     for p in (ROOT/"src/tethys_evidence",):
@@ -336,7 +340,7 @@ def main():
     except Exception as exc:
         # Fixed operator error codes only, not tracebacks/URLs/credentials.
         safe={"operator_checkout_required","untrusted_checkout","checkout_dirty","c005_checkout_revision",
-              "c005_base_changed","unexpected_candidate_file","c005_receipt_not_accepted","memory_headroom",
+              "c005_base_changed","c005_object_missing","unexpected_candidate_file","c005_receipt_not_accepted","memory_headroom",
               "worker_runtime_failed","worker_schema","network_preflight","standard_uid_busy",
               "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
               "explicit_standard_provider_consent_required","provider_key_required","paid_provider_disabled","provider_credentials_disabled","standard_only",

@@ -42,3 +42,43 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual((root/"a.py").read_bytes(),b"unrelated")
     def test_candidate_pin_matches_operator(self):
         self.assertEqual(m.batch.operator.C005_REV,m.NEW_C005)
+
+    def test_sibling_pin_transfer_into_separate_object_database(self):
+        import subprocess
+        def git(path,*args):
+            return subprocess.check_output(["git","-C",str(path),*args],stderr=subprocess.DEVNULL,text=True).strip()
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/"candidate"; target=Path(d)/"installed"
+            root.mkdir()
+            git(root,"init","-b","main")
+            git(root,"config","user.email","fixture@example.org")
+            git(root,"config","user.name","Fixture")
+            (root/"src").mkdir(); (root/"src/runtime.py").write_text("old")
+            git(root,"add","."); git(root,"commit","-m","base")
+            base=git(root,"rev-parse","HEAD")
+            subprocess.check_call(["git","clone","--no-local",str(root),str(target)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            (root/"src/runtime.py").write_text("new")
+            git(root,"commit","-am","runtime")
+            c005=git(root,"rev-parse","HEAD")
+            git(root,"checkout","--detach",base)
+            (root/"src/runtime.py").write_text("new")
+            (root/"evidence.py").write_text("evidence")
+            git(root,"add","."); git(root,"commit","-m","independent evidence")
+            evidence=git(root,"rev-parse","HEAD")
+            git(target,"fetch","--no-tags",str(root),evidence)
+            with self.assertRaises(subprocess.CalledProcessError):
+                git(target,"cat-file","-e",c005+"^{commit}")
+            with patch.object(m,"PARITY",("src",)):
+                m.transfer_pins(target,root,c005,evidence)
+            git(target,"cat-file","-e",c005+"^{commit}")
+            self.assertEqual(git(target,"rev-parse","HEAD"),base)
+            self.assertEqual(git(target,"diff","--name-only",c005,evidence,"--","src"),"")
+
+    def test_public_fault_projection(self):
+        from tethys_evidence.gateway_dispatch import public_response
+        r=public_response("pdf_text",{"status":"unavailable","error":"operator_review_required","fault_reason":"c005_object_missing"})
+        self.assertEqual(r["error"],"operator_review_required")
+        self.assertEqual(r["fault_reason"],"c005_object_missing")
+        r=public_response("pdf_text",{"status":"unavailable","error":"private path","fault_reason":"private path"})
+        self.assertEqual(r["error"],"backend_unavailable")
+        self.assertNotIn("fault_reason",r)

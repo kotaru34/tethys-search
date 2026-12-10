@@ -118,6 +118,10 @@ def public_response(op,result,limit=None,*,snapshot=False):
     if status not in ("ok","partial","no_results","insufficient","ambiguous","conflicting"):
         # Never pass free-form backend errors from untrusted providers.
         out["error"]="backend_"+status
+    if result.get("error") in ("operator_review_required","backend_revision_denied","c005_object_missing","c005_checkout_revision","c005_base_changed","c005_receipt_not_accepted","checkout_dirty","untrusted_checkout","memory_headroom","worker_schema","backend_request_denied"):
+        out["error"]=result["error"]
+    if result.get("fault_reason") in ("operator_failed","c005_object_missing","worker_runtime_failed","upload_process_remains_guard_retained","stale_guard_review","standard_core_changed","network_preflight"):
+        out["fault_reason"]=result["fault_reason"]
     if op=="fetch_live" and result.get("error") in ("access_interstitial","no_extracted_text"):
         out["error"]=result["error"]
     if op=="pdf_text" and result.get("status")=="insufficient" and result.get("text_layer")=="none":

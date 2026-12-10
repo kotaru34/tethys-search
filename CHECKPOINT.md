@@ -1,3 +1,9 @@
+# C008Q14R — recovery successful; retry candidate, production Q10 restored
+
+Operator receipt: C005 adcd6be9f94a769874615bc0720a886d76264f90, Evidence b1d4aed93c425d5582c7b5e1d6d4f74c58ab4193, fault archived, rolled_back. Confirmed C005 object absent in production evidence database. This explains the preflight failure; no proven OCR algorithm failure. Actual post-rollback standard search not independently verified. Do not retry 91ac583. New retry candidate imports both independent Git pins before service interruption, validates parity in actual production repo, executes real preflight and synthetic OCR before resuming sockets, preserves safe first-failure and rollback diagnostics, uses fresh C008Q14R-state backup. Original backup/archived fault untouched. Added real separate-Git-object regression and isolated systemd OCR fixture. Require fresh exact-pin CI and review before any migration. No production mutation in this commit.
+
+## Prior checkpoint
+
 # C008Q14 — coordinated retrieval runtime candidate
 
 Q13 guest receipt reviewed (see prior checkpoint). C005 runtime separated from accepted old revision into q14-c005-runtime at `2033cf64f69c7539de44d2ae2ffe95d45263629e`; Offline and C005 browser CI passed. Evidence candidate contains identical Fetch modules, 160k internal snapshot / 48k public window, origin freshness enforcement, Q13R lookup and consent changes, and coordinated rollback-capable migration script. No production mutation. The new migration is a candidate; require all exact-pin CI, including migration unit tests, before operator rollout. Actual migration and rollback across running guest services have not been tested. New providers remain unadmitted. See docs/q14-coordinated-retrieval.md.

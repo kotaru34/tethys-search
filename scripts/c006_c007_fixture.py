@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from PIL import Image
+from PIL import Image,ImageDraw,ImageFont
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -53,6 +53,14 @@ def main():
         assert result=={"status":"rejected","error":"source_profile_mismatch"}
         result=run_worker(src,{"operation":"reverse_upload","data_b64":"AAAA"})
         assert result=={"status":"rejected","error":"invalid_operation"}
-        print(json.dumps({"status":"passed","isolated_jobs":5,"scope":"real dynamic UID and loopback-only worker; no provider request"}))
+        scan=Image.new("RGB",(800,300),"white")
+        ImageDraw.Draw(scan).text((40,90),"TETHYS DOCUMENT TEST",fill="black",
+            font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",48))
+        pdf=io.BytesIO()
+        scan.save(pdf,format="PDF")
+        result=run_worker(src,{"operation":"pdf_text","data_b64":base64.b64encode(pdf.getvalue()).decode()})
+        assert result["status"]=="ok" and result["ocr_performed"] is True, {k:result.get(k) for k in ("status","error","ocr_status")}
+        assert any("TETHYS DOCUMENT TEST" in page["text"].upper() for page in result["pages"])
+        print(json.dumps({"status":"passed","isolated_jobs":6,"scope":"real dynamic UID and loopback-only worker; no provider request"}))
 if __name__=="__main__":
     main()
