@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from tethys_quality.backup_audit import verify_bundle,scratch_restore,rehearse_bundle,sha
+from tethys_quality.backup_audit import verify_bundle,scratch_restore,rehearse_bundle,private_file,sha
 
 class BackupAuditTests(unittest.TestCase):
     def test_hash_and_private_scratch_restore(self):
@@ -60,3 +60,25 @@ class BackupAuditTests(unittest.TestCase):
             (root/"config.before").symlink_to(root/"manifest.before")
             with self.assertRaises(OSError):
                 verify_bundle(root,"a","b",owner=uid)
+
+    def test_fifo_rejected_without_waiting_for_writer(self):
+        uid=os.geteuid()
+        with tempfile.TemporaryDirectory() as d:
+            fifo=Path(d)/"fifo"
+            os.mkfifo(fifo,0o600)
+            with self.assertRaisesRegex(ValueError,"backup_file"):
+                private_file(fifo,uid)
+
+    def test_auxiliary_revision_is_verified_before_restore(self):
+        uid=os.geteuid()
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/"backup";root.mkdir(mode=0o700)
+            target=Path(d)/"scratch";target.mkdir(mode=0o700)
+            for name in ("config","manifest"):
+                p=root/(name+".before");p.write_bytes(b"fixture");p.chmod(0o600)
+            meta=root/"metadata.json"
+            meta.write_text(json.dumps({"old":"a","new":"b","c005":"wrong","hashes":{k:sha(b"fixture") for k in ("config","manifest")}}));meta.chmod(0o600)
+            with self.assertRaisesRegex(ValueError,"backup_auxiliary_revision"):
+                rehearse_bundle(root,target,"a","b",owner=uid,expected_pins={"c005":"expected"})
+            self.assertEqual(list(target.iterdir()),[])
+            self.assertEqual(rehearse_bundle(root,target,"a","b",owner=uid,expected_pins={"c005":"wrong"}),3)

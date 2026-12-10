@@ -18,7 +18,7 @@ def private_dir(path,owner):
     need(stat.S_ISDIR(s.st_mode) and s.st_uid==owner and stat.S_IMODE(s.st_mode)==0o700,"backup_directory")
 
 def private_file(path,owner):
-    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
     with os.fdopen(fd,"rb") as stream:
         s=os.fstat(stream.fileno())
         need(stat.S_ISREG(s.st_mode) and s.st_uid==owner and stat.S_IMODE(s.st_mode)==0o600 and s.st_size<=1048576,"backup_file")
@@ -26,12 +26,14 @@ def private_file(path,owner):
     need(len(data)<=1048576,"backup_budget")
     return data
 
-def verify_bundle(root,old,new,*,legacy=False,settings=False,owner=0):
+def verify_bundle(root,old,new,*,legacy=False,settings=False,owner=0,expected_pins=None):
     private_dir(root,owner)
     metadata=private_file(root/"metadata.json",owner)
     meta=json.loads(metadata)
     pins=("local_old","local_new") if legacy else ("old","new")
     need(meta[pins[0]]==old and meta[pins[1]]==new,"backup_revision")
+    if expected_pins is not None:
+        need(all(meta.get(k)==v for k,v in expected_pins.items()),"backup_auxiliary_revision")
     expected={"owner","c005_manifest","receipt","gateway_config","gateway_manifest"} if legacy else {"config","manifest"}|({"settings"} if settings else set())
     hashes=meta["files" if legacy else "hashes"]
     need(set(hashes)==expected,"backup_inventory")
@@ -72,9 +74,9 @@ def scratch_restore(root,data,owner=0):
         need(private_file(target,owner)==value,"scratch_restore_hash")
     return len(data)
 
-def rehearse_bundle(source,target,old,new,*,legacy=False,settings=False,owner=0):
+def rehearse_bundle(source,target,old,new,*,legacy=False,settings=False,owner=0,expected_pins=None):
     """Restore a self-contained bundle, then reopen it with the same verifier."""
-    options={"legacy":legacy,"settings":settings,"owner":owner}
+    options={"legacy":legacy,"settings":settings,"owner":owner,"expected_pins":expected_pins}
     original=verify_bundle(source,old,new,**options)
     count=scratch_restore(target,original,owner)
     restored=verify_bundle(target,old,new,**options)

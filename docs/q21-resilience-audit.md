@@ -22,3 +22,21 @@ The offline dispatcher regression now also exercises twelve concurrent hot-cache
 
 ## Exact CI receipt, 2026-12-10
 Candidate `67e9493f6d546f957f2d3d935931d8b84840572d` passed [Offline](https://github.com/kotaru34/tethys-search/actions/runs/48655349045), [Quality](https://github.com/kotaru34/tethys-search/actions/runs/48655349049), and [Evidence](https://github.com/kotaru34/tethys-search/actions/runs/48655349089). Evidence job log confirms 325 tests and individual new backup/cache tests passed. The isolated systemd worker, peer credential, TLS and installation/rollback fixtures passed in CI. Issue #144 had authenticated grants but no execution requests submitted; production backup and cache burst acceptance remain unmeasured. No host mutation.
+
+## Q21S — bounded audit correction, CI and live review pending
+
+The private backup reader now opens with O_NONBLOCK in addition to
+O_NOFOLLOW, so a FIFO cannot stall the audit before the regular-file
+check. Historical auxiliary revision metadata is checked against the
+reviewed C005 pins and corresponding Git objects, including the legacy
+Q14/Q14R new_revision field. Q17 deliberately has no C005 metadata
+field in its original writer. The scratch restore uses the same
+metadata verification. New regressions exercise FIFO refusal and
+auxiliary revision mismatch before writing scratch data.
+
+The live cache test now starts each group of four using a bounded
+thread barrier, requires an actual fresh warm result with a retrieval
+timestamp, checks unchanged status and valid remaining TTL in addition
+to existing evidence/quota checks. This is still a bounded local IPC
+cache test, not remote TLS load testing. No installed checkout or
+service changed. Require exact-pin CI and authenticated guest evidence.

@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import c006_c007_q_batch as batch
@@ -34,8 +35,13 @@ def backup(report):
         report["current_bundle"]=label
         for rev in (old,new):
             m.command("git","-C",str(batch.ROOT),"cat-file","-e",rev+"^{commit}")
+        # Q17's historical metadata has no C005 field; do not invent one.
+        expected_pins=({"new_revision":new,"c005_old":m.OLD_C005,"c005_new":m.NEW_C005}
+                       if legacy else {} if label=="Q17" else {"c005":m.NEW_C005})
+        for rev in set(expected_pins.values()):
+            m.command("git","-C",str(batch.ROOT),"cat-file","-e",rev+"^{commit}")
         with tempfile.TemporaryDirectory(prefix="tethys-restore-rehearsal-",dir="/run") as tmp:
-            count=rehearse_bundle(root,Path(tmp),old,new,legacy=legacy,settings=settings)
+            count=rehearse_bundle(root,Path(tmp),old,new,legacy=legacy,settings=settings,expected_pins=expected_pins)
         results[label]={"files_verified":count,"scratch_restored":count,"restored_bundle_reverified":True,"revisions_present":True}
     report.pop("current_bundle",None)
     report["checks"]["backup_integrity"]=len(results)==len(PINS)
@@ -53,16 +59,22 @@ def cache(report):
     report["resources"]={"before":snapshot()}
     warm,ms=model()
     report["warm"]={"status":warm.get("status"),"elapsed_ms":ms,"lookup_ms":warm.get("lookup_ms"),"cache_remaining_seconds":warm.get("cache_remaining_seconds")}
-    p.require(warm.get("status") in ("ok","partial","ambiguous") and warm.get("evidence") and warm.get("cache_remaining_seconds",0)>=15,"cache_warm_unavailable")
+    p.require(warm.get("status") in ("ok","partial","ambiguous") and warm.get("evidence") and warm.get("cache_remaining_seconds",0)>=15 and warm.get("cache_hit") is False and warm.get("retrieved_at"),"cache_warm_unavailable")
     rows=[]
     start=time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         for _ in range(3):
-            rows.extend(pool.map(lambda _:model(),range(4)))
+            barrier=threading.Barrier(4,timeout=5)
+            def hit(_):
+                barrier.wait()
+                return model()
+            rows.extend(pool.map(hit,range(4)))
     times=sorted(ms for _,ms in rows)
     checks=report["checks"]
     checks["all_cache_hits"]=all(r.get("cache_hit") is True for r,_ in rows)
     checks["unchanged_evidence"]=all(r.get("evidence")==warm["evidence"] and r.get("retrieved_at")==warm.get("retrieved_at") for r,_ in rows)
+    checks["unchanged_status"]=all(r.get("status")==warm["status"] for r,_ in rows)
+    checks["valid_cache_ttl"]=all(0<r.get("cache_remaining_seconds",0)<=warm["cache_remaining_seconds"] for r,_ in rows)
     checks["unchanged_quota"]=all(r.get("budget",{}).get("remaining")==warm["budget"]["remaining"] for r,_ in rows)
     report["cache_burst"]={"calls":len(rows),"concurrency":4,"cache_hits":sum(r.get("cache_hit") is True for r,_ in rows),
         "min_ms":times[0],"median_ms":round((times[5]+times[6])/2),"max_ms":times[-1],"elapsed_ms":round((time.monotonic()-start)*1000)}
