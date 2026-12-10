@@ -1,3 +1,9 @@
+# C009Q22 — TLS transport fixture extension, CI pending
+
+2026-12-10: Q21S exact-pin CI 3/3 accepted (327 tests). Q22 changes only the disposable real nginx TLS/Unix-peer CI fixture and docs: maximum supported synthetic attachment roundtrip, live temporary-body file/descriptor checks, model-route oversized request, two simultaneous admitted requests and third-request 429, separate rate burst. No production transport change or host execution. Require exact-pin CI; this is not live family/AI load or provider acceptance.
+
+## Prior checkpoint
+
 # C009Q21S — audit hardening candidate, live acceptance pending
 
 2026-12-10: Q21R and native candidate exact CI results rechecked through GitHub. Issue #144 contains only authorization comments; no new execution receipt. A narrow Git-only Q21S candidate makes the backup reader nonblocking for malformed FIFO input, verifies auxiliary C005 revision metadata according to historical backup writers, and synchronizes the four cache callers per burst, with fresh warm-result, status and TTL checks. New regressions cover FIFO and auxiliary revision mismatch. Exact Q21S pin 854c20b86e3e17b2e1e157eeff20a721b28af1b8 passed Offline 48657102237, Quality 48657102348 and Evidence 48657102230; Evidence log confirms 327 tests, including both new regressions, and actual CI systemd/IPC/TLS/install/rollback fixtures passed. Live review still required. Q20 production and native candidate pins unchanged. No service/config/VM changes. See docs/q21-resilience-audit.md. A provisional C010 handoff with exact runtime/candidate pins, normal operator procedures and remaining live gates is in docs/c010-handoff-draft.md.

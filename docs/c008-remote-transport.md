@@ -205,3 +205,16 @@ Next: actual AI-side TLS/auth smoke and trusted application binding. Search VM a
 Private/Tor remain denied pending C004 external gates. Restart/reboot,
 concurrency and resource tests remain C009. No extra VM, paid API, DB,
 or additional LLM.
+
+## Q22 CI-only transport acceptance extension
+
+The existing real nginx TLS and Unix-peer fixture now sends a synthetic
+8 MiB raw attachment (base64 encoded), verifies its exact decoded size
+and SHA-256 at the mock backend, and inspects both temp directories and
+nginx open file descriptors while the request is live. It also checks
+model-route oversized-body rejection, two simultaneously admitted held
+requests, third-request 429 while both are held, and a separate bounded
+sequential rate burst. The busy third-request result is deliberately not
+attributed solely to connection limits. No production config/limits,
+provider requests, credentials, application attachment parser or VM
+mutation. Exact-pin CI and subsequent live acceptance remain separate.

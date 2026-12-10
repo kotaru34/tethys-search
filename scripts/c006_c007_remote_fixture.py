@@ -14,6 +14,8 @@ import tempfile
 import time
 import http.client
 import base64
+import concurrent.futures
+import hashlib
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src"))
@@ -37,8 +39,42 @@ def require(ok,code):
     if not ok:
         raise RuntimeError(code)
 
-def mock_backend(role,row):
-    return {"status":"ok","fixture_role":role,"fixture_action":row["action"]}
+def temp_body_absent(directory):
+    # Check live directory contents as well as deleted-but-open files
+    # held by nginx workers. Only fixture paths are inspected.
+    roots=tuple(str(directory/name)+"/" for name in ("body","proxy"))
+    if any(any((directory/name).iterdir()) for name in ("body","proxy")):
+        return False
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdecimal():
+            continue
+        try:
+            if (proc/"comm").read_text().strip()!="nginx":
+                continue
+            for fd in (proc/"fd").iterdir():
+                try:
+                    if os.readlink(fd).startswith(roots):
+                        return False
+                except FileNotFoundError:
+                    pass
+        except (FileNotFoundError,ProcessLookupError):
+            pass
+    return True
+
+def mock_backend(role,row,directory):
+    out={"status":"ok","fixture_role":role,"fixture_action":row["action"]}
+    if row["chat"]=="fixture_large":
+        data=base64.b64decode(row["request"]["data_b64"],validate=True)
+        out.update(decoded_bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),
+                   no_live_temp_body=temp_body_absent(directory))
+    if row["chat"]=="fixture_hold":
+        (directory/("hold-"+role)).touch()
+        deadline=time.monotonic()+8
+        while not (directory/"release").exists():
+            if time.monotonic()>=deadline:
+                raise RuntimeError("fixture_hold_timeout")
+            time.sleep(.025)
+    return out
 
 def server(path,role,nginx_uid,gid):
     listener=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
@@ -52,7 +88,7 @@ def server(path,role,nginx_uid,gid):
             while True:
                 conn,_=listener.accept()
                 with conn:
-                    handle(conn,role,nginx_uid,lambda row:mock_backend(role,row))
+                    handle(conn,role,nginx_uid,lambda row:mock_backend(role,row,path.parent))
         finally:
             os._exit(0)
     listener.close()
@@ -113,8 +149,9 @@ def main():
                 if delay>0:
                     time.sleep(delay)
                 last_call[0]=time.monotonic()
-            def call(path,role,row=ROW,method="POST"):
-                paced()
+            def call(path,role,row=ROW,method="POST",*,pace=True):
+                if pace:
+                    paced()
                 username={"family":"family1","ai":"yuki","model":"c008-model","consent":"c008-consent"}[role]
                 auth=base64.b64encode((username+":"+passwords[role]).encode()).decode()
                 conn=http.client.HTTPSConnection(IP,18444,timeout=10,context=ctx,source_address=("127.0.0.1",0))
@@ -151,7 +188,42 @@ def main():
                 client=RemoteClient(IP,d/"server.pem","model",passwords["model"])
                 result=client.search_web("fixture_user","fixture_chat",ROW["request"])
             checks["real_tls_client"]=result.get("fixture_role")=="model" and result.get("status")=="ok"
-            checks["no_temp_body_files"]=not any((d/"body").iterdir()) and not any((d/"proxy").iterdir())
+            # Maximum supported raw attachment through the real TLS/Unix
+            # path. Synthetic bytes only; the gateway is deliberately mocked.
+            raw=b"\x00"*(8*1024*1024)
+            large=ROW|{"action":"attachment_add","chat":"fixture_large",
+                       "request":{"profile":"standard","mime":"application/pdf",
+                                  "data_b64":base64.b64encode(raw).decode("ascii")}}
+            code,body=call("/v1/consent","consent",large)
+            result=json.loads(body) if code==200 else {}
+            checks["max_attachment_transport"]=code==200 and result.get("decoded_bytes")==len(raw) and result.get("sha256")==hashlib.sha256(raw).hexdigest()
+            checks["no_live_temp_body"]=result.get("no_live_temp_body") is True
+            # Verify the independent model route does not inherit 12 MiB.
+            oversized=ROW|{"request":{"operation":"search","query":"x"*65536}}
+            checks["model_oversize_denied"]=call("/v1/tool","model",oversized)[0]==413
+            # Drain the unchanged 12/min burst before two simultaneous
+            # legitimate calls. Keep the two admitted requests in flight
+            # at their respective mock bridge backends.
+            time.sleep(16)
+            hold=ROW|{"chat":"fixture_hold"}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                model=pool.submit(call,"/v1/tool","model",hold,pace=False)
+                consent=pool.submit(call,"/v1/consent","consent",hold|{"action":"attachment_remove"},pace=False)
+                try:
+                    until=time.monotonic()+5
+                    while not all((d/("hold-"+role)).exists() for role in ("model","consent")) and time.monotonic()<until:
+                        time.sleep(.025)
+                    checks["two_simultaneous_admitted"]=all((d/("hold-"+role)).exists() for role in ("model","consent"))
+                    checks["third_while_busy_rate_or_conn_denied"]=call("/v1/tool","model",pace=False)[0]==429
+                finally:
+                    (d/"release").touch()
+                checks["admitted_calls_complete"]=model.result()[0]==200 and consent.result()[0]==200
+            # Separate fast sequential burst; observe actual rate rejection
+            # without changing nginx configuration or sending more than five.
+            time.sleep(16)
+            burst=[call("/v1/tool","model",pace=False)[0] for _ in range(5)]
+            checks["bounded_rate_burst"]=200 in burst and 429 in burst and set(burst)<={200,429}
+            checks["no_temp_body_files"]=temp_body_absent(d)
             require(all(checks.values()),"remote_fixture_failed_"+str(checks))
             print(json.dumps({"status":"passed","checks":checks,"scope":"real TLS nginx, actual worker Unix peer, mock gateway"}),flush=True)
     finally:
