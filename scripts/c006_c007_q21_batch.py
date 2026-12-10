@@ -16,7 +16,7 @@ import c006_c007_q14_migrate as m
 import c006_c007_q_promote as p
 import c006_c007_gateway_install as local
 from tethys_quality.backup_audit import rehearse_bundle,private_file
-from tethys_quality.resource_audit import snapshot
+from tethys_quality.resource_audit import snapshot,ResourceSampler
 
 ACCEPTED="79bc5297caf1f2a5d30fef01f11b875c846bd562"
 ROOT=Path("/var/lib/tethys-search/acceptance")
@@ -57,28 +57,34 @@ def cache(report):
         result=local.client(local.MODEL,"execute",row,user,"cache_burst")
         return result,round((time.monotonic()-start)*1000)
     report["resources"]={"before":snapshot()}
-    warm,ms=model()
-    report["warm"]={"status":warm.get("status"),"elapsed_ms":ms,"lookup_ms":warm.get("lookup_ms"),"cache_remaining_seconds":warm.get("cache_remaining_seconds")}
-    p.require(warm.get("status") in ("ok","partial","ambiguous") and warm.get("evidence") and warm.get("cache_remaining_seconds",0)>=15 and warm.get("cache_hit") is False and warm.get("retrieved_at"),"cache_warm_unavailable")
-    rows=[]
-    start=time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        for _ in range(3):
-            barrier=threading.Barrier(4,timeout=5)
-            def hit(_):
-                barrier.wait()
-                return model()
-            rows.extend(pool.map(hit,range(4)))
-    times=sorted(ms for _,ms in rows)
-    checks=report["checks"]
-    checks["all_cache_hits"]=all(r.get("cache_hit") is True for r,_ in rows)
-    checks["unchanged_evidence"]=all(r.get("evidence")==warm["evidence"] and r.get("retrieved_at")==warm.get("retrieved_at") for r,_ in rows)
-    checks["unchanged_status"]=all(r.get("status")==warm["status"] for r,_ in rows)
-    checks["valid_cache_ttl"]=all(0<r.get("cache_remaining_seconds",0)<=warm["cache_remaining_seconds"] for r,_ in rows)
-    checks["unchanged_quota"]=all(r.get("budget",{}).get("remaining")==warm["budget"]["remaining"] for r,_ in rows)
-    report["cache_burst"]={"calls":len(rows),"concurrency":4,"cache_hits":sum(r.get("cache_hit") is True for r,_ in rows),
-        "min_ms":times[0],"median_ms":round((times[5]+times[6])/2),"max_ms":times[-1],"elapsed_ms":round((time.monotonic()-start)*1000)}
-    report["resources"]["after"]=snapshot()
+    sampler=ResourceSampler()
+    try:
+        with sampler:
+            warm,ms=model()
+            report["warm"]={"status":warm.get("status"),"elapsed_ms":ms,"lookup_ms":warm.get("lookup_ms"),"cache_remaining_seconds":warm.get("cache_remaining_seconds")}
+            p.require(warm.get("status") in ("ok","partial","ambiguous") and warm.get("evidence") and warm.get("cache_remaining_seconds",0)>=15 and warm.get("cache_hit") is False and warm.get("retrieved_at"),"cache_warm_unavailable")
+            rows=[]
+            start=time.monotonic()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                for _ in range(3):
+                    barrier=threading.Barrier(4,timeout=5)
+                    def hit(_):
+                        barrier.wait()
+                        return model()
+                    rows.extend(pool.map(hit,range(4)))
+            times=sorted(ms for _,ms in rows)
+            checks=report["checks"]
+            checks["all_cache_hits"]=all(r.get("cache_hit") is True for r,_ in rows)
+            checks["unchanged_evidence"]=all(r.get("evidence")==warm["evidence"] and r.get("retrieved_at")==warm.get("retrieved_at") for r,_ in rows)
+            checks["unchanged_status"]=all(r.get("status")==warm["status"] for r,_ in rows)
+            checks["valid_cache_ttl"]=all(0<r.get("cache_remaining_seconds",0)<=warm["cache_remaining_seconds"] for r,_ in rows)
+            checks["unchanged_quota"]=all(r.get("budget",{}).get("remaining")==warm["budget"]["remaining"] for r,_ in rows)
+            report["cache_burst"]={"calls":len(rows),"concurrency":4,"cache_hits":sum(r.get("cache_hit") is True for r,_ in rows),
+                "min_ms":times[0],"median_ms":round((times[5]+times[6])/2),"max_ms":times[-1],"elapsed_ms":round((time.monotonic()-start)*1000)}
+    finally:
+        report["resources"]["sampled"]=sampler.result
+        report["resources"]["after"]=snapshot()
+    report["checks"]["resource_sampling_complete"]=bool(sampler.result and sampler.result.get("complete"))
     report["scope"]="one_public_warm_request_and_twelve_cached_loopback_calls_not_sustained_external_load"
 
 def main():

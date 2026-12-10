@@ -44,3 +44,7 @@ service changed. Require exact-pin CI and authenticated guest evidence.
 ## Q21S exact CI receipt
 
 Revision `854c20b86e3e17b2e1e157eeff20a721b28af1b8` passed [Offline](https://github.com/kotaru34/tethys-search/actions/runs/48657102237), [Quality](https://github.com/kotaru34/tethys-search/actions/runs/48657102348), and [Evidence](https://github.com/kotaru34/tethys-search/actions/runs/48657102230). Evidence log confirms 327 tests, including FIFO and auxiliary revision regressions, and successful systemd, Unix peer, TLS and local/remote install/rollback fixtures. This is CI evidence only. No new guest execution or live acceptance recorded.
+
+## Q24 — sampled resource audit candidate
+
+The Q21 cache workload previously captured only before/after aggregate guest state. Q24 adds a bounded 500 ms sampler (at most 800 observations) for the duration of the same single warm request and 12 cached calls. It reports observed minimum available RAM/free swap/free disk, maximum sampled PSI avg10, weighted mean and sampled peak aggregate CPU busy/iowait from Linux counters without double-counting guest ticks. It retains no sample series, process identifiers or query payloads. An incomplete/capped sampler is explicitly identified; failed work still returns sampling diagnostics. This is sampled guest-wide telemetry, not instantaneous peak or per-service attribution. No new service, upstream call or production component change. Require exact CI and live review.

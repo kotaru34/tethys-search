@@ -1,3 +1,9 @@
+# C009Q24 — sampled resource audit candidate, CI pending
+
+2026-12-10: Q24 extends the separate Q21 audit only with bounded in-workload aggregate CPU/RAM/swap/disk/PSI sampling and four deterministic regressions. Q23 exact-pin CI still in progress at authoring; no Q23 guest or runtime mutation. Issue #144 Search sequence 5 confirmed all four production socket activation units active. Root-only live native and audit actions remain pending; noninteractive sudo was refused on both hosts. No privilege/config changes.
+
+## Prior checkpoint
+
 # C009Q23 — end-to-end ephemeral cache and socket lifecycle fixture, CI pending
 
 2026-12-10: Q22 exact CI accepted (327 tests; 18/18 real TLS fixture checks).
