@@ -46,44 +46,62 @@ def _read_local(path, root):
         raise ValueError("attachment_size")
     return data
 
-def _inline_images(messages):
-    if not isinstance(messages, list):
-        return []
-    last = next((x for x in reversed(messages) if isinstance(x,dict) and x.get("role")=="user"), {})
-    content = last.get("content")
+LOCAL_FILE_URL = re.compile(r"/api/v1/files/([A-Za-z0-9_-]{1,128})/content(?:[?#][^\\s]*)?\\Z")
+
+def _latest_user(messages):
+    if not isinstance(messages,list):
+        return {}
+    return next((x for x in reversed(messages) if isinstance(x,dict) and x.get("role")=="user"), {})
+
+def _local_file_id(value):
+    match=LOCAL_FILE_URL.fullmatch(value) if isinstance(value,str) else None
+    return match.group(1) if match else None
+
+def _inline_image(value):
+    if not isinstance(value,str) or not value.startswith("data:"):
+        return None
+    head,sep,encoded=value.partition(",")
+    if not sep or head not in tuple("data:"+m+";base64" for m in MIMES):
+        raise ValueError("inline_image_format")
+    if len(encoded)>4*((MAX_INPUT+2)//3):
+        raise ValueError("attachment_size")
+    return head[5:-7],encoded
+
+def _image_values(last):
+    content=last.get("content")
     if not isinstance(content,list):
         return []
     if len(content)>128:
         raise ValueError("message_parts_budget")
     found=[]
     for part in content:
-        if not isinstance(part,dict) or part.get("type")!="image_url":
+        if not isinstance(part,dict) or part.get("type") not in ("image_url","input_image"):
             continue
         item=part.get("image_url")
         url=item.get("url") if isinstance(item,dict) else item
-        if not isinstance(url,str) or not url.startswith("data:"):
-            raise ValueError("inline_image_not_local")
-        head,sep,encoded=url.partition(",")
-        if not sep or head not in tuple("data:"+m+";base64" for m in MIMES):
-            raise ValueError("inline_image_format")
-        if len(encoded)>4*((MAX_INPUT+2)//3):
-            raise ValueError("attachment_size")
-        found.append((head[5:-7],encoded))
+        if isinstance(url,str):
+            found.append(url)
     return found
 
-def _file_ids(files, metadata):
-    rows = files if files else metadata.get("files",[])
+def _file_rows(last,files,metadata):
+    # v0.13.4 replays original message files. Prefer current-turn rows over
+    # aggregate metadata, which may contain older chat or knowledge files.
+    if "files" in last and last["files"] is not None:
+        rows=last["files"]
+    else:
+        rows=files if files else metadata.get("files",[])
     if rows is None:
         return []
     if not isinstance(rows,list) or len(rows)>32:
         raise ValueError("attachment_context")
+    return [r for r in rows if isinstance(r,dict) and r.get("type") in (None,"file","image")]
+
+def _file_ids(rows):
     ids=[]
     for row in rows:
-        if not isinstance(row,dict) or row.get("type") not in (None,"file","image"):
-            continue
         nested=row.get("file")
         nested_id=nested.get("id") if isinstance(nested,dict) else None
-        file_id=row.get("id") or nested_id
+        file_id=row.get("id") or nested_id or _local_file_id(row.get("url"))
         if nested_id and nested_id != file_id:
             raise ValueError("attachment_context")
         if isinstance(file_id,str) and FILE_ID.fullmatch(file_id) and file_id not in ids:
@@ -92,15 +110,27 @@ def _file_ids(files, metadata):
 
 async def _attachment(op, user, files, metadata, messages, index):
     # Only current context IDs, resolved against the actual owner's DB row.
-    # No model path, no remote URL, no shared/knowledge file access.
+    # No model path, no remote URL fetch, no shared/knowledge file access.
     from open_webui.models.files import Files
     from open_webui.config import UPLOAD_DIR, STORAGE_PROVIDER
-    options=[]
+    last=_latest_user(messages)
+    rows=_file_rows(last,files,metadata)
+    ids=_file_ids(rows)
+    inline=[]
     if op=="reverse_image":
-        options.extend(("inline",mime,value) for mime,value in _inline_images(messages))
-    ids=_file_ids(files,metadata)
+        values=_image_values(last)+[r.get("url") for r in rows if r.get("type")=="image"]
+        for value in values:
+            fid=_local_file_id(value)
+            if fid and fid not in ids:
+                ids.append(fid)
+            image=_inline_image(value)
+            if image and image not in inline:
+                inline.append(image)
+        # Ignore external URLs rather than fetch them. Only local owned
+        # records and inline chat payloads can be transferred.
     if ids and STORAGE_PROVIDER!="local":
         raise ValueError("nonlocal_storage_not_supported")
+    records=[]
     for fid in ids:
         record=await Files.get_file_by_id_and_user_id(fid,user)
         if record is None or not record.path or not isinstance(record.meta,dict):
@@ -109,31 +139,71 @@ async def _attachment(op, user, files, metadata, messages, index):
         if isinstance(mime,list):
             mime=next((x for x in mime if isinstance(x,str)),None)
         if (op=="pdf" and mime=="application/pdf") or (op=="reverse_image" and mime in MIMES):
-            options.append(("file",mime,record.path))
+            records.append((mime,record.path))
+    if op=="pdf":
+        if not records:
+            raise ValueError("attachment_required")
+        if index is None and len(records)!=1:
+            return None,None,len(records)
+        n=0 if index is None else index-1
+        if type(n) is not int or not 0<=n<len(records):
+            raise ValueError("attachment_index")
+        mime,path=records[n]
+        return await asyncio.to_thread(_read_local,path,UPLOAD_DIR),mime,len(records)
+    # A single upload can appear in both message.files and image_url.
+    # Deduplicate identical bytes, preserving current-message image order.
+    # Bound aggregate work; never send anything before selecting one image.
+    if len(inline)+len(records)>16:
+        raise ValueError("attachment_context")
+    options=[]
+    seen=set()
+    total=0
+    def add(data,mime):
+        nonlocal total
+        if not 1<=len(data)<=MAX_INPUT:
+            raise ValueError("attachment_size")
+        key=hashlib.sha256(data).digest()
+        if key in seen:
+            return
+        total+=len(data)
+        if total>2*MAX_INPUT:
+            raise ValueError("attachment_batch_size")
+        seen.add(key)
+        options.append((data,mime))
+    for mime,encoded in inline:
+        add(base64.b64decode(encoded,validate=True),mime)
+    for mime,path in records:
+        add(await asyncio.to_thread(_read_local,path,UPLOAD_DIR),mime)
     if not options:
         raise ValueError("attachment_required")
-    # Explicit index refers only to the compatible attachment list, not a path.
     if index is None and len(options)!=1:
         return None,None,len(options)
     n=0 if index is None else index-1
     if type(n) is not int or not 0<=n<len(options):
         raise ValueError("attachment_index")
-    kind,mime,value=options[n]
-    if kind=="inline":
-        data=base64.b64decode(value,validate=True)
-        if not 1<=len(data)<=MAX_INPUT:
-            raise ValueError("attachment_size")
-    else:
-        data=await asyncio.to_thread(_read_local,value,UPLOAD_DIR)
-    return data,mime,len(options)
+    return options[n][0],options[n][1],len(options)
 
 def _native_args(operation, profile, **kwargs):
     if operation not in OPERATIONS or profile not in PROFILES:
         raise ValueError("invalid_operation_or_profile")
-    # None defaults are absent, never send unrelated defaults across operations.
     row={"operation":operation,"profile":profile}
     row.update({k:v for k,v in kwargs.items() if v is not None})
+    # Native schema is shared across five operations. Models often populate
+    # irrelevant text-search fields for an attachment call. Ignore harmless
+    # fields at this adapter only; the strict shared client/server stays intact.
+    if operation in ("pdf","reverse_image"):
+        for key in ("query","category","language","max_chars","fetch_top"):
+            row.pop(key,None)
+        if operation=="pdf":
+            for key in ("mode","hint","max_results"):
+                row.pop(key,None)
+        elif row.get("mode") in (None,"auto"):
+            row["mode"]="visual_similarity"
     return prepare(row)
+
+def _native_error(exc, allowed, fallback):
+    code=str(exc) if isinstance(exc,ValueError) else ""
+    return code if code in allowed else fallback
 
 def _source_events(result,operation):
     """Emit real text passages only; no automatic browser media loads."""
@@ -203,7 +273,7 @@ class Tools:
         :param language: Search locale, e.g. en, uk, de, auto.
         :param market: Optional standard search marketplace reference scope; not verified stock.
         :param url: Required for fetch.
-        :param mode: Fetch extraction mode, or required reverse_image mode. anime_scene does not accept a crop.
+        :param mode: Fetch extraction mode, or reverse_image mode (default visual_similarity). anime_scene does not accept a crop.
         :param hint: Optional visible descriptors for visual ranking, not a new query.
         :param crop: Optional image rectangle [left,top,right,bottom] in thousandths after EXIF orientation.
         :param max_results: 1–20, default 5 for search/lookup/visual.
@@ -220,12 +290,22 @@ class Tools:
                 raise ValueError("attachment_index")
             if profile!="standard":
                 return pack(error("profile_not_admitted","blocked",profile))
+        except (ValueError,TypeError,AttributeError,UnicodeError) as exc:
+            code=_native_error(exc,("invalid_operation_or_profile","unexpected_fields","query_required",
+                "invalid_category","invalid_market","invalid_language","invalid_limit","invalid_url_or_mode",
+                "invalid_visual_mode","invalid_hint","invalid_crop","attachment_index"),"invalid_arguments")
+            return pack(error(code))
+        try:
             user=(__user__ or {}).get("id")
             metadata=__metadata__ or {}
             chat=metadata.get("chat_id")
-            user_key,chat_key=identity("user",user),identity("chat",chat)
+            user_key=identity("user",user)
         except (ValueError,TypeError,AttributeError,UnicodeError):
-            return pack(error("invalid_request_or_context"))
+            return pack(error("missing_user_context"))
+        try:
+            chat_key=identity("chat",chat)
+        except (ValueError,TypeError,AttributeError,UnicodeError):
+            return pack(error("missing_chat_context"))
         data=mime=None
         await _emit(__event_emitter__,"Tethys Search: "+operation,False)
         result=error("tool_unavailable","unavailable")
@@ -233,8 +313,11 @@ class Tools:
             if operation in ("pdf","reverse_image"):
                 try:
                     data,mime,count=await _attachment(operation,user,__files__,metadata,__messages__,attachment_index)
-                except (ValueError,OSError,TypeError,AttributeError):
-                    result=error("attachment_unavailable_or_invalid")
+                except (ValueError,OSError,TypeError,AttributeError) as exc:
+                    code=_native_error(exc,("attachment_required","attachment_index","attachment_size",
+                        "attachment_context","attachment_batch_size","attachment_path","inline_image_format",
+                        "message_parts_budget","nonlocal_storage_not_supported"),"attachment_unavailable_or_invalid")
+                    result=error(code)
                     return pack(result)
                 if data is None:
                     result=error("select_one_attachment","ambiguous")|{"attachment_count":count}
