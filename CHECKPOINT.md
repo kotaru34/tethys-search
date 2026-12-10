@@ -1,3 +1,9 @@
+# C003–C008 product completion candidate (CSE diagnosis)
+
+2026-12-10: branch based on accepted Q20; structured engine failure and read-only Google CSE diagnostics. No guest mutation. See docs/c003-cse-diagnostics.md. C009/C010 intentionally not advanced.
+
+## Prior checkpoint
+
 # C008Q19 — lookup relevance candidate; Q17 production confirmed
 
 Sentinel #142 Search sequence 1 confirmed production Evidence `58483368b8017d904488730ffca68edf3618bc1f`. Core relay sequence 1 failed sudo authentication; no Core mutation. Q19 candidate adds source-role ranking, minimal query instruction, Seznam fast-pool candidate and cache telemetry/longer conversation TTL. See docs/q19-lookup-relevance.md. No production deployment. Require exact-pin CI and guest trial.

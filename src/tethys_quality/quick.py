@@ -247,5 +247,5 @@ def execute_fast(request,params,query,category,limit,budget):
                   search_status=meta["status"],
                   lookup_ms=round((time.monotonic()-start)*1000),
                   engines_returned=meta["engines_returned"],blocked_engines=meta["blocked_engines"],
-                  search_errors=meta["errors"])
+                  search_errors=meta["errors"],engine_failures=meta["engine_failures"])
     return result

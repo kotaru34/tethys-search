@@ -139,6 +139,8 @@ def execute(request,args,*,fetch_document=None,video_engines=None):
         return result|{"language":params["language"],"search_sources":len(targets),"structured_sources":len(boxes),
                        "snippet_sources":len([r for r in sources if r["kind"]=="snippet"]),
                        "structured_provenance":"searxng_entity_reference_not_independent_fetch",
-                       "fetched_documents":fetched,"search_status":meta["status"]}
+                       "fetched_documents":fetched,"search_status":meta["status"],
+                       "engine_failures":meta["engine_failures"],"blocked_engines":meta["blocked_engines"],
+                       "search_errors":meta["errors"],"engines_returned":meta["engines_returned"]}
     except (OSError,ValueError,KeyError,TypeError,RuntimeError,RecursionError,AttributeError):
         return {"status":"unavailable","profile":"standard","error":"search_backend_failed"}

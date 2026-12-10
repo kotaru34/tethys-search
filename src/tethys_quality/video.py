@@ -93,7 +93,9 @@ def page_references(request,query,lang,limit=5):
     from .measure import normalize
     from .rank import compact_rows
     from .policy import fields
-    engines=("google cse","duckduckgo")
+    # Explicit ordinary search still includes CSE. A supplementary
+    # video-page lookup uses two admitted web sources without CSE fan-out.
+    engines=("duckduckgo","seznam")
     params=fields(query+" video" if "video" not in terms(query) and len(query)<=494 else query,"standard",lang)
     params["engines"]=",".join(engines)
     try:

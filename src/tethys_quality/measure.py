@@ -4,6 +4,7 @@ import json
 import time
 from .policy import POOLS,fields,repo_name,MARKETS
 from .rank import rank,compact_rows,exact_repository
+from .provider_health import failures,classify_reason
 from tethys_evidence.visual_normalize import clean_text
 from tethys_search.fetch_policy import target,FetchError
 from tethys_remote.quality import url_key
@@ -88,7 +89,8 @@ def normalize(payload,allowed,category="standard",market=None):
             kinds.add("unknown")
             continue
         detail=e[1].casefold()
-        if any(s in detail for s in BLOCK_MARKERS):
+        reason,_=classify_reason(detail)
+        if reason in ("rate_limited","challenge","access_denied","suspended_unknown") or any(s in detail for s in BLOCK_MARKERS):
             if e[0] in allowed:
                 blocked.add(e[0])
             kinds.add("blocked_or_rate_limited")
@@ -98,6 +100,7 @@ def normalize(payload,allowed,category="standard",market=None):
             kinds.add("provider_error")
     status=("partial" if kinds or foreign else "ok") if rows else ("unavailable" if kinds or foreign else "no_results")
     return rows,{"status":status,"errors":sorted(kinds),"blocked_engines":sorted(blocked),
+                 "engine_failures":failures(errors,allowed),
                  "foreign_rows":foreign,"results":len(rows),
                  "engines_returned":sorted({e for x in rows for e in x["engines"]})}
 
