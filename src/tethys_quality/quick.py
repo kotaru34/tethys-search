@@ -1,0 +1,159 @@
+"""Fast, extractive lookup: one capped SearXNG fan-out, no page fetching.
+Grouping uses lexical similarity only; it does not certify entity identity.
+"""
+import json
+import re
+import time
+from urllib.parse import urlsplit,unquote
+from tethys_remote.quality import terms
+from tethys_evidence.lookup import NUM
+from .measure import normalize
+from .policy import POOLS
+
+FAST_POOLS={
+    "standard":("duckduckgo","google cse"),
+    "tech":("duckduckgo","google cse"),
+    "wiki":("wikipedia","wikidata"),
+    "git":("github",),
+}
+ENGINE_TIMEOUT=2.0
+HTTP_TIMEOUT=4
+DEFAULT_CHARS=1100
+MAX_GROUPS=5
+NOISE=set("official home website site page information latest search wiki wikipedia fandom online read more free results name meaning".split())
+
+def title_aliases(title):
+    # Weak query context signal: adjacent word initials / two-letter prefixes.
+    # Never used alone to match an entity or to merge topics.
+    words=re.findall(r"[a-z]{3,}",title.casefold())[:30]
+    return {a[:2]+b[:2] for a,b in zip(words,words[1:])}|{
+        "".join(w[0] for w in words[i:i+n])
+        for n in (3,4,5) for i in range(len(words)-n+1)
+    }
+
+def candidate(row,q,pos):
+    title=row["title"]
+    text=row.get("snippet","").strip()
+    if not text:
+        return None
+    t=terms(title)
+    b=terms(text)
+    url=terms(unquote(urlsplit(row["url"]).path))
+    # Prefer literal spelling and substantive title context over broad
+    # popularity. Alias evidence is weak and needs a separate exact token.
+    direct=q&(t|b|url)
+    if not direct:
+        return None
+    aliases=(q-direct)&title_aliases(title) if q&t else set()
+    coverage=len(direct)/len(q)
+    context=(t|b)-q-NOISE
+    score=(3*len(q&t)+1.4*len(q&b)+.6*len(q&url)+.8*len(aliases))/len(q)
+    score+=.7/(1+.18*pos)
+    return {"row":row,"context":context,"title_context":t-q-NOISE,
+            "body":b-q-NOISE,"numbers":set(NUM.findall(text)),
+            "coverage":coverage,"effective":(len(direct)+len(aliases))/len(q),
+            "score":score,"pos":pos}
+
+def similarity(a,b):
+    return len(a&b)/max(1,len(a|b))
+
+def same_topic(a,b):
+    # Similar passages can still disagree. Grouping is intentionally
+    # conservative, and numeric differences must remain visible.
+    if a["numbers"]!=b["numbers"]:
+        return False
+    return (len(a["body"]&b["body"])>=4 and similarity(a["body"],b["body"])>=.70
+            or len(a["title_context"]&b["title_context"])>=2
+            and similarity(a["title_context"],b["title_context"])>=.65
+            and similarity(a["context"],b["context"])>=.45)
+
+def clip(text,n):
+    if len(text)<=n:
+        return text
+    cut=text[:n]
+    end=cut.rfind(" ")
+    return (cut[:end] if end>=n*.7 else cut).rstrip()+"…"
+
+def summarize(rows,query,limit,budget):
+    q=terms(query)
+    if not q:
+        return {"status":"insufficient","evidence":[]}
+    candidates=[c for i,r in enumerate(rows[:24]) if (c:=candidate(r,q,i)) is not None]
+    candidates.sort(key=lambda c:(-c["score"],c["pos"]))
+    if not candidates:
+        return {"status":"insufficient","evidence":[]}
+    groups=[]
+    for c in candidates:
+        group=next((g for g in groups if same_topic(g[0],c)),None)
+        if group is None:
+            groups.append([c])
+        else:
+            group.append(c)
+    best=groups[0][0]
+    # An explicit multi-term query with strong context can stop after its
+    # best topic. Retain competing equally plausible groups and differences.
+    plausible=[g for g in groups if g[0]["effective"]>=best["effective"]-.15
+               and g[0]["score"]>=best["score"]*.68]
+    if len(q)==1:
+        # Single-word entity names are inherently ambiguous. Retain up
+        # to five distinct interpretations, including lower-ranked exact hits.
+        plausible=groups[:MAX_GROUPS]
+    elif not plausible:
+        plausible=groups[:2]
+    selected=plausible[:min(limit,MAX_GROUPS)]
+    disagreement=False
+    for i,g in enumerate(selected):
+        a=g[0]
+        for h in selected[i+1:]:
+            b=h[0]
+            if a["numbers"] and b["numbers"] and a["numbers"]!=b["numbers"] and similarity(a["body"],b["body"])>=.45:
+                disagreement=True
+    # Budget text, not URLs. One extract per group, no fabricated synthesis.
+    evidence=[]
+    used=0
+    per=min(420,max(100,budget//max(1,len(selected))))
+    for group in selected:
+        r=group[0]["row"]
+        remaining=budget-used
+        if remaining<80:
+            break
+        excerpt=clip(r["snippet"],min(per,remaining-1))
+        item={"url":r["url"],"title":clip(r["title"],180),"excerpt":excerpt,"kind":"snippet"}
+        # Keep a secondary URL only for nearly identical excerpts; lexical
+        # overlap is not independent confirmation.
+        duplicate=next((x["row"]["url"] for x in group[1:]
+                        if x["row"]["url"]!=r["url"] and x["row"]["snippet"]==r["snippet"]),None)
+        if duplicate:
+            item["same_excerpt_url"]=duplicate
+        evidence.append(item)
+        used+=len(excerpt)
+    ambiguous=len(selected)>1 and (len(q)==1 or disagreement or
+                                      selected[1][0]["effective"]>=best["effective"]-.1)
+    return {"status":"ambiguous" if ambiguous else "ok" if evidence else "insufficient",
+            "evidence":evidence,"possible_numeric_disagreement":disagreement,
+            "topics_omitted":max(0,len(plausible)-len(evidence))}
+
+def execute_fast(request,params,query,category,limit,budget):
+    # Internal fixed pool only; no model-provided engine selector. SearXNG
+    # supports timeout_limit on the exact deployed upstream pin.
+    pool=FAST_POOLS[category]
+    if not set(pool)<=set(POOLS[category]):
+        raise ValueError("fast_pool_not_admitted")
+    start=time.monotonic()
+    status,mime,raw=request("/search",dict(params,engines=",".join(pool),
+                          timeout_limit=str(ENGINE_TIMEOUT)),timeout=HTTP_TIMEOUT)
+    if status!=200 or mime!="application/json":
+        return {"status":"unavailable","profile":"standard","error":"fast_search_response"}
+    rows,meta=normalize(json.loads(raw),set(pool),category)
+    result=summarize(rows,query,limit,budget)
+    if not result["evidence"] and meta["status"]=="unavailable":
+        result["status"]="unavailable"
+    if not result["evidence"]:
+        result["next_step"]="Use search for wider coverage or retry with a more specific query."
+    # Native result provenance: every excerpt is an engine preview, not
+    # an independent retrieval. No structured boxes in the fast path.
+    result.update(profile="standard",lookup_mode="fast_preview",
+                  search_status=meta["status"],
+                  lookup_ms=round((time.monotonic()-start)*1000),
+                  engines_returned=meta["engines_returned"])
+    return result

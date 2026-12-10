@@ -196,8 +196,8 @@ def plan(row,principal,vault):
             result["market"]=row["market"]
         if op=="quick_lookup":
             require(category in ("standard","wiki","git","tech"),"invalid_lookup_category")
-            result["max_chars"]=integer(row.get("max_chars",2400),300,6000,"invalid_limit")
-            result["fetch_top"]=integer(row.get("fetch_top",1),0,2,"invalid_limit")
+            result["fetch_top"]=integer(row.get("fetch_top",0),0,2,"invalid_limit")
+            result["max_chars"]=integer(row.get("max_chars",1100 if result["fetch_top"]==0 else 2400),300,6000,"invalid_limit")
         return result
     if op=="fetch":
         fields(row,base|{"url"},{"mode","max_chars","offset","section","refresh"})

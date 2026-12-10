@@ -25,7 +25,7 @@ def execute(request,args,*,fetch_document=None,video_engines=None):
         category=args.get("category","standard")
         market=args.get("market")
         limit=args.get("max_results",10)
-        budget=args.get("max_chars",12000 if op=="search" else 2400)
+        budget=args.get("max_chars",12000 if op=="search" else 1100 if args.get("fetch_top",0)==0 else 2400)
         fetch_top=args.get("fetch_top",0)
         if type(limit) is not int or not 1<=limit<=20:
             raise ValueError("invalid_limit")
@@ -57,6 +57,9 @@ def execute(request,args,*,fetch_document=None,video_engines=None):
     except (ValueError,TypeError,KeyError):
         return {"status":"invalid_request","error":"invalid_search_arguments"}
     try:
+        if op=="quick_lookup" and fetch_top==0:
+            from .quick import execute_fast
+            return execute_fast(request,params,q,category,limit,budget)
         status,mime,raw=request("/search",params,timeout=25)
         if status!=200 or mime!="application/json":
             raise ValueError("search_response")

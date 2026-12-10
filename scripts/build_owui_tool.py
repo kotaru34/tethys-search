@@ -13,8 +13,8 @@ PARTS=("src/tethys_evidence/gateway_wire.py","src/tethys_remote/client.py",
        "src/tethys_remote/harness.py","deploy/open-webui/native_adapter.py")
 HEADER='''"""
 title: Tethys Search
-description: Shared Q10 search, quick lookup, web retrieval, PDF and reverse image search.
-version: 0.2.0
+description: Quick context lookup first, broad search, web retrieval, PDF and reverse image search.
+version: 0.3.0
 required_open_webui_version: 0.13.4
 """
 '''

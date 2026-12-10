@@ -111,8 +111,28 @@ def compact(result,request,limit=None):
         out["ranking"]="query_coverage_and_source_diversity" if category in TEXT_CATEGORIES else "provider_order"
     elif op=="reverse_image" and result.get("result_kind")=="visual_references":
         hint=request.get("hint","")
-        matches=rerank(result.get("matches",[]),hint,count,visual=True,
-                       preserve_order=request.get("mode")=="duplicate" or not terms(hint))
+        candidates=result.get("matches",[])
+        mode=request.get("mode")
+        q=terms(hint)
+        def duplicate(r):
+            return isinstance(r,dict) and (r.get("match_type")=="duplicate" or any(isinstance(e,dict) and e.get("match_type")=="duplicate" for e in r.get("evidence",[])))
+        def coverage(r):
+            return len(q&terms(r.get("title","")+" "+r.get("description","")))/max(1,len(q))
+        valid=[r for r in candidates[:40] if isinstance(r,dict)]
+        if mode in ("duplicate","visual_similarity"):
+            exact=[r for r in valid if duplicate(r)]
+            # Provider duplicate label is a lead, not verified identity.
+            # Prefer these leads; otherwise use hint coverage to downrank
+            # visually similar but contextually unrelated results.
+            if exact:
+                valid=exact+[r for r in valid if not duplicate(r) and q and coverage(r)>=.5]
+            elif q and any(coverage(r)>=.5 for r in valid):
+                valid=[r for r in valid if coverage(r)>=.5]
+        matches=rerank(valid,hint,count,visual=True,
+                       preserve_order=mode=="duplicate" or not q)
+        if mode in ("duplicate","visual_similarity"):
+            matches.sort(key=lambda r:not duplicate(r))
+        out["visual_lead_quality"]="provider_duplicate_leads" if any(duplicate(r) for r in matches) else "contextual_leads" if q and any(coverage(r)>=.5 for r in matches) else "weak_or_unscored_leads"
         out["matches"]=matches
         used={url_key(x.get("source_url")) for x in matches}
         titles={normalized_title(x.get("title")) for x in matches}
@@ -128,6 +148,8 @@ def compact(result,request,limit=None):
             if key and key not in titles:
                 hints.append(row)
                 titles.add(key)
-        out["image_hints"]=hints[:3]
+        out["image_hints"]=hints[:2]
+        if out["visual_lead_quality"]=="weak_or_unscored_leads":
+            out["next_step"]="Treat visual matches as weak leads; avoid repeated speculative searches. Refine the hint or use a distinct provider when available."
         out["ranking"]="visual_provider_order" if not terms(hint) else "visual_reference_hint_reranking"
     return out
