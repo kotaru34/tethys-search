@@ -1,8 +1,9 @@
 """C006 offline attachment core. Run only inside a bounded offline worker.
-No file-path ingestion, networking, upload, OCR, or persistent payload storage."""
+No file-path ingestion, networking, upload or persistent payload storage."""
 from dataclasses import dataclass
 import hashlib
 import io
+import time
 import warnings
 
 MAX_INPUT=8*1024*1024
@@ -76,13 +77,14 @@ def sanitize_image(data,crop=None):
     except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
         raise AttachmentError("invalid_image") from None
 
-def pdf_text(data,max_chars=MAX_PDF_CHARS):
+def pdf_text(data,max_chars=MAX_PDF_CHARS,*,ocr=False):
     from pypdf import PdfReader
     bounded(data)
     if not data.startswith(b"%PDF-"):
         raise AttachmentError("invalid_pdf")
     if type(max_chars) is not int or not 1000<=max_chars<=MAX_PDF_CHARS:
         raise AttachmentError("pdf_output_budget")
+    started=time.monotonic()
     try:
         reader=PdfReader(io.BytesIO(data),strict=True)
         if reader.is_encrypted:
@@ -94,6 +96,7 @@ def pdf_text(data,max_chars=MAX_PDF_CHARS):
         remaining=max_chars
         truncated=False
         empty=[]
+        candidates=[]
         examined=0
         for i,page in enumerate(reader.pages,1):
             if remaining<=0:
@@ -103,6 +106,8 @@ def pdf_text(data,max_chars=MAX_PDF_CHARS):
             examined+=1
             if not text:
                 empty.append(i)
+                if page.get('/Contents') is not None:
+                    candidates.append(i)
             if len(text)>remaining:
                 text=text[:remaining].rstrip()
                 truncated=True
@@ -111,11 +116,24 @@ def pdf_text(data,max_chars=MAX_PDF_CHARS):
                 remaining-=len(text)
             if truncated:
                 break
-        return {"status":"ok" if pages else "insufficient","pages":pages,"page_count":total,
-                "chars":max_chars-remaining,"text_chars":max_chars-remaining,"truncated":truncated,
-                "ocr_performed":False,"ocr_required":bool(empty),
-                "text_layer":"none" if not pages and examined==total else "mixed" if empty else "present" if examined==total else "unknown_remaining",
-                "empty_text_pages":empty,"pages_examined":examined}
+        native_pages=len(pages)
+        text_layer="none" if not native_pages and examined==total else "mixed" if empty else "present" if examined==total else "unknown_remaining"
+        info={"ocr_status":"disabled" if candidates else "not_required",
+              "ocr_attempted_pages":[],"ocr_pages":[],"ocr_pending_pages":candidates,"ocr_languages":[]}
+        if ocr and candidates and remaining>0:
+            from .pdf_ocr import recognize
+            extra,info=recognize(data,candidates,started+17,remaining)
+            for item in extra:
+                pages.append(item)
+                remaining-=len(item["text"])
+            pages.sort(key=lambda item:item["page"])
+            if remaining<=0:
+                truncated=True
+        return {"status":("partial" if pages and info["ocr_pending_pages"] else "ok" if pages else "insufficient"),
+                "pages":pages,"page_count":total,"chars":max_chars-remaining,"text_chars":max_chars-remaining,
+                "truncated":truncated,"ocr_performed":bool(info["ocr_attempted_pages"]),
+                "ocr_required":bool(info["ocr_pending_pages"]),"text_layer":text_layer,
+                "empty_text_pages":empty,"pages_examined":examined,**info}
     except AttachmentError:
         raise
     except Exception:

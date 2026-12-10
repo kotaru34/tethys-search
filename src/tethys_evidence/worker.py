@@ -31,7 +31,7 @@ def handle(row):
         except (ValueError,binascii.Error):
             raise ValueError("invalid_base64") from None
         if op=="pdf_text":
-            return pdf_text(raw)
+            return pdf_text(raw,ocr=True)
         image=sanitize_image(raw,row.get("crop"))
         return {"status":"ok","mime":image.mime,"width":image.width,"height":image.height,
                 "sha256":image.sha256,"dhash":image.dhash,

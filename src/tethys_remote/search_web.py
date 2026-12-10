@@ -70,8 +70,10 @@ def prepare(args):
         if not string(r.get("query"),500):
             raise ValueError("query_required")
         category=r.get("category","standard")
-        if category not in CATEGORIES or op=="quick_lookup" and category in ("image","video"):
+        if category not in CATEGORIES:
             raise ValueError("invalid_category")
+        if op=="quick_lookup" and category in ("image","video"):
+            raise ValueError("invalid_lookup_category")
         if "market" in r and (op!="search" or category!="standard" or r["market"] not in MARKETS):
             raise ValueError("invalid_market")
         if "language" in r and not string(r["language"],16):

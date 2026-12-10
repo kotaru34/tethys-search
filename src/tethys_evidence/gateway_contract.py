@@ -195,7 +195,7 @@ def plan(row,principal,vault):
             require(category=="standard" and isinstance(row["market"],str) and row["market"] in MARKETS,"invalid_market")
             result["market"]=row["market"]
         if op=="quick_lookup":
-            require(category in ("standard","wiki","git","tech"),"invalid_category")
+            require(category in ("standard","wiki","git","tech"),"invalid_lookup_category")
             result["max_chars"]=integer(row.get("max_chars",2400),300,6000,"invalid_limit")
             result["fetch_top"]=integer(row.get("fetch_top",1),0,2,"invalid_limit")
         return result

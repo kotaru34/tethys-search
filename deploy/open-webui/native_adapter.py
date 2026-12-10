@@ -318,7 +318,7 @@ class Tools:
                 return pack(error("profile_not_admitted","blocked",profile))
         except (ValueError,TypeError,AttributeError,UnicodeError) as exc:
             code=_native_error(exc,("invalid_operation_or_profile","unexpected_fields","query_required",
-                "invalid_category","invalid_market","invalid_language","invalid_limit","invalid_url_or_mode",
+                "invalid_category","invalid_lookup_category","invalid_market","invalid_language","invalid_limit","invalid_url_or_mode",
                 "invalid_visual_mode","invalid_hint","invalid_crop","attachment_index","invalid_offset","invalid_section","invalid_refresh","invalid_video_scope"),"invalid_arguments")
             return pack(error(code))
         try:

@@ -19,6 +19,11 @@ WINDOW=60
 PER_PRINCIPAL=6
 GLOBAL=24
 MAX_PRINCIPALS=128
+SAFE_CONTRACT_ERRORS=frozenset(("invalid_fields","invalid_category","invalid_lookup_category","invalid_query","invalid_limit","invalid_language","invalid_market","invalid_url","invalid_fetch_mode","invalid_offset","invalid_section","section_offset_conflict","invalid_refresh","invalid_video_scope","invalid_operation","attachment_unavailable","attachment_type","consent_required","invalid_visual_mode","invalid_providers","invalid_crop"))
+
+def contract_code(exc):
+    return str(exc) if isinstance(exc,ContractError) and str(exc) in SAFE_CONTRACT_ERRORS else "request_denied"
+
 STATUS=("ok","partial","no_results","insufficient","ambiguous","conflicting","blocked","unavailable","unsupported","rate_limited","invalid_request","rejected")
 # The public-facing projection excludes HTTP traces, credentials, raw
 # provider payloads, byte fields and operator details.
@@ -26,7 +31,7 @@ PUBLIC_FIELDS={
     "search_live":("results","category","language","ranking","candidate_count","returned_count","foreign_rows","unresponsive_engines","errors","engines_returned","market","outside_market_rows","result_kind","availability_verified","identity_verified","video_page_references","video_scope","weak_video_rows"),
     "quick_lookup_live":("language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
     "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","warnings","redirects"),
-    "pdf_text":("pages","page_count","truncated","text_chars","chars","ocr_performed","ocr_required","text_layer","empty_text_pages","pages_examined"),
+    "pdf_text":("pages","page_count","truncated","text_chars","chars","ocr_performed","ocr_required","text_layer","empty_text_pages","pages_examined","ocr_status","ocr_attempted_pages","ocr_pages","ocr_pending_pages","ocr_languages"),
     "reverse_image":("provider","matches","http_status"),
     "visual_search":("mode","matches","source_evidence","image_hints","identity_verified","score_semantics","providers"),
 }
@@ -190,8 +195,8 @@ class Gateway:
                 p=plan(row,principal,self.vault)
                 request=backend_request(p)
                 key=cache_key(principal,p)
-            except (ContractError,ValueError,TypeError):
-                return respond(envelope("invalid_request",error="request_denied"))
+            except (ContractError,ValueError,TypeError) as exc:
+                return respond(envelope("invalid_request",error=contract_code(exc)))
             if not p.get("refresh"):
                 cached=self.cache.get(key)
                 if cached is not None:
@@ -209,8 +214,8 @@ class Gateway:
                 try:
                     p=plan(row,principal,self.vault)
                     request=backend_request(p)
-                except (ContractError,ValueError,TypeError):
-                    return respond(envelope("invalid_request",error="request_denied"))
+                except (ContractError,ValueError,TypeError) as exc:
+                    return respond(envelope("invalid_request",error=contract_code(exc)))
             try:
                 if key is not None and p.get("refresh"):
                     self.cache.remove(key)

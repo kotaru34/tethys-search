@@ -111,6 +111,24 @@ def document_window(snapshot,plan):
         out.update(status="insufficient",error="offset_outside_snapshot",markdown="",truncated=source_truncated)
         return out
     stop=min(end,start+plan["max_chars"])
+    # ASCII-escaped JSON can be up to 12 bytes/code point. Fit a bounded
+    # page to the existing wire limit without losing continuation offsets.
+    overhead=len(json.dumps(dict(out,markdown=""),ensure_ascii=True,separators=(",",":")).encode())
+    allowance=240*1024-overhead-2048
+    if allowance<=0:
+        out.update(status="unavailable",error="response_budget",markdown="")
+        return out
+    def encoded_size(n):
+        return len(json.dumps(text[start:n],ensure_ascii=True).encode())
+    if encoded_size(stop)>allowance:
+        lo,hi=start,stop
+        while lo<hi:
+            mid=(lo+hi+1)//2
+            if encoded_size(mid)<=allowance:
+                lo=mid
+            else:
+                hi=mid-1
+        stop=lo
     if stop<end:
         point=text.rfind("\n",start,stop)
         if point>=start+int(plan["max_chars"]*.8):

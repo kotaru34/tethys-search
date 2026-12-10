@@ -113,3 +113,43 @@ class VideoScopeTests(unittest.TestCase):
         r=execute(request,{"operation":"search","category":"video","query":"BGP","video_scope":"federated"})
         self.assertEqual(r["status"],"unsupported")
         request.assert_not_called()
+
+    def test_explicit_bad_lookup_category(self):
+        from tethys_remote.search_web import prepare
+        with self.assertRaisesRegex(ValueError,"invalid_lookup_category"):
+            prepare({"operation":"quick_lookup","query":"Test","category":"image"})
+
+class OCRTests(unittest.TestCase):
+    def test_real_image_only_pdf(self):
+        import io
+        import os
+        from PIL import Image,ImageDraw,ImageFont
+        from tethys_evidence.attachments import pdf_text
+        if not (os.access("/usr/bin/pdftoppm",os.X_OK) and os.access("/usr/bin/tesseract",os.X_OK)):
+            if os.environ.get("GITHUB_ACTIONS")=="true":
+                self.fail("CI OCR dependencies missing")
+            self.skipTest("OCR packages not installed")
+        im=Image.new("RGB",(800,300),"white")
+        ImageDraw.Draw(im).text((50,80),"TETHYS DOCUMENT TEST",fill="black",
+            font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",48))
+        buf=io.BytesIO()
+        im.save(buf,format="PDF")
+        raw=buf.getvalue()
+        before=pdf_text(raw)
+        self.assertEqual(before["text_layer"],"none")
+        self.assertEqual(before["status"],"insufficient")
+        self.assertTrue(before["ocr_required"])
+        after=pdf_text(raw,ocr=True)
+        self.assertEqual(after["status"],"ok")
+        self.assertTrue(after["ocr_performed"])
+        self.assertEqual(after["ocr_pages"],[1])
+        self.assertEqual(after["ocr_pending_pages"],[])
+        self.assertIn("TETHYS DOCUMENT TEST",after["pages"][0]["text"].upper())
+    def test_utf8_snapshot_wire_budget(self):
+        from tethys_evidence.gateway_cache import document_window
+        snapshot={"status":"ok","markdown":"😀"*48000,"truncated":False}
+        a=document_window(snapshot,{"max_chars":48000})
+        self.assertLess(len(json.dumps(a,ensure_ascii=True).encode()),256*1024)
+        self.assertEqual(a["markdown"],snapshot["markdown"][:a["next_offset"]])
+        b=document_window(snapshot,{"max_chars":48000,"offset":a["next_offset"]})
+        self.assertEqual(a["markdown"]+b["markdown"][:len(snapshot["markdown"])-len(a["markdown"])],snapshot["markdown"][:len(a["markdown"])+len(b["markdown"])])

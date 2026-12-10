@@ -33,7 +33,7 @@ jobs:
       - name: Install candidate parser dependencies (CI only)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pil python3-pypdf
+          sudo apt-get install -y --no-install-recommends python3-pil python3-pypdf poppler-utils tesseract-ocr fonts-dejavu-core
       - name: Run offline candidate tests
         run: PYTHONPATH=src /usr/bin/python3 -m unittest discover -s tests/evidence -p 'test_*.py' -v
       - name: Real isolated systemd worker
