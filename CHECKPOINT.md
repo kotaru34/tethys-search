@@ -1,3 +1,9 @@
+# C008Q19R — production deployed; Core native update pending
+
+2026-12-10, authenticated Sentinel #142 Search sequence 7 exit 0. Evidence `d356dfec7e62673217afa64a026d9eaaff0e9150`, C005 `2033cf64f69c7539de44d2ae2ffe95d45263629e`, Transport `317d8e3afda30cc84d63066b1d4da2f4bd2940d7`. 13/13 local and 14/14 TLS checks true. OCR verified, fast lookup 1746 ms and cache initial 2018 ms, hit true, remaining 59 s, same evidence and unchanged quota; no blocked engines in the recorded probes. Fetch TTL0 and no phantom continuation. Preserve Q14/Q14R/Q16/Q17 and Q19 backups. Core relay sequences 1 and 2 authenticated but sudo denied; no Core mutation. Native update candidate `195569d838ae0f781e02556ffd636d6096fadafe` (q19-native-upgrade), Native/Offline CI green; inspect actual Core version, old tool hash and container before applying. Do not deploy this documentation-only commit. See docs/q19-lookup-relevance.md and docs/q19-native-upgrade.md on native branch.
+
+## Prior checkpoint
+
 # C008Q19 — lookup relevance candidate; Q17 production confirmed
 
 Sentinel #142 Search sequence 1 confirmed production Evidence `58483368b8017d904488730ffca68edf3618bc1f`. Core relay sequence 1 failed sudo authentication; no Core mutation. Q19 candidate adds source-role ranking, minimal query instruction, Seznam fast-pool candidate and cache telemetry/longer conversation TTL. See docs/q19-lookup-relevance.md. No production deployment. Require exact-pin CI and guest trial.
