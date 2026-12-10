@@ -6,7 +6,8 @@ from .fetch_policy import FetchError,target
 
 MODES=("auto","article","documentation","full","rendered")
 DEFAULT_CHARS=16000
-MAX_CHARS=48000
+MAX_CHARS=160000
+MAX_ASSETS=16
 
 def decode(body,content_type):
     m=re.search(r"charset\s*=\s*['\"]?([a-zA-Z0-9._-]{1,40})",content_type,re.I)
@@ -28,6 +29,53 @@ def safe_link(raw,base,profile):
         return target(urljoin(base,raw),profile).url
     except (FetchError,ValueError,TypeError):
         return None
+
+def document_metadata(soup,url,profile):
+    """Collect references only. Never fetch images, execute scripts, or trust
+    a publisher canonical as proof of identity.
+    """
+    from .fetch_filters import blocked
+    assets=[]
+    seen=set()
+    def add(raw,source,alt=""):
+        if len(assets)>=MAX_ASSETS or not isinstance(raw,str) or not 1<=len(raw)<=2048:
+            return
+        ref=safe_link(raw.strip(),url,profile)
+        if not ref or ref in seen or blocked(ref,"other"):
+            return
+        seen.add(ref)
+        assets.append({"url":ref,"kind":"image","source":source,
+                       "alt":clean_inline(alt)[:200] if isinstance(alt,str) else "",
+                       "verified":False})
+    def add_srcset(raw,source,alt=""):
+        if not isinstance(raw,str) or len(raw)>12000 or "data:" in raw.lower():
+            return
+        for item in raw.split(",")[:8]:
+            parts=item.strip().split()
+            if parts and (len(parts)==1 or len(parts)==2 and re.fullmatch(r"[0-9]+(?:[.][0-9]+)?[wx]",parts[1])):
+                add(parts[0],source,alt)
+    canonical=None
+    for node in soup.select("link[rel]")[:64]:
+        rel=[str(x).lower() for x in node.get("rel",[])]
+        if "canonical" in rel and canonical is None:
+            canonical=safe_link(node.get("href",""),url,profile) if node.get("href") else None
+        if "image_src" in rel:
+            add(node.get("href"),"image_src")
+    for node in soup.select("meta[property],meta[name]")[:128]:
+        key=str(node.get("property",node.get("name",""))).lower()
+        if key in ("og:image","og:image:url","og:image:secure_url","twitter:image","twitter:image:src"):
+            add(node.get("content"),key.replace(":","_"))
+    root=soup.select_one("main,article,[role=main]") or soup.body or soup
+    for node in root.select("img,picture source")[:128]:
+        if node.find_parent(["nav","footer","aside","form"]):
+            continue
+        alt=node.get("alt","")
+        for field in ("src","data-src","data-original"):
+            add(node.get(field),"html_"+field,alt)
+        for field in ("srcset","data-srcset"):
+            add_srcset(node.get(field),"html_"+field,alt)
+    return {"media_assets":assets,"canonical_url":canonical,
+            "canonical_verified":False,"canonical_provenance":"publisher_link" if canonical else None}
 
 def code_fence(text):
     runs=re.findall(r"\x60+",text)
@@ -98,10 +146,15 @@ def extract(body,content_type,url,profile,mode="auto",max_chars=DEFAULT_CHARS):
     raw=decode(body,content_type)
     title=""
     warnings=[]
+    metadata={}
+    interstitial=False
     if mime in ("text/html","application/xhtml+xml",""):
         from bs4 import BeautifulSoup
         soup=BeautifulSoup(raw,"lxml")
         title=clean_inline(soup.title.get_text())[:300] if soup.title else ""
+        metadata=document_metadata(soup,url,profile)
+        scripts=bool(soup.find("script"))
+        app_root=bool(soup.select_one("#root,#__next,#app,[data-reactroot]"))
         doc=markdown_dom(soup,url,profile,full=mode=="full")
         if mode in ("documentation","full"):
             md=doc
@@ -117,7 +170,7 @@ def extract(body,content_type,url,profile,mode="auto",max_chars=DEFAULT_CHARS):
                 article=""
                 warnings.append("article_extractor_failed")
             # Documentation-like pages retain code and tables via DOM extraction.
-            structured=bool(soup.find("pre") or soup.find("table"))
+            structured=bool(soup.find("pre") or soup.find("table") or len(soup.select("main h1,main h2,main h3,article h1,article h2,article h3"))>=2)
             if mode=="article" and article:
                 md=article
                 method="trafilatura"
@@ -129,8 +182,18 @@ def extract(body,content_type,url,profile,mode="auto",max_chars=DEFAULT_CHARS):
                 method="trafilatura"
         visible=clean_inline(soup.get_text(" ",strip=True))
         useful=len(clean_inline(md))
-        # Heuristic only; no automatic browser for access denial or CAPTCHA.
-        dynamic=useful<220 and len(visible)<500
+        # Distinguish access interstitials (not a browser bypass target)
+        # from a small JavaScript application shell.
+        lowered=(title+" "+visible).casefold()
+        interstitial=useful<1200 and any(x in lowered for x in (
+            "you signed in with another tab or window","verify you are human",
+            "access denied","just a moment","sign in to continue",
+            "checking your browser","captcha"))
+        placeholder=any(x in lowered for x in ("loading","enable javascript","please wait"))
+        dynamic=not interstitial and (useful<220 and len(visible)<500 or
+                     useful<1000 and scripts and (app_root or placeholder))
+        if interstitial:
+            warnings.append("access_interstitial")
     elif mime=="application/json" or mime.endswith("+json"):
         try:
             md=json.dumps(json.loads(raw),ensure_ascii=False,indent=2)
@@ -146,4 +209,4 @@ def extract(body,content_type,url,profile,mode="auto",max_chars=DEFAULT_CHARS):
         raise FetchError("unsupported_content_type")
     md,truncated=bounded(md,max_chars)
     return {"title":title,"markdown":md,"method":method,"truncated":truncated,
-            "dynamic_candidate":dynamic,"warnings":warnings}
+            "dynamic_candidate":dynamic,"interstitial":interstitial,"warnings":warnings,**metadata}
