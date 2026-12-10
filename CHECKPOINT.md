@@ -1,6 +1,6 @@
 # C009Q21S — audit hardening candidate, live acceptance pending
 
-2026-12-10: Q21R and native candidate exact CI results rechecked through GitHub. Issue #144 contains only authorization comments; no new execution receipt. A narrow Git-only Q21S candidate makes the backup reader nonblocking for malformed FIFO input, verifies auxiliary C005 revision metadata according to historical backup writers, and synchronizes the four cache callers per burst, with fresh warm-result, status and TTL checks. New regressions cover FIFO and auxiliary revision mismatch. Require fresh exact-pin CI and live review. Q20 production and native candidate pins unchanged. No service/config/VM changes. See docs/q21-resilience-audit.md.
+2026-12-10: Q21R and native candidate exact CI results rechecked through GitHub. Issue #144 contains only authorization comments; no new execution receipt. A narrow Git-only Q21S candidate makes the backup reader nonblocking for malformed FIFO input, verifies auxiliary C005 revision metadata according to historical backup writers, and synchronizes the four cache callers per burst, with fresh warm-result, status and TTL checks. New regressions cover FIFO and auxiliary revision mismatch. Require fresh exact-pin CI and live review. Q20 production and native candidate pins unchanged. No service/config/VM changes. See docs/q21-resilience-audit.md. A provisional C010 handoff with exact runtime/candidate pins, normal operator procedures and remaining live gates is in docs/c010-handoff-draft.md.
 
 ## Prior checkpoint
 
