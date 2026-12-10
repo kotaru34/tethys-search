@@ -28,13 +28,16 @@ def private_file(path,owner):
 
 def verify_bundle(root,old,new,*,legacy=False,settings=False,owner=0):
     private_dir(root,owner)
-    meta=json.loads(private_file(root/"metadata.json",owner))
+    metadata=private_file(root/"metadata.json",owner)
+    meta=json.loads(metadata)
     pins=("local_old","local_new") if legacy else ("old","new")
     need(meta[pins[0]]==old and meta[pins[1]]==new,"backup_revision")
     expected={"owner","c005_manifest","receipt","gateway_config","gateway_manifest"} if legacy else {"config","manifest"}|({"settings"} if settings else set())
     hashes=meta["files" if legacy else "hashes"]
     need(set(hashes)==expected,"backup_inventory")
-    out={}
+    # A restored bundle must include the manifest that defines how it
+    # can be verified; copying payload files alone is not a restore test.
+    out={"metadata.json":metadata}
     for name in sorted(expected):
         value=private_file(root/(name+".before"),owner)
         need(sha(value)==hashes[name],"backup_hash")
@@ -68,3 +71,12 @@ def scratch_restore(root,data,owner=0):
             os.fsync(stream.fileno())
         need(private_file(target,owner)==value,"scratch_restore_hash")
     return len(data)
+
+def rehearse_bundle(source,target,old,new,*,legacy=False,settings=False,owner=0):
+    """Restore a self-contained bundle, then reopen it with the same verifier."""
+    options={"legacy":legacy,"settings":settings,"owner":owner}
+    original=verify_bundle(source,old,new,**options)
+    count=scratch_restore(target,original,owner)
+    restored=verify_bundle(target,old,new,**options)
+    need(restored==original,"restored_bundle_mismatch")
+    return count

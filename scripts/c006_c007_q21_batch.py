@@ -14,7 +14,7 @@ import c006_c007_q_batch as batch
 import c006_c007_q14_migrate as m
 import c006_c007_q_promote as p
 import c006_c007_gateway_install as local
-from tethys_quality.backup_audit import verify_bundle,scratch_restore,private_file
+from tethys_quality.backup_audit import rehearse_bundle,private_file
 from tethys_quality.resource_audit import snapshot
 
 ACCEPTED="79bc5297caf1f2a5d30fef01f11b875c846bd562"
@@ -28,16 +28,16 @@ PINS=(
  ("Q20","d356dfec7e62673217afa64a026d9eaaff0e9150",ACCEPTED,False,False),
 )
 def backup(report):
-    results={}
+    results=report["backups"]={}
     for label,old,new,legacy,settings in PINS:
         root=ROOT/("C008"+label+"-state")
-        data=verify_bundle(root,old,new,legacy=legacy,settings=settings)
+        report["current_bundle"]=label
         for rev in (old,new):
             m.command("git","-C",str(batch.ROOT),"cat-file","-e",rev+"^{commit}")
         with tempfile.TemporaryDirectory(prefix="tethys-restore-rehearsal-",dir="/run") as tmp:
-            count=scratch_restore(Path(tmp),data)
-        results[label]={"files_verified":len(data),"scratch_restored":count,"revisions_present":True}
-    report["backups"]=results
+            count=rehearse_bundle(root,Path(tmp),old,new,legacy=legacy,settings=settings)
+        results[label]={"files_verified":count,"scratch_restored":count,"restored_bundle_reverified":True,"revisions_present":True}
+    report.pop("current_bundle",None)
     report["checks"]["backup_integrity"]=len(results)==len(PINS)
     marker=private_file(ROOT/"C008Q14-state/backend-fault.before-recovery",0)
     report["checks"]["incident_archive_preserved"]=marker==b"operator_inflight_or_review_required\n"

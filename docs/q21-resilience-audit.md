@@ -14,3 +14,6 @@ memory/disk/PSI before/after. No sustained upstream load, new providers,
 services, routes or configuration changes. Requires accepted Q20 production,
 exact-pin CI and authenticated guest receipt. If warm result cannot be cached,
 stop rather than repeat external requests.
+
+## Q21R self-contained restore rehearsal
+Code review found that the original scratch restore copied hashed payload files but omitted metadata.json, making the scratch directory impossible to reopen as a valid backup. The revised pure file audit restores metadata too, reopens the scratch bundle with the same verifier, and compares every byte. Includes legacy module layout, corruption and symlink rejection regression tests. Reports completed bundle counts incrementally and identifies the failing bundle without revealing paths or contents. This remains a scratch-only rehearsal, not a live service restore. No guest acceptance claimed.
