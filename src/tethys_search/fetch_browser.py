@@ -33,7 +33,7 @@ def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
         raise FetchError("render_requires_http_200")
     if initial["headers"].get("content-type","").split(";",1)[0].lower() not in ("text/html","application/xhtml+xml",""):
         raise FetchError("render_requires_html")
-    stats={"served":0,"blocked":0,"blocked_by_reason":{}}
+    stats={"served":0,"blocked":0,"blocked_by_reason":{},"cache_ttl":initial.get("cache_ttl",0)}
     def record(reason):
         stats["blocked"]+=1
         counts=stats["blocked_by_reason"]
@@ -77,6 +77,7 @@ def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
                             rep=request(socket_path,t.url,resource,r.method,follow=False)
                         if rep["url"]!=t.url or rep["http_status"] in (301,302,303,307,308):
                             raise FetchError("subresource_redirect_blocked")
+                        stats["cache_ttl"]=min(stats["cache_ttl"],rep.get("cache_ttl",0))
                         headers={k:v for k,v in rep["headers"].items() if k!="location"}
                         route.fulfill(status=rep["http_status"],headers=headers,body=rep["body"])
                         stats["served"]+=1

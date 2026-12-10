@@ -89,6 +89,8 @@ def main():
                 if result.get("status")!="ok":
                     raise RuntimeError("offline fixture failed: "+json.dumps({k:v for k,v in result.items() if k not in ("markdown","url")}))
                 assert "C005-DYNAMIC-OK" in result["markdown"]
+                assert any(x["url"]=="https://example.com/large.png" and not x["verified"] for x in result["media_assets"])
+                assert "https://example.com/large.png" not in transport.requested
                 assert result["render"]["sandbox"]["seccomp"] and result["render"]["sandbox"]["namespace_or_suid"]
                 reasons=result["render"]["blocked_by_reason"]
                 assert reasons.get("tracker_domain",0)>=1 and reasons.get("destination_blocked",0)>=1

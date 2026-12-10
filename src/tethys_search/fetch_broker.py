@@ -83,7 +83,7 @@ class Handler(socketserver.StreamRequestHandler):
             rep=self.server.transport.get(row["url"],method=row["method"],resource=row["resource"],
                 follow=row["follow"],allow=self.server.allow,adblock=self.server.adblock,limit=MAX_BODY)
             out={"status":"ok","url":rep.url,"http_status":rep.status,"headers":rep.headers,
-                 "redirects":rep.redirects,"body":base64.b64encode(rep.body).decode("ascii")}
+                 "redirects":rep.redirects,"cache_ttl":rep.cache_ttl,"body":base64.b64encode(rep.body).decode("ascii")}
         except FetchError as exc:
             out={"status":"error","error":exc.code}
         except (OSError,ValueError,TypeError,KeyError):

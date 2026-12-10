@@ -10,6 +10,7 @@ import time
 import zlib
 from .fetch_policy import FetchError,target,redirect,checked_answers,public_ipv4
 from .fetch_filters import blocked,DOMAINS
+from .fetch_cache_policy import origin_ttl,MAX_TTL
 
 MAX_BODY=2*1024*1024
 MAX_TOTAL=12*1024*1024
@@ -30,6 +31,7 @@ class Reply:
     headers:dict
     body:bytes
     redirects:int=0
+    cache_ttl:int=0
 
 class Budget:
     def __init__(self,seconds=75):
@@ -166,6 +168,7 @@ class Transport:
             resp.begin()
             if sum(len(k)+len(v) for k,v in resp.getheaders())>65536:
                 raise FetchError("header_budget")
+            cache_ttl=origin_ttl(resp.getheaders(),t.url)
             headers={}
             for k,v in resp.getheaders():
                 k=k.lower()
@@ -177,7 +180,7 @@ class Transport:
                         continue
                     headers[k]=v
             if resp.status in REDIRECTS or method=="HEAD":
-                return Reply(t.url,resp.status,headers,b"")
+                return Reply(t.url,resp.status,headers,b"",cache_ttl=cache_ttl)
             enc=resp.getheader("Content-Encoding","identity").strip().lower()
             if enc not in ("","identity","gzip","deflate"):
                 raise FetchError("unsupported_content_encoding")
@@ -218,7 +221,7 @@ class Transport:
                 raise FetchError("incomplete_body")
             if inflater and not inflater.eof:
                 raise FetchError("invalid_compression")
-            return Reply(t.url,resp.status,headers,bytes(body))
+            return Reply(t.url,resp.status,headers,bytes(body),cache_ttl=cache_ttl)
         finally:
             if resp is not None:
                 resp.close()
@@ -229,6 +232,7 @@ class Transport:
             raise FetchError("method_blocked")
         t=target(url,self.profile,self.extra)
         visited=set()
+        ttl=MAX_TTL
         for hop in range(6):
             if t.url in visited:
                 raise FetchError("redirect_loop")
@@ -245,6 +249,8 @@ class Transport:
             except (OSError,http.client.HTTPException,ValueError):
                 raise FetchError("transport_failed") from None
             reply.redirects=hop
+            ttl=min(ttl,reply.cache_ttl)
+            reply.cache_ttl=ttl
             if reply.status not in REDIRECTS:
                 return reply
             nxt=redirect(t,reply.headers.get("location"),self.profile,self.extra)

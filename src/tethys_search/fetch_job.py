@@ -43,14 +43,28 @@ def fetch_job(row,path,executable=None):
             return result
         content_type=initial["headers"].get("content-type","")
         static=extract(initial["body"],content_type,initial["url"],profile,mode,row["max_chars"])
-        use_browser=mode=="rendered" or (mode=="auto" and static["dynamic_candidate"])
+        ttl=initial.get("cache_ttl",0)
+        use_browser=not static.get("interstitial") and (mode=="rendered" or (mode=="auto" and static["dynamic_candidate"]))
         if use_browser:
             try:
                 raw,stats=render(initial,profile,path,executable)
                 rendered=extract(raw,"text/html; charset=utf-8",initial["url"],profile,"auto",row["max_chars"])
                 rendered["method"]="chromium+"+rendered["method"]
                 result["render"]=stats
-                static=rendered
+                ttl=min(ttl,stats.get("cache_ttl",0))
+                # Prefer useful static content over a degraded render. Explicit
+                # rendered mode still reports that the page was not usable.
+                if rendered.get("interstitial") or not rendered["markdown"] or (
+                    mode=="auto" and len(rendered["markdown"].strip())<=len(static["markdown"].strip())
+                    and not rendered.get("media_assets")
+                ):
+                    if mode=="rendered":
+                        static=rendered
+                    else:
+                        static["warnings"].append("render_no_improvement")
+                        result["status"]="partial"
+                else:
+                    static=rendered
             except FetchError as exc:
                 if mode=="rendered" or not static["markdown"]:
                     result.update(error=exc.code,status="unavailable")
@@ -64,8 +78,11 @@ def fetch_job(row,path,executable=None):
                 static["warnings"].append("chromium_failed")
                 result["status"]="partial"
         static.pop("dynamic_candidate",None)
-        result.update(static,content_type=content_type.split(";",1)[0].lower()[:100])
-        if not result["markdown"]:
+        result.update(static,content_type=content_type.split(";",1)[0].lower()[:100],
+                      cache_ttl_seconds=ttl if type(ttl) is int and 0<=ttl<=120 else 0)
+        if static.get("interstitial"):
+            result.update(status="insufficient",error="access_interstitial",cache_ttl_seconds=0)
+        elif not result["markdown"]:
             result.update(status="insufficient",error="no_extracted_text")
         elif result["status"]!="partial":
             result["status"]="ok"
@@ -93,7 +110,9 @@ def main():
         result={"status":"unavailable","error":exc.code}
     except Exception:
         result={"status":"unavailable","error":"offline_job_failed"}
-    print(json.dumps(result,ensure_ascii=True,separators=(",",":")),flush=True)
+    # UTF-8 keeps the larger bounded extraction under the existing 1 MiB
+    # operator pipe limit, even for CJK or astral characters.
+    print(json.dumps(result,ensure_ascii=False,separators=(",",":")),flush=True)
     return 0
 
 if __name__=="__main__":

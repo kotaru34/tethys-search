@@ -1,7 +1,7 @@
 name: C005 fetch validation
 on:
   push:
-    branches: [c005-fetch, main]
+    branches: [c005-fetch, main, q12-retrieval-c005, q14-c005-runtime]
     paths:
       - 'src/tethys_search/**'
       - 'deploy/fetch/**'
