@@ -13,7 +13,7 @@ from c006_c007_q_batch import Trial,out,call,require
 from tethys_quality.policy import trial_settings,production_settings,POOLS,ALL_ENGINES
 ROOT=Path(__file__).resolve().parents[1]
 
-def boot(image,settings,expected,production=False,extended=False,selected=False):
+def boot(image,settings,expected,production=False,extended=False,selected=False,family_visual=False):
     with tempfile.TemporaryDirectory(prefix="q-boot-") as tmp:
         path=Path(tmp)
         path.chmod(0o755)
@@ -48,6 +48,8 @@ def boot(image,settings,expected,production=False,extended=False,selected=False)
                 try:
                     code,mime,body=t.request("/",timeout=3)
                     if code==200 and mime=="text/html" and expected.encode() in body:
+                        if family_visual:
+                            require(b'href="/reverse-image"' in body,"boot_family_visual_footer")
                         code,mime,raw=t.request("/config",timeout=3)
                         require(code==200 and mime=="application/json","boot_config")
                         rows={e["name"]:e for e in json.loads(raw)["engines"]}
@@ -83,6 +85,8 @@ def main():
     boot(image,extended_settings(secrets.token_hex(32)),"Tethys Search Quality Trial",extended=True)
     from tethys_quality.policy import extended_production_settings
     boot(image,extended_production_settings(["sepiasearch"]),"Tethys Search",production=True,selected=True)
+    from tethys_quality.policy import family_visual_settings
+    boot(image,family_visual_settings(["sepiasearch"]),"Tethys Search",production=True,selected=True,family_visual=True)
 
 if __name__=="__main__":
     main()

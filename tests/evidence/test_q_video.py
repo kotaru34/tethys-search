@@ -36,8 +36,8 @@ class VideoTests(unittest.TestCase):
         from tethys_quality.api import execute
         from unittest.mock import Mock
         clip={"url":"https://youtube.com/watch?v=other","title":"Unrelated","engine":"youtube"}
-        page={"url":"https://www.reddit.com/r/cats/comments/abc","title":"Cat knocking over glass","engine":"google cse"}
-        other={"url":"https://reddit.com.evil.example/cats","title":"Cat knocking over glass","engine":"google cse"}
+        page={"url":"https://www.reddit.com/r/cats/comments/abc","title":"Cat knocking over glass","engine":"seznam"}
+        other={"url":"https://reddit.com.evil.example/cats","title":"Cat knocking over glass","engine":"seznam"}
         def response(rows):
             return 200,"application/json",json.dumps({"results":rows,"unresponsive_engines":[]}).encode()
         request=Mock(side_effect=[response([clip]),response([page,other])])
@@ -47,6 +47,7 @@ class VideoTests(unittest.TestCase):
         self.assertEqual(len(r["video_page_references"]),1)
         self.assertEqual(r["video_page_references"][0]["result_kind"],"video_page_reference")
         self.assertEqual(request.call_count,2)
+        self.assertEqual(request.call_args_list[1].args[1]['engines'],'duckduckgo,seznam')
     def test_video_healthy_no_fallback(self):
         import json
         from tethys_quality.api import execute
