@@ -218,3 +218,7 @@ sequential rate burst. The busy third-request result is deliberately not
 attributed solely to connection limits. No production config/limits,
 provider requests, credentials, application attachment parser or VM
 mutation. Exact-pin CI and subsequent live acceptance remain separate.
+
+### Q22 exact CI receipt
+
+Revision `4ccf0109ab97ab48675c526a99482be7353c034d` passed [Offline](https://github.com/kotaru34/tethys-search/actions/runs/48658373167) and [Evidence](https://github.com/kotaru34/tethys-search/actions/runs/48658373203). Evidence logs confirm 327 tests and all 18 TLS fixture checks, including the 8 MiB payload, the live temp-body snapshot, model oversize denial, two concurrent admitted calls, third 429 and rate burst. Both real local and remote installation/rollback fixtures passed. No live guest acceptance is inferred from this result. The temp-file test is a live snapshot plus post-request inspection, not continuous tracing or a forensic erasure guarantee.

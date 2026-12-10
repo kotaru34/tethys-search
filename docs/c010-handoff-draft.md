@@ -22,6 +22,9 @@ The native tool is the primary integration; MCP is not required for Yuki.
 
 ## Next live work — independently authorized operator procedure
 
+Q21S exact-pin CI is green (327 tests). Q22 `4ccf0109ab97ab48675c526a99482be7353c034d` is a CI-only extension and passed both triggered workflows, including all 18 real TLS fixture checks. It is not a new deployment pin. On issue #144 the relay successfully executed read-only requests, but both root-owned candidate checkout probes using `sudo -n` failed because sudo required a password. Do not relax ownership, add a global safe.directory exception, or grant broad sudo. Use the already documented operator procedure when authorization is unavailable.
+
+
 These are the existing reviewed candidate scripts, not a new remote
 execution channel. Prefer an authorized Sentinel session where command
 submission is available. If unavailable, the operator may run the

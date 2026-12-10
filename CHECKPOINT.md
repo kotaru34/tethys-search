@@ -1,6 +1,6 @@
-# C009Q22 — TLS transport fixture extension, CI pending
+# C009Q22 — TLS transport fixture extension, CI accepted
 
-2026-12-10: Q21S exact-pin CI 3/3 accepted (327 tests). Q22 changes only the disposable real nginx TLS/Unix-peer CI fixture and docs: maximum supported synthetic attachment roundtrip, live temporary-body file/descriptor checks, model-route oversized request, two simultaneous admitted requests and third-request 429, separate rate burst. No production transport change or host execution. Require exact-pin CI; this is not live family/AI load or provider acceptance.
+2026-12-10: Q21S exact-pin CI 3/3 accepted (327 tests). Q22 changes only the disposable real nginx TLS/Unix-peer CI fixture and docs: maximum supported synthetic attachment roundtrip, live temporary-body file/descriptor checks, model-route oversized request, two simultaneous admitted requests and third-request 429, separate rate burst. No production transport change or host execution. Exact Q22 revision 4ccf0109ab97ab48675c526a99482be7353c034d passed Offline 48658373167 and Evidence 48658373203: 327 tests, 18/18 TLS fixture checks, real systemd/IPC and install/rollback fixtures passed. This is not live family/AI load or provider acceptance. Issue #144 authenticated execution resumed: Search sequence 1 returned Git ownership refusal; Search sequence 2 and Core sequence 1 returned noninteractive sudo password required. No host configuration or runtime mutation was performed.
 
 ## Prior checkpoint
 
