@@ -1,0 +1,22 @@
+[Unit]
+Description=Tethys C008 privileged restricted operator broker (candidate)
+
+[Service]
+Type=exec
+User=root
+Group=root
+WorkingDirectory=/
+Environment=PYTHONPATH=/opt/tethys-search-evidence/src
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B -m tethys_evidence.gateway_service backend
+UMask=0077
+# Existing C005 operator requires host namespace, systemd and nftables.
+# Do not apply gateway network/filesystem restrictions to this root broker.
+MemoryMax=512M
+TasksMax=48
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+KillMode=control-group
+TimeoutStopSec=15
+Restart=no

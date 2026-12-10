@@ -1,0 +1,51 @@
+name: C006-C007 evidence candidate
+on:
+  push:
+    branches: [c006-c007-evidence]
+    paths:
+      - 'src/tethys_evidence/**'
+      - 'src/tethys_remote/**'
+      - 'tests/evidence/**'
+      - 'scripts/c006_c007*.py'
+      - 'deploy/c008/**'
+      - 'deploy/c008-remote/**'
+      - '.github/workflows/c006-c007-evidence.yml'
+  pull_request:
+    paths:
+      - 'src/tethys_evidence/**'
+      - 'src/tethys_remote/**'
+      - 'tests/evidence/**'
+      - 'scripts/c006_c007*.py'
+      - 'deploy/c008/**'
+      - 'deploy/c008-remote/**'
+      - '.github/workflows/c006-c007-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile candidate
+        run: /usr/bin/python3 -m compileall -q src/tethys_evidence src/tethys_remote tests/evidence scripts/c006_c007.py scripts/c006_c007_smoke.py scripts/c006_c007_fixture.py scripts/c006_c007_visual_smoke.py scripts/c006_c007_gateway_fixture.py scripts/c006_c007_gateway_install.py scripts/c006_c007_gateway_install_fixture.py scripts/c006_c007_remote_fixture.py scripts/c006_c007_remote_inspect.py scripts/c006_c007_remote_install.py scripts/c006_c007_remote_install_fixture.py scripts/c006_c007_remote_client_smoke.py scripts/c006_c007_ai_accept.py scripts/c006_c007_ai_inventory.py
+      - name: Install candidate parser dependencies (CI only)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil python3-pypdf poppler-utils tesseract-ocr fonts-dejavu-core
+      - name: Run offline candidate tests
+        run: PYTHONPATH=src /usr/bin/python3 -m unittest discover -s tests/evidence -p 'test_*.py' -v
+      - name: Real isolated systemd worker
+        run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 scripts/c006_c007_fixture.py
+      - name: Real Linux peer credential gateway fixture
+        run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 scripts/c006_c007_gateway_fixture.py --ci
+      - name: Verify candidate socket units (not installed)
+        run: systemd-analyze verify deploy/c008/*.socket deploy/c008/*.service deploy/c008-remote/*.socket deploy/c008-remote/*.service
+      - name: Real TLS role-separated ingress fixture (CI only)
+        run: |
+          sudo apt-get install -y --no-install-recommends nginx apache2-utils openssl
+          sudo systemctl stop nginx.service
+          sudo env GITHUB_ACTIONS=true /usr/bin/python3 scripts/c006_c007_remote_fixture.py
+      - name: Real local and remote systemd install and rollback fixture
+        run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 scripts/c006_c007_remote_install_fixture.py

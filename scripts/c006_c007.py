@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""C006/C007 operator candidate: separate checkout; reuse accepted C005, never mutate it.
+Root-only stdin protocol. No public API, no new firewall tables or persistent payloads.
+Run from a reviewed root-owned /opt/tethys-search-evidence checkout.
+"""
+import base64
+import contextlib
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import secrets
+import stat
+import subprocess as sp
+import sys
+import urllib.parse
+
+ROOT=Path("/opt/tethys-search-evidence")
+C005_ROOT=Path("/opt/tethys-search")
+C005_REV="adcd6be9f94a769874615bc0720a886d76264f90"
+C005_LIB=Path("/usr/local/lib/tethys-search-c005")
+MAX_IN=12*1024*1024
+MAX_REPLY=6*1024*1024
+c=None
+
+def require(ok,code):
+    if not ok:
+        raise RuntimeError(code)
+
+def git(root,*args):
+    return sp.check_output(["git","-C",str(root),*args],text=True,timeout=20).strip()
+
+def trusted(path,directory):
+    s=path.lstat()
+    require(s.st_uid==0 and not s.st_mode&0o022 and
+            (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)),"untrusted_checkout")
+
+def preflight():
+    global c
+    require(os.geteuid()==0 and Path(__file__).resolve()==ROOT/"scripts/c006_c007.py","operator_checkout_required")
+    for root in (ROOT,C005_ROOT):
+        for p in (root,root/".git",root/"scripts",root/"src"):
+            trusted(p,True)
+        require(not git(root,"status","--porcelain","--untracked-files=all"),"checkout_dirty")
+    require(git(C005_ROOT,"rev-parse","HEAD")==C005_REV,"c005_checkout_revision")
+    require(not git(ROOT,"diff","--name-only",C005_REV,"HEAD","--","src/tethys_search","deploy/fetch","scripts/c005.py","scripts/c002.py","scripts/c004_config.py","scripts/c004_runtime.py"),"c005_base_changed")
+    # Check actual paths used by the workers, not merely Git's tracked state.
+    for p in (ROOT/"src/tethys_evidence",):
+        trusted(p,True)
+        for f in p.iterdir():
+            if f.name=="__pycache__":
+                continue
+            trusted(f,False)
+            require(f.suffix==".py" and not f.is_symlink(),"unexpected_candidate_file")
+    # The accepted operator module imports its own dependencies; avoid candidate shadowing.
+    sys.path.insert(0,str(C005_ROOT/"scripts"))
+    import c005
+    c=c005
+    if str(ROOT/"src") not in sys.path:
+        sys.path.append(str(ROOT/"src"))
+    manifest=c.installed()
+    receipt=c.read_json(c.RECEIPT)
+    require(receipt.get("status")=="local_fetch_ready_external_gates_pending" and
+            receipt.get("revision")==manifest["revision"] and receipt.get("acceptance_revision")==C005_REV,
+            "c005_receipt_not_accepted")
+    c.c004_state()
+
+def unit(unit,props,python,module,row,timeout):
+    env=str(C005_LIB/"src")+":"+str(ROOT/"src")
+    args=["systemd-run","--quiet","--collect","--wait","--pipe","--service-type=exec",
+          "--unit="+unit,"--setenv=PYTHONPATH="+env,"--setenv=PYTHONDONTWRITEBYTECODE=1",
+          "--setenv=PYTHONUNBUFFERED=1","--setenv=LANG=C.UTF-8"]
+    args+=["--property="+p for p in props]
+    args += [str(python),"-m",module]
+    p=sp.run(args,input=json.dumps(row,ensure_ascii=True,separators=(",",":")).encode(),
+             stdout=sp.PIPE,stderr=sp.PIPE,timeout=timeout)
+    require(p.returncode==0 and 0<len(p.stdout)<=MAX_REPLY,"worker_runtime_failed")
+    value=json.loads(p.stdout)
+    require(isinstance(value,dict) and isinstance(value.get("status"),str),"worker_schema")
+    return value
+
+def common():
+    # Keep C005 hardening; additionally block local search and runtime control
+    # paths from offline parsers. Dynamic UID gets no supplementary broker group.
+    return [p for p in c.COMMON if not p.startswith("InaccessiblePaths=")]+[
+        "StandardError=null","RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK",
+        "InaccessiblePaths=-/run/dbus -/run/systemd/resolve -/run/nscd -/run/docker.sock -/run/user -/run/netns -/run/tethys-c005-control -/etc/tethys-search -/var/lib/tethys-search"]
+
+def offline(row):
+    require(c.mem_available()>=700,"memory_headroom")
+    name="tethys-c006-offline-"+secrets.token_hex(8)+".service"
+    props=common()+["DynamicUser=yes","PrivateNetwork=yes","MemoryMax=384M","TasksMax=24",
+                    "CPUQuota=100%","RuntimeMaxSec=25","TimeoutStopSec=5"]
+    try:
+        return unit(name,props,"/usr/bin/python3","tethys_evidence.worker",row,40)
+    finally:
+        c.stop_unit(name)
+
+def network(row):
+    # Reuse the proven Standard UID guard and C005 global lock, but not its
+    # generic GET broker. The one-shot executor knows only two fixed POST URLs.
+    v,cid,fingerprint=c.c004_state()
+    require(c.mem_available()>=700 and not c.guard_exists(),"network_preflight")
+    a=c.account_state()["standard"]
+    uid=a["uid"]
+    require(not c.account_processes(uid),"standard_uid_busy")
+    extra=tuple(ipaddress.collapse_addresses((*[ipaddress.IPv4Network(x) for x in v["blocked_public"]],
+                    ipaddress.IPv4Interface(v["address"]).network)))
+    dns=v["dns"]
+    name="tethys-c006-upload-"+secrets.token_hex(8)+".service"
+    guard=False
+    try:
+        c.add_guard(uid,c.standard_route(dns),dns,extra)
+        guard=True
+        props=common()+["User="+c.ACCOUNT["standard"],"Group="+c.ACCOUNT["standard"],
+                        "MemoryMax=128M","TasksMax=16","CPUQuota=100%","RuntimeMaxSec=50",
+                        "TimeoutStopSec=5"]
+        return unit(name,props,C005_LIB/"venv/bin/python","tethys_evidence.upload",
+                    {"request":row,"dns":dns,"extra":[str(n) for n in extra]},65)
+    finally:
+        c.stop_unit(name)
+        require(not c.account_processes(uid),"upload_process_remains_guard_retained")
+        if guard:
+            c.call("nft","delete","table","inet",c.TABLE)
+        require(not c.guard_exists(),"stale_guard_review")
+        require(c.base.inspect_core()==cid and c.base.fingerprint()==fingerprint,"standard_core_changed")
+
+def reverse(row):
+    common_fields={"operation","profile","provider","consent","api_key"}
+    require(set(row) in (common_fields|{"data_b64"},common_fields|{"url"}) and
+            row["profile"]=="standard" and row["provider"] in ("trace.moe","tineye") and
+            row["consent"] is True,"explicit_standard_provider_consent_required")
+    # Operator policy: no paid external API or personal credentials.
+    # The paid TinEye codec remains available only for offline fixture tests.
+    from tethys_evidence.provider_policy import require_live_upload
+    require_live_upload(row["provider"],row["api_key"])
+    if "url" in row:
+        fetched=network({"operation":"fetch_public_image","url":row["url"]})
+        if fetched.get("status")!="ok":
+            return fetched
+        data=fetched["data_b64"]
+    else:
+        data=row["data_b64"]
+    image=offline({"operation":"sanitize_image","data_b64":data})
+    if image.get("status")!="ok":
+        return image
+    return network({"provider":row["provider"],"profile":"standard","consent":True,
+                    "image_b64":image["data_b64"],"sha256":image["sha256"],"api_key":row["api_key"]})
+
+def visual_search(row):
+    # Explicit destinations and consent for every provider; no implicit upload.
+    required={"operation","profile","providers","consent","mode"}
+    require(required<=set(row) and set(row)<=required|{"data_b64","url","fixture","hint","max_results","crop"}
+            and sum(k in row for k in ("data_b64","url","fixture"))==1 and row["profile"]=="standard"
+            and row["consent"] is True,"explicit_standard_provider_consent_required")
+    providers=row["providers"]
+    mode=row["mode"]
+    hint=row.get("hint","")
+    count=row.get("max_results",10)
+    require(isinstance(providers,list) and 1<=len(providers)<=2 and
+            all(isinstance(p,str) and p in ("bing_visual","yandex_cbir","google_lens") for p in providers)
+            and len(set(providers))==len(providers) and mode in ("duplicate","visual_similarity","product")
+            and isinstance(hint,str) and len(hint)<=500 and type(count) is int and 1<=count<=20,"visual_limits")
+    acquisition=[]
+    if "fixture" in row:
+        require(row["fixture"]=="nalgene_public","invalid_visual_fixture")
+        # Same licensed photograph, two independent public source locations.
+        # Only input retrieval may fall back. Each visual provider gets at
+        # most one upload, and only after offline normalization succeeds.
+        locations=(
+            ("wikimedia","https://upload.wikimedia.org/wikipedia/commons/4/47/Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg"),
+            ("flickr_original","https://live.staticflickr.com/65535/49126638208_54b49566d0_o.jpg"),
+        )
+        for name,url in locations:
+            fetched=network({"operation":"fetch_public_image","url":url})
+            acquisition.append({"source":name,**{k:fetched[k] for k in ("status","error","http_status","mime","bytes") if k in fetched}})
+            if fetched.get("status")=="ok":
+                break
+        else:
+            return {"status":"unavailable","error":"visual_fixture_unavailable","acquisition":acquisition,"providers":[]}
+        data=fetched["data_b64"]
+    elif "url" in row:
+        fetched=network({"operation":"fetch_public_image","url":row["url"]})
+        if fetched.get("status")!="ok":
+            return fetched|{"stage":"image_acquisition"}
+        data=fetched["data_b64"]
+    else:
+        data=row["data_b64"]
+    image=offline({"operation":"sanitize_image","data_b64":data,"crop":row.get("crop")})
+    if image.get("status")!="ok":
+        return image|{"stage":"image_normalization","acquisition":acquisition}
+    results=[]
+    for provider in providers:
+        result=network({"operation":"visual_upload","provider":provider,"profile":"standard","consent":True,
+                        "image_b64":image["data_b64"],"sha256":image["sha256"],"mode":mode})
+        # Errors contain only bounded internal codes; don't expose response tokens.
+        results.append(result|{"provider":provider})
+    merged=offline({"operation":"merge_visual","results":results,"mode":mode,"hint":hint,"max_results":count})
+    return merged|{"acquisition":acquisition,"stage":"visual_providers"}
+
+def search_live(row):
+    from tethys_quality.api import execute
+    video_engines=None
+    if row.get("category")=="video":
+        from tethys_quality.policy import installed_video_pool
+        video_engines=installed_video_pool(json.loads((c.base.STATE/"core-config/settings.yml").read_bytes()))
+    return execute(c.base.smoke.request,dict(row,operation="search"),video_engines=video_engines)
+
+def lookup_live(row):
+    if "category" in row:
+        from tethys_quality.api import execute
+        return execute(c.base.smoke.request,dict(row,operation="quick_lookup"),
+                       fetch_document=lambda url:c.job_run({"url":url,"profile":"standard","mode":"documentation","max_chars":16000}))
+    require(set(row)<={"operation","profile","query","max_chars","fetch_top","category","max_results"} and
+            row.get("profile")=="standard","standard_only")
+    q=row.get("query")
+    size=row.get("max_chars",2400)
+    fetch_top=row.get("fetch_top",0)
+    require(isinstance(q,str) and 1<=len(q)<=500 and type(size) is int and 300<=size<=6000 and
+            type(fetch_top) is int and 0<=fetch_top<=2,"lookup_limits")
+    # Existing C002 loopback endpoint only; no extra listener, direct egress
+    # or untrusted engine/category selector. C002 smoke opener rejects redirects.
+    if "category" in row:
+        from tethys_evidence.search_policy import search_fields,normalize_search
+        category=row["category"]
+        require(category in ("standard","wiki","git","tech"),"invalid_category")
+        fields=search_fields(q,category)
+        limit=row.get("max_results",12)
+        require(type(limit) is int and 1<=limit<=20,"invalid_limit")
+    else:
+        fields={"q":q,"format":"json"}
+        limit=12
+    code,mime,raw=c.base.smoke.request("/search",fields,timeout=25)
+    require(code==200 and mime=="application/json","search_response")
+    payload=json.loads(raw)
+    require(isinstance(payload,dict) and isinstance(payload.get("results"),list),"search_schema")
+    from tethys_search.fetch_policy import target,FetchError
+    from tethys_evidence.lookup_ingest import ingest
+    if "category" in row:
+        sources,fetch_targets,diagnostics=ingest(payload,category,q,limit)
+    else:
+        # Legacy operator smoke retains its original search parameters.
+        sources=[]
+        seen=set()
+        for hit in payload["results"][:100]:
+            if not isinstance(hit,dict):
+                continue
+            try:
+                url=target(hit.get("url"),"standard").url
+            except (FetchError,ValueError,TypeError):
+                continue
+            title=hit.get("title")
+            snippet=hit.get("content")
+            if url in seen or len(url)>4096 or not isinstance(title,str) or not isinstance(snippet,str):
+                continue
+            seen.add(url)
+            sources.append({"profile":"standard","url":url,"title":title[:500],
+                            "text":snippet[:4000],"kind":"snippet"})
+            if len(sources)>=12:
+                break
+        fetch_targets=list(sources)
+        errors=payload.get("unresponsive_engines")
+        diagnostics={"search_sources":len(seen),"snippet_sources":len(sources),"structured_sources":0,
+                     "unresponsive_engines":len(errors) if isinstance(errors,list) else None}
+    fetch_count=0
+    for hit in fetch_targets[:fetch_top]:
+        result=c.job_run({"url":hit["url"],"profile":"standard","mode":"documentation","max_chars":16000})
+        if result.get("status")!="ok" or result.get("profile")!="standard":
+            continue
+        text=result.get("markdown")
+        url=result.get("url")
+        if not isinstance(text,str) or not text or not isinstance(url,str):
+            continue
+        sources.append({"profile":"standard","url":url,"title":str(result.get("title") or hit["title"])[:500],
+                        "text":text[:16000],"kind":"document"})
+        fetch_count+=1
+    result=offline({"operation":"quick_lookup","profile":"standard","query":q,
+                    "max_chars":size,"sources":sources})
+    return result|diagnostics|{"fetched_documents":fetch_count,
+                               "structured_provenance":"searxng_entity_reference_not_independent_fetch"}
+
+def tineye_public_probe(row):
+    # Fixed public fixture only. No user image, no arbitrary URL, no logging
+    # or config change on our side. Existing SearXNG engine may be disabled
+    # or upstream may reject requests; no fallback or fake success.
+    require(set(row)=={"operation"},"invalid_request")
+    code,mime,raw=c.base.smoke.request("/search",{
+        "q":"https://tineye.com/images/meloncat.jpg","engines":"tineye","format":"json"},timeout=25)
+    require(code==200 and mime=="application/json","search_response")
+    payload=json.loads(raw)
+    require(isinstance(payload,dict) and isinstance(payload.get("results"),list),"search_schema")
+    from tethys_evidence.provider_status import searx_reverse_status
+    return searx_reverse_status(payload)
+
+
+def main():
+    os.umask(0o077)
+    try:
+        preflight()
+        raw=sys.stdin.buffer.read(MAX_IN+1)
+        require(len(raw)<=MAX_IN,"request_budget")
+        row=json.loads(raw)
+        require(isinstance(row,dict),"invalid_request")
+        with c.lock():
+            # Recheck the accepted runtime under the same lock used by C005.
+            preflight()
+            op=row.get("operation")
+            if op in ("sanitize_image","pdf_text","quick_lookup"):
+                result=offline(row)
+            elif op=="reverse_image":
+                result=reverse(row)
+            elif op=="visual_search":
+                result=visual_search(row)
+            elif op=="quick_lookup_live":
+                result=lookup_live(row)
+            elif op=="search_live":
+                result=search_live(row)
+            elif op=="fetch_live":
+                require(set(row)=={"operation","profile","url","mode","max_chars"} and row["profile"]=="standard","invalid_request")
+                result=c.job_run({k:v for k,v in row.items() if k!="operation"})
+            elif op=="tineye_public_probe":
+                result=tineye_public_probe(row)
+            else:
+                raise RuntimeError("invalid_operation")
+        print(json.dumps(result,ensure_ascii=True,separators=(",",":")),flush=True)
+        return 0 if result.get("status") in ("ok","no_results","insufficient") else 1
+    except Exception as exc:
+        # Fixed operator error codes only, not tracebacks/URLs/credentials.
+        safe={"operator_checkout_required","untrusted_checkout","checkout_dirty","c005_checkout_revision",
+              "c005_base_changed","unexpected_candidate_file","c005_receipt_not_accepted","memory_headroom",
+              "worker_runtime_failed","worker_schema","network_preflight","standard_uid_busy",
+              "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
+              "explicit_standard_provider_consent_required","provider_key_required","paid_provider_disabled","provider_credentials_disabled","standard_only",
+              "visual_limits","invalid_visual_fixture","lookup_limits","invalid_category","invalid_query","invalid_limit","invalid_market","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
+        code=str(exc)
+        print(json.dumps({"status":"unavailable","error":code if code in safe else "operator_failed",
+                          "error_type":type(exc).__name__}),flush=True)
+        return 1
+
+if __name__=="__main__":
+    sys.exit(main())

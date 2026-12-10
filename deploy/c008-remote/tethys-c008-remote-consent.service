@@ -1,0 +1,34 @@
+[Unit]
+Description=Tethys C008 consent HTTP bridge (candidate)
+Requires=tethys-c008-gateway.socket
+After=tethys-c008-gateway.socket
+
+[Service]
+Type=exec
+User=tethys-c008-consent
+Group=tethys-c008-clients
+WorkingDirectory=/
+Environment=PYTHONPATH=/opt/tethys-search-transport/src
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B -m tethys_remote.http_bridge consent
+UMask=0077
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+InaccessiblePaths=-/run/docker.sock -/run/dbus -/run/netns -/run/user -/run/tethys-c008/backend.sock -/etc/tethys-search -/etc/tethys-c008-remote -/var/lib/tethys-search
+MemoryMax=128M
+MemorySwapMax=0
+TasksMax=8
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+TimeoutStopSec=15
+Restart=no

@@ -1,0 +1,224 @@
+"""C006 single-destination POST executor, separate from the GET-only C005 broker.
+No arbitrary URL/method/headers, redirects, retries, or fallback. Standard only.
+Call from a network worker under the accepted C005 UID guard and global lock.
+"""
+import base64
+import hashlib
+import http.client
+import json
+import math
+import re
+import secrets
+import ssl
+import sys
+from .reverse import trace_results
+from tethys_search.fetch_policy import FetchError,target
+from tethys_search.fetch_transport import Transport,Budget
+from tethys_search.fetch_filters import blocked,DOMAINS
+from tethys_search.fetch_snapshot import load_snapshot
+
+ENDPOINTS={"trace.moe":"https://api.trace.moe/search?anilistInfo",
+           "tineye":"https://api.tineye.com/rest/search/"}
+MAX_IMAGE=4*1024*1024
+MAX_REPLY=1024*1024
+MAX_REQUEST=6*1024*1024
+
+def tineye_results(payload):
+    if not isinstance(payload,dict) or payload.get("code")!=200 or not isinstance(payload.get("results"),dict):
+        raise FetchError("provider_error")
+    matches=payload["results"].get("matches")
+    if not isinstance(matches,list):
+        raise FetchError("provider_schema")
+    out=[]
+    seen=set()
+    for match in matches[:25]:
+        if not isinstance(match,dict):
+            continue
+        score=match.get("score")
+        if type(score) not in (int,float) or not math.isfinite(score) or not 0<=score<=100:
+            continue
+        links=match.get("backlinks")
+        if not isinstance(links,list):
+            continue
+        for link in links[:20]:
+            if not isinstance(link,dict):
+                continue
+            raw=link.get("backlink")
+            try:
+                url=target(raw,"standard").url
+            except (FetchError,ValueError,TypeError):
+                continue
+            if len(url)>2048 or url in seen:
+                continue
+            seen.add(url)
+            out.append({"provider":"tineye","source_url":url,"score":round(score,3)})
+            if len(out)>=20:
+                break
+        if len(out)>=20:
+            break
+    out.sort(key=lambda x:(-x["score"],x["source_url"]))
+    return {"status":"ok" if out else "no_results","matches":out[:10]}
+
+def prepare(row):
+    if not isinstance(row,dict) or set(row)!={"provider","profile","consent","image_b64","sha256","api_key"}:
+        raise FetchError("invalid_request")
+    provider=row["provider"]
+    if not isinstance(provider,str) or provider not in ENDPOINTS or row["profile"]!="standard" or row["consent"] is not True:
+        raise FetchError("provider_not_admitted")
+    raw=row["image_b64"]
+    if not isinstance(raw,str) or len(raw)>4*((MAX_IMAGE+2)//3):
+        raise FetchError("upload_budget")
+    try:
+        data=base64.b64decode(raw,validate=True)
+    except ValueError:
+        raise FetchError("invalid_base64") from None
+    if not 4<=len(data)<=MAX_IMAGE or not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
+        raise FetchError("sanitized_jpeg_required")
+    if hashlib.sha256(data).hexdigest()!=row["sha256"]:
+        raise FetchError("image_digest_mismatch")
+    key=row["api_key"]
+    if provider=="trace.moe":
+        if key is not None:
+            raise FetchError("unexpected_api_key")
+        return provider,data,{"Content-Type":"image/jpeg"}
+    if not isinstance(key,str) or not re.fullmatch(r"[!-~]{1,256}",key):
+        raise FetchError("provider_key_required")
+    boundary="tethys-"+secrets.token_hex(24)
+    if boundary.encode() in data:
+        raise FetchError("multipart_boundary")
+    body=(f'--{boundary}\r\nContent-Disposition: form-data; name="image_upload"; filename="image.jpg"\r\n'
+          'Content-Type: image/jpeg\r\n\r\n').encode()+data+b"\r\n"
+    for name,value in (("limit","10"),("sort","score"),("order","desc")):
+        body+=f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+    body+=f"--{boundary}--\r\n".encode()
+    return provider,body,{"Content-Type":"multipart/form-data; boundary="+boundary,"x-api-key":key}
+
+def upload(row,transport):
+    provider,body,headers=prepare(row)
+    if transport.profile!="standard":
+        raise FetchError("provider_not_admitted")
+    t=target(ENDPOINTS[provider],"standard",transport.extra)
+    reason=blocked(t.url,domains=transport.domains)
+    if reason:
+        raise FetchError(reason)
+    transport.budget.request()
+    transport.budget.add(len(body))
+    sock=transport.connect(t) # C005 validated A records + pinned socket + TLS/SNI
+    conn=http.client.HTTPConnection(t.host,t.port,timeout=transport.budget.remaining())
+    conn.sock=sock
+    conn.auto_open=0
+    response=None
+    try:
+        conn.request("POST",t.path,body=body,headers=headers|{"Host":t.host,
+                     "Accept":"application/json","Accept-Encoding":"identity","Connection":"close",
+                     "User-Agent":"TethysSearch/1.0"})
+        response=http.client.HTTPResponse(sock,method="POST")
+        response.begin()
+        status=response.status
+        if status!=200:
+            return {"status":"rate_limited" if status==429 else "blocked" if status in (401,403) else "unavailable",
+                    "provider":provider,"http_status":status,
+                    "error":"provider_redirect" if 300<=status<400 else "provider_http"}
+        if sum(len(k)+len(v) for k,v in response.getheaders())>65536:
+            raise FetchError("header_budget")
+        for key in ("Content-Type","Content-Length","Transfer-Encoding","Content-Encoding"):
+            if len(response.headers.get_all(key,[]))>1:
+                raise FetchError("ambiguous_header")
+        if response.getheader("Content-Encoding","identity").strip().lower() not in ("","identity"):
+            raise FetchError("unsupported_content_encoding")
+        if response.getheader("Content-Type","").split(";",1)[0].strip().lower()!="application/json":
+            raise FetchError("provider_content_type")
+        length=response.getheader("Content-Length")
+        transfer=response.getheader("Transfer-Encoding","").strip().lower()
+        if transfer not in ("","chunked") or (transfer and length is not None):
+            raise FetchError("ambiguous_framing")
+        if length is not None and (not length.isdecimal() or int(length)>MAX_REPLY):
+            raise FetchError("body_budget")
+        buf=bytearray()
+        while True:
+            sock.settimeout(transport.budget.remaining())
+            part=response.read1(65536)
+            if not part:
+                break
+            buf.extend(part)
+            transport.budget.add(len(part))
+            if len(buf)>MAX_REPLY:
+                raise FetchError("body_budget")
+        if length is not None and len(buf)!=int(length):
+            raise FetchError("incomplete_body")
+        payload=json.loads(buf)
+        result=trace_results(payload) if provider=="trace.moe" else tineye_results(payload)
+        return result|{"provider":provider,"http_status":200}
+    finally:
+        if response is not None:
+            response.close()
+        conn.close()
+
+def fetch_public_image(row,transport):
+    # Explicit bounded raster input retrieval, separate from generic browser
+    # subresource policy. Never retrieve a URL with credentials/query or a
+    # local/IPv6 target. Redirects fail closed. No upload occurs here.
+    if not isinstance(row,dict) or set(row)!={"operation","url"} or row["operation"]!="fetch_public_image":
+        raise FetchError("invalid_request")
+    if transport.profile!="standard":
+        raise FetchError("provider_not_admitted")
+    from urllib.parse import urlsplit
+    t=target(row["url"],"standard",transport.extra)
+    if t.scheme!="https" or t.literal or t.onion or urlsplit(t.url).query or len(t.url)>2048:
+        raise FetchError("public_image_url_required")
+    reply=transport.get(t.url,follow=False,limit=2*1024*1024)
+    if reply.status!=200:
+        return {"status":"unavailable","error":"image_http_status","http_status":reply.status}
+    mime=reply.headers.get("content-type","").split(";",1)[0].strip().lower()
+    if mime not in ("image/jpeg","image/png","image/webp"):
+        return {"status":"unavailable","error":"image_content_type","http_status":reply.status}
+    return {"status":"ok","data_b64":base64.b64encode(reply.body).decode("ascii"),
+            "mime":mime,"bytes":len(reply.body),"http_status":reply.status}
+
+def main():
+    # Trusted operator supplies only C005-derived network configuration.
+    # The untrusted original image is never parsed in this network worker.
+    try:
+        import os
+        import ipaddress
+        if os.geteuid()==0:
+            raise FetchError("unprivileged_worker_required")
+        data=sys.stdin.buffer.read(MAX_REQUEST+1)
+        if len(data)>MAX_REQUEST:
+            raise FetchError("request_budget")
+        row=json.loads(data)
+        if set(row)!={"request","dns","extra"}:
+            raise FetchError("invalid_request")
+        domains=DOMAINS|load_snapshot("/usr/local/lib/tethys-search-c005/filter-domains.json")
+        transport=Transport("standard",row["dns"],tuple(ipaddress.IPv4Network(x) for x in row["extra"]),
+                            budget=Budget(35),domains=domains)
+        request=row["request"]
+        if isinstance(request,dict) and request.get("operation")=="fetch_public_image":
+            result=fetch_public_image(request,transport)
+        elif isinstance(request,dict) and request.get("operation")=="visual_upload":
+            try:
+                from .visual_transport import visual_upload
+            except (ImportError,SyntaxError):
+                raise FetchError("visual_module_import_failed") from None
+            result=visual_upload(request,transport)
+        else:
+            from .provider_policy import require_live_upload
+            if not isinstance(request,dict):
+                raise FetchError("invalid_request")
+            require_live_upload(request.get("provider"),request.get("api_key"))
+            result=upload(request,transport)
+    except FetchError as exc:
+        result={"status":"unavailable","error":exc.code}
+        if hasattr(exc,"visual_trace"):
+            result["http_trace"]=exc.visual_trace
+            if exc.visual_trace:
+                result["http_status"]=exc.visual_trace[-1]["http_status"]
+    except (ValueError,TypeError,KeyError,RecursionError,ssl.SSLError,OSError,http.client.HTTPException):
+        result={"status":"unavailable","error":"provider_failed"}
+    except Exception:
+        result={"status":"unavailable","error":"worker_failed"}
+    print(json.dumps(result,ensure_ascii=True,separators=(",",":")),flush=True)
+    return 0
+
+if __name__=="__main__":
+    sys.exit(main())

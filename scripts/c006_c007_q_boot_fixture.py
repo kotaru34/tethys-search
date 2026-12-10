@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Real pinned image startup in CI. No public ports or live provider probes."""
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+from c006_c007_q_batch import Trial,out,call,require
+from tethys_quality.policy import trial_settings,production_settings,POOLS,ALL_ENGINES
+ROOT=Path(__file__).resolve().parents[1]
+
+def boot(image,settings,expected,production=False,extended=False):
+    with tempfile.TemporaryDirectory(prefix="q-boot-") as tmp:
+        path=Path(tmp)
+        path.chmod(0o755)
+        conf=path/"config"
+        conf.mkdir(mode=0o755)
+        f=conf/"settings.yml"
+        f.write_text(json.dumps(settings))
+        f.chmod(0o600)
+        t=Trial(None,path)
+        t.created=True
+        try:
+            started=call("docker","run","-d","--pull","never","--name",t.name,
+                "--label","org.tethys.quality-trial="+t.tag,"--network","none",
+                "--memory","1024m","--memory-swap","1024m","--cpus","1.5","--pids-limit","192",
+                "--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=2",
+                "--env","SEARXNG_BIND_ADDRESS="+("0.0.0.0" if production else "127.0.0.1"),
+                "--env","SEARXNG_PORT=8080","--env","SEARXNG_SECRET="+secrets.token_hex(32),
+                "--mount","type=bind,src="+str(conf)+",dst=/etc/searxng",image,timeout=60,check=False)
+            if started.returncode:
+                # CI-only synthetic paths and ephemeral configuration; this
+                # is never used on the operator guest. Surface runtime error.
+                print("CI Docker startup error:",started.stderr.decode("utf-8","replace")[-4096:],flush=True)
+                try:
+                    print("CI Docker state error:",t.inspect()["State"]["Error"][:4096],flush=True)
+                except Exception:
+                    pass
+                raise RuntimeError("ci_docker_start_failed")
+            t.id=started.stdout.decode().strip()
+            t.python=out("docker","exec",t.name,"/bin/sh","-c","command -v python3 || command -v python")
+            for _ in range(45):
+                require(t.inspect()["State"]["Running"],"boot_container_exited")
+                try:
+                    code,mime,body=t.request("/",timeout=3)
+                    if code==200 and mime=="text/html" and expected.encode() in body:
+                        code,mime,raw=t.request("/config",timeout=3)
+                        require(code==200 and mime=="application/json","boot_config")
+                        rows={e["name"]:e for e in json.loads(raw)["engines"]}
+                        require(set(ALL_ENGINES)<=set(rows),"boot_missing_engine")
+                        require(all(rows[e]["enabled"] for pool in POOLS.values() for e in pool),"boot_disabled_default")
+                        require(rows["qwant videos"]["enabled"]==production,"boot_qwant_enabled")
+                        if extended:
+                            from tethys_quality.extended import memberships
+                            require(memberships(json.loads(raw))["parity"],"boot_extended_categories")
+                        print(json.dumps({"scope":"extended" if extended else "production" if production else "trial","status":"ready","engines":len(rows)}),flush=True)
+                        return
+                except (OSError,ValueError):
+                    pass
+                time.sleep(2)
+            raise RuntimeError("boot_not_ready")
+        except Exception:
+            print(json.dumps(t.diagnostics()),flush=True)
+            raise
+        finally:
+            require(t.stop(),"boot_cleanup")
+
+def main():
+    refs=[x.strip().split(": ",1)[1] for x in (ROOT/"deploy/searxng/compose.yml").read_text().splitlines() if x.strip().startswith("image: ")]
+    require(len(refs)==1 and "@sha256:" in refs[0],"pinned_image")
+    image=refs[0]
+    call("docker","pull",image,timeout=180)
+    boot(image,trial_settings(secrets.token_hex(32)),"Tethys Search Quality Trial")
+    boot(image,production_settings(["qwant videos"]),"Tethys Search",production=True)
+    from tethys_quality.extended import settings as extended_settings
+    boot(image,extended_settings(secrets.token_hex(32)),"Tethys Search Quality Trial",extended=True)
+
+if __name__=="__main__":
+    main()

@@ -1,3 +1,198 @@
+# C008Q12 — retrieval quality candidates; production unchanged
+
+Date: 2026-12-10 Europe/Berlin. Operator reports updated C008OW2 native
+tool now useful in actual chats, including reverse-image discovery and
+follow-up source research. Actual scanned PDF handling not accepted.
+C008OW2 exact-pin CI all passed. New retrieval/cache/budget/video/PDF OCR
+candidate `07469bd131c14a07f230104b5eb13b85c9cd723c` on evidence branch;
+separate C005 extraction/media/freshness candidate
+`69df1a9791f37f1d2ec205b308368a008398a83c` on q12-retrieval-c005.
+See [Q12 details and CI](docs/q12-retrieval-quality.md).
+No production mutation. C005/evidence/transport accepted pins unchanged.
+C005 freshness/media and increased extraction limit must be integrated
+with evidence before rollout; final CI and reversible migration pending.
+No operator command yet. Q11 candidate retained separately.
+
+## Prior checkpoint
+
+# C008OW2 — real chat attachment failure; native adapter repair candidate
+
+Date: 2026-12-10 Europe/Berlin. Operator reports standard search, tech,
+lookup, fetch, image and video chat tests worked; PDF and reverse_image
+failed with invalid_request_or_context. No actual attachment acceptance.
+Original synthetic PDF smoke did not exercise the native attachment bridge.
+Shared native schema can cause extra arguments rejected before attachment
+resolution. Exact original arguments/context not independently captured.
+Reviewed actual v0.13.4 middleware (messages[].files, native extra params,
+user_message_id and replay) and Chats/Files owner-filtered lookups.
+Repair pin `b7003c134e6ac0da90e993f277ce5267d166c4cd`: harmless extra
+attachment arguments normalized, visual mode defaults to visual_similarity,
+specific safe error codes, current message files/local references,
+deduplication and original current-turn DB recovery. No provider or Search
+VM changes. Prior narrower native CI passed; final [native CI](https://github.com/kotaru34/tethys-search/actions/runs/48441181996)
+and [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48441181980)
+pending at recording; [offline](https://github.com/kotaru34/tethys-search/actions/runs/48441181976)
+passed. Require green before replacing existing Workspace Tool code.
+Do not rerun installer or modify model settings. Build locally with
+python3 scripts/build_owui_tool.py --out owui-import at exact pin.
+Edit existing tethys_search tool, replace its Python content with
+owui-import/tethys_search.py, save. Import UI creates new tools; do not
+attempt duplicate import. Retest each operation in separate new chat,
+ordinary attached single PDF or image, no model file paths/IDs. Report
+safe error code if any. Preserve previous tool code for rollback.
+
+## Prior checkpoint
+
+# C008OW1 — real Open WebUI container smoke accepted; chat registration pending
+
+Date: 2026-12-10 Europe/Berlin. Operator receipt at exact native code
+`f715d04d3460b1fc76609f1b40d54e3e7cc0692f`: export_ready,
+owui_client_ready, configured=true, owui_workstation_ready, AI temporary
+directory removed. All 8/8 container checks passed: tech (5 results,
+2126 ms), image (3, 1948 ms), video (3 indexed results and 3 page
+references, 3204 ms), lookup (1 evidence passage, 5011 ms), fetch
+(HTTP 200, 5718 ms), synthetic PDF (1 page), Private blocked, Tor blocked.
+Generated tool SHA-256 e95f2a217dae2a4e3ee9d5c7e4fbc27546b92c0f4b9346e09b1e11e2e155e139.
+Actual package metadata version reported unknown; verify UI version,
+not a proven mismatch. No real chat call, actual DB-backed PDF attachment,
+or visual upload yet. Operator evidence, no independent Sentinel verification.
+No Search VM mutation; accepted runtime pins unchanged. Do not rerun
+installer for this successful receipt. Next: import
+owui-import/tethys_search.json, attach Tethys Search to Yuki with Native
+function calling, disable duplicate built-in web search only, verify
+real chat calls, source/status events and attachments per
+[runbook](docs/c008-open-webui-native.md). Q11 remains a separate
+CI-passed candidate; defer live trial until native chat acceptance.
+
+## Prior checkpoint
+
+# C008OW — native Open WebUI Tool and interactive installation candidate
+
+Date: 2026-12-10 Europe/Berlin. Operator's C008Y shell setup failed
+at search_export; user clarified preference for native Open WebUI.
+Primary integration now native Python Workspace Tool; no MCP server
+or shell invocation by model. Code `f715d04d3460b1fc76609f1b40d54e3e7cc0692f`.
+[Runbook](docs/c008-open-webui-native.md). One shared search_web
+function, native PDF/inline image attachment adapter, status/source
+events, deterministic import JSON. Interactive workstation SSH/SCP
+through existing admin connections, normal sudo, actual open-webui
+container smoke and config persistence only after success.
+[Native CI](https://github.com/kotaru34/tethys-search/actions/runs/48431311666)
+passed (12 tests, pinned upstream v0.13.4 schema conversion, one function
+14 model-visible fields); [offline CI](https://github.com/kotaru34/tethys-search/actions/runs/48431311370)
+passed; [evidence lifecycle](https://github.com/kotaru34/tethys-search/actions/runs/48431311319)
+passed (verified via GitHub Actions on 2026-12-10; all three workflows completed successfully at the exact code pin). No production mutation.
+Next: one workstation setup, import JSON through Workspace -> Tools,
+attach to Yuki, disable duplicate built-in web search for that model/chat,
+verify actual native function calls and attachments. Q10 server pins
+and Q11 candidates unchanged. Historical shell setup superseded.
+
+## Prior checkpoint
+
+# C008Y / C008Q11 — Yuki client ready for actual host test; expanded search candidate
+
+Date: 2026-12-09. Operator additionally reports positive manual text,
+image and video searches in the Q10 browser UI. All installed pins
+from [C008Q4e](docs/acceptance/C008Q4e.md) remain unchanged.
+Client revision `43b956f8d78887c2a26fb5ee2cc20ab05d1366dd`: single search_web toolkit and native
+adapter, exact result budgets, in-process rate pacing, one
+workstation-mediated installation and actual AI-host smoke.
+[Client CI](https://github.com/kotaru34/tethys-search/actions/runs/48427143844),
+[full evidence lifecycle](https://github.com/kotaru34/tethys-search/actions/runs/48427143358)
+and offline suite all passed. [C008Y runbook](docs/c008-yuki-toolkit.md).
+Next operator action: run the one workstation setup command with
+existing SSH targets and toolkit account. No Search VM update.
+Actual toolkit/native registration remains pending receipt.
+
+Independent Q11 revision `c7288aba525bf87babf681cfd1ab96fcdb71c24a`: Science/News/Packages/Community
+disposable candidate, bounded Reddit web references, Lens consent
+structural diagnostics and local HTML/HAR exposure audit.
+[Q11 research](docs/q11-research-candidate.md), [pinned image boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48427924904) passed. [Q11 evidence lifecycle](https://github.com/kotaru34/tethys-search/actions/runs/48427923436) and [offline CI](https://github.com/kotaru34/tethys-search/actions/runs/48427923698) also completed successfully at the exact Q11 pin; still not deployed.
+No live Q11/Lens trial, browser packet acceptance, or production
+promotion. Defer guest command until client receipt. Browser visual
+UI and external Private/Tor acceptance still pending.
+
+## Prior checkpoint
+
+# C008Q4e — Q10 Standard quality promoted; production acceptance passed
+
+Date: 2026-12-09. Operator receipt at `b1d4aed93c425d5582c7b5e1d6d4f74c58ab4193`: `standard_quality_promoted_optional_providers_review_pending`, postflight completed. Local 12/12, TLS 14/14, service imports 3/3. Shared Q10 Tech API returned DDG/CSE/Seznam/Yahoo; video pool YouTube + SepiaSearch, 5 indexed results + 4 page references. Fetch, PDF and Quick Lookup passed. [Production acceptance and current pins](docs/acceptance/C008Q4e.md). Evidence checkout now pinned at this revision; C005 and transport pins unchanged. Retain both backup directories; do not reapply the migration. Remaining: Lens consent schema, browser visual UI and thumbnail privacy, additional categories, actual Yuki integration and external Private/Tor recovery acceptance. No operator action needed for this receipt.
+
+## Prior checkpoint
+
+# C008Q4d — live trial accepted, promotion rolled back; cached retry prepared
+
+Date: 2026-12-09. Real guest trial at a48674058c5e45235b7793d2bb4eda655420efb0 passed 10/10 outer and 6/6 browser checks; CSE, CSE Images, DDG and shared quality succeeded. SepiaSearch selected with YouTube; Lens consent GET 200 then schema rejection. Promotion acceptance failed and rollback reported restored. [Detailed acceptance and retry](docs/acceptance/C008Q4d.md). Runtime retry revision `b1d4aed93c425d5582c7b5e1d6d4f74c58ab4193`: fix restrictive git checkout umask, repair tracked source readability only, service-identity import checks, retained incremental acceptance diagnostics and cached trial reuse only after exact baseline/code checks. [Quality/real boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48423393745) passed; [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48423393699) must finish successfully before retry. Previous backup preserved; separate retry backup. No further provider trial or Lens upload. No production mutation by agent. Original exact failure remains unconfirmed.
+
+## Prior checkpoint
+
+# C008Q4c — pinned image startup verified; retry prepared
+
+Date: 2026-12-09. Runtime code `a48674058c5e45235b7793d2bb4eda655420efb0`; CI-only follow-up `4334614af12a233901636d88743bbf64542438cd` runs fixture as root, matching guest and allowing cleanup after the image entrypoint changes mount ownership. [Real pinned-image boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48422163604) passed both trial and production configurations; 33 engines. [Evidence lifecycle CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930851) at runtime revision must be green before migration. No live guest retry or production change yet. Use exact runtime revision in [runbook](docs/q10-promotion.md). Original guest exception was not retained; Qwant dependency defect is verified, not a proven historical stack trace.
+
+## Prior checkpoint
+
+# C008Q4b — corrected bounded Docker log rotation
+
+Date: 2026-12-09. Code revision `a48674058c5e45235b7793d2bb4eda655420efb0`. Q4a pinned upstream merged network dependency check passed for 33 engines. First real pinned-image CI startup was blocked before SearXNG by Docker local logger: compression cannot be enabled when max file count is 1. Corrected both guest and CI trial log rotation to max-size=1m, max-file=2. This was an additional fixture/diagnostic error, not evidence of the original guest cause. Actual new [quality/boot CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930434) and [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48421930851) must succeed before trial_apply. No production mutation. See [runbook](docs/q10-promotion.md).
+
+## Prior checkpoint
+
+# C008Q4a — trial boot failure diagnosed; revised migration pending
+
+Date: 2026-12-09. Operator receipt at 60039b641831c48d3482780f80d00482f2d895aa: trial_html_readiness; C005 before/after and trial cleanup true, no production mutation. Previous test did not preserve startup logs, so exact guest exception remains unconfirmed. Pinned upstream settings and network initializer demonstrate a real dependency defect: qwant videos references network qwant, while qwant web is absent from the whitelist. Disabled engines still participate in network initialization. Explicit outgoing.networks.qwant={} supplies the ordinary default HTTP client without adding an engine, host network, proxy or route. Initial engine-level empty-map override did not replace upstream scalar during recursive merge; the actual upstream merge test caught it. Corrected code revision `08e7d7b5acdde3a14b6df22e852ef17f09ff6573`. New CI includes both actual upstream merged-reference validation and real pinned-image startup (trial and production, no external search traffic). Trial now retains bounded local logs until cleanup and returns sanitized diagnostic indicators, running/exit/OOM state and readiness observations. [Runbook](docs/q10-promotion.md). [Quality CI](https://github.com/kotaru34/tethys-search/actions/runs/48421497783), [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48421497889). Require success before applying. Same existing checkout, same trial_apply workflow; no rollback needed for failed pre-mutation trial.
+
+## Prior checkpoint
+
+# C008Q4 — Q10 shared quality and promotion candidate; live trial/apply pending
+
+Date: 2026-12-09. Code revision `60039b641831c48d3482780f80d00482f2d895aa`. Candidate adds CSE
+defaults, language-aware existing C008 API, broad video probe and
+evidence-based default selection, one bounded API video-page fallback,
+normal Lens consent form/session, and reversible Standard + C008
+migration. [Runbook and research](docs/q10-promotion.md).
+Final code CI pending at time of checkpoint; do not run migration until
+all workflows succeed. See exact [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48419008692).
+No production mutation. The previous Q3 accepted pins remain active;
+the proposed migration changes Standard settings and evidence pin only
+after live trial gates, with backup and rollback. C005 and transport
+pins remain unchanged. No new permanent services. Lens, browser visual
+UI, actual remote AI integration and Private/Tor acceptance remain open.
+
+## Prior checkpoint
+
+# C008Q3 — live quality trial accepted; production promotion pending
+
+Date: 2026-12-09. Operator receipt for code 47fc83f6a84ced230dbdc67c30cb45eb726b49ea: candidate_batch_completed_review_required, 10/10 infrastructure and 6/6 browser checks. Google CSE and CSE Images verified from real Standard VM (20 results each). Candidate native target rank 1 in seven navigation tests; remaining relevance issues include V100/V100S, utility entity confusion and duplicates. Lens blocked by provider consent redirect, no matches. [Detailed acceptance](docs/acceptance/C008Q3.md). No installed runtime modified. Next: reviewed reversible shared production policy migration, conservative ranking fixes, normal Lens consent research, browser visual UI. All three accepted runtime pins remain unchanged.
+
+Operator additionally approved ordinary external-provider consent flows for intended requests and requires broad video discovery, not YouTube-only; resource optimization is a standing requirement. See [video discovery research](docs/video-discovery-research.md) and [AGENTS.md](AGENTS.md). No runtime change.
+
+## Prior checkpoint
+
+# C008Q2 — Q01–Q08 candidate implemented, CI accepted, live trial pending
+
+Date: 2026-12-07. Code revision `47fc83f6a84ced230dbdc67c30cb45eb726b49ea` (seven implementation commits). All three workflows succeeded: [91 baseline tests](https://github.com/kotaru34/tethys-search/actions/runs/47718815938), [25 focused quality tests and pinned upstream settings merge for 26 engines](https://github.com/kotaru34/tethys-search/actions/runs/47718815924), [207 evidence tests plus actual systemd/IPC/nginx TLS/install/rollback fixtures using simulated upstreams](https://github.com/kotaru34/tethys-search/actions/runs/47718815960). Focused tests overlap the evidence suite; do not sum them as unique tests. No live provider or guest acceptance from CI.
+
+See [candidate research, implementation, limitations and one-command guest trial](docs/q01-q08-candidate.md). Next action: separate root-owned `/opt/tethys-search-q` checkout at the exact code revision, run the bounded public Standard trial. It creates a temporary pinned-image container (no published port), compares current vs candidate, and removes only its owned container. Optional explicit public Lens fixture upload. Do not fast-forward or merge any of the three installed runtime checkouts. No production config, Caddy, inference, memory or router change; no private/Tor payloads. Review the receipt before choosing promotion, and preserve the original C003 settings invariant in a reviewed migration rather than editing the running settings ad hoc.
+
+## Prior accepted checkpoint
+
+# C008Q — Search VM accepted; live quality baseline recorded
+
+Date: 2026-12-07. Current checkpoint supersedes the historical C005 heading below. Do not fast-forward or merge any installed runtime checkout.
+
+- /opt/tethys-search: accepted C005 revision adcd6be9f94a769874615bc0720a886d76264f90. External Private/Tor router/reboot gates remain pending.
+- /opt/tethys-search-evidence: permanent local C008 revision 1fba66fedc54a082f3b7ff4c7cbb0ac10f2758f7 accepted by operator, 14/14 checks; both services active; structured Quick Lookup verified. C006 Yandex visual references accepted on public and local photos, but exact product identification failed the local-photo quality review. No shopping/availability guarantee.
+- /opt/tethys-search-transport: installed revision 317d8e3afda30cc84d63066b1d4da2f4bd2940d7 accepted, 19/19 checks; two exact remote routes and Unix bridges active; TLS/PDF/search and role boundaries verified locally. Both CI workflows passed. Original preflight 8/8 at 4abe8e5a074e70b05d7f00f3a57d55285e108976.
+- C008Q benchmark 4124197d69b682ad9187d84ae3d14f334246a3e6 completed on guest: DDG relevant, Seznam/Yahoo promising, Bing web irrelevant on FRR, Brave blocked; Google/CSE not loaded due to prior C003 removal. Client reranker mixed quality. See [C008Q receipt](docs/acceptance/C008Q.md).
+- User direction: Yuki is a trusted partner; stop expanding privilege architecture. Personal/family native browser SearXNG is a first-class product interface, sharing useful search quality and privacy features with Yuki. No tool-for-tool UI mirror required.
+- [Google Lens research](docs/google-lens-research.md): credible normal browser upload integrations and unofficial structured adapters found; no live upload or promotion yet.
+- Operator approved Q01–Q08 functional requirements and plan. Standing research-first provider integration rules and trusted-partner/browser product model recorded in [AGENTS.md](AGENTS.md), commit f3260101b3b485a20ff6a7ca67ac620a6e9cb8a2. Research existing projects, forks, source code, current real-world usage, pitfalls and fixes before choosing any provider approach; carry evidence into large implementation batches.
+- Next large batch: shared engine/language/ranking tuning, controlled CSE trial, Tech/Git fixes, browser compatibility and bounded Lens candidate. AI client can use existing API; actual AI-side acceptance still pending. All three installed Search VM checkouts remain pinned. External Private/Tor and C009 resilience acceptance remain open. See [remote runbook](docs/c008-remote-transport.md) and [local receipt](docs/c008-local-gateway.md).
+- Never place private topology, credentials or photographs in Git. Operator receipts are not independent Sentinel verification.
+
+## Historical checkpoint record
+
 # C005 — bounded fetch and offline Chromium candidate passed CI; operator apply pending
 
 Date: 2026-12-06. C000–C002 accepted. Wikimedia and native DuckDuckGo operator gates passed. C002U promoted official upstream maintenance release. Google unresolved, explicitly deferred by operator on 2026-12-06; C003 authorized. VM, family HTTPS edge, direct AI positive and unauthorized workstation TCP denial gates passed per operator evidence; cross-port source isolation and category review remain open. Operator explicitly selected IPv4-only C004 and authorized the full implementation batch.

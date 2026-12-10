@@ -1,0 +1,157 @@
+"""Privileged local broker. Only a trusted gateway UID may use this protocol.
+The gateway is a trusted consent enforcement component, not an adversarial
+sandbox. No raw operator commands, URL uploads, arbitrary files or shell.
+"""
+import base64
+import binascii
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess as sp
+
+from .gateway_contract import AttachmentVault,Principal,plan,valid_crop
+from .gateway_dispatch import backend_request
+from .gateway_wire import MAX_REPLY
+from .attachments import MAX_INPUT
+from .visual_normalize import MODES
+
+ROOT=Path("/opt/tethys-search-evidence")
+OPERATOR=ROOT/"scripts/c006_c007.py"
+FAULT=Path("/run/tethys-c008-backend-fault")
+REVISION=re.compile(r"[0-9a-f]{40}\Z")
+DEADLINE=330
+ENV={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LANG":"C.UTF-8","HOME":"/root",
+     "PYTHONDONTWRITEBYTECODE":"1"}
+
+def require(ok):
+    if not ok:
+        raise ValueError("backend_request_denied")
+
+def attachment_data(value):
+    require(isinstance(value,str) and 1<=len(value)<=4*((MAX_INPUT+2)//3))
+    try:
+        data=base64.b64decode(value,validate=True)
+    except (ValueError,binascii.Error):
+        raise ValueError("backend_request_denied") from None
+    require(1<=len(data)<=MAX_INPUT)
+
+def validate_backend(row):
+    require(isinstance(row,dict))
+    op=row.get("operation")
+    if op in ("search_live","quick_lookup_live","fetch_live"):
+        original={"search_live":"search","quick_lookup_live":"quick_lookup","fetch_live":"fetch"}[op]
+        p=plan(dict(row,operation=original),Principal("local","local"),AttachmentVault())
+        require(backend_request(p)==row)
+    elif op=="pdf_text":
+        require(set(row)=={"operation","data_b64"})
+        attachment_data(row["data_b64"])
+    elif op=="reverse_image":
+        require(set(row)=={"operation","profile","provider","api_key","consent","data_b64"}
+                and row["profile"]=="standard" and row["provider"]=="trace.moe"
+                and row["api_key"] is None and row["consent"] is True)
+        attachment_data(row["data_b64"])
+    elif op=="visual_search":
+        require(set(row)=={"operation","profile","providers","consent","mode","data_b64","crop","hint","max_results"}
+                and row["profile"]=="standard" and row["providers"]==["yandex_cbir"]
+                and row["consent"] is True and row["mode"] in MODES
+                and isinstance(row["hint"],str) and len(row["hint"])<=500
+                and type(row["max_results"]) is int and 1<=row["max_results"]<=20)
+        valid_crop(row["crop"])
+        attachment_data(row["data_b64"])
+    else:
+        require(False)
+    return row
+
+def trusted(path,directory=False):
+    st=path.lstat()
+    require(st.st_uid==0 and not st.st_mode&0o022 and
+            (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)))
+
+class OperatorBackend:
+    def __init__(self,revision,*,fault=FAULT,deadline=DEADLINE):
+        require(isinstance(revision,str) and REVISION.fullmatch(revision))
+        self.revision=revision
+        self.fault=fault
+        self.deadline=deadline
+        self.failed=False
+
+    def begin(self):
+        # Create BEFORE spawning: unexpected service death retains the marker.
+        # No automatic clearing on daemon restart or operator timeout.
+        fd=os.open(self.fault,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"w") as f:
+            f.write("operator_inflight_or_review_required\n")
+    def latch(self):
+        self.failed=True
+    def finish(self):
+        self.fault.unlink()
+
+    def check_revision(self):
+        if os.geteuid()!=0:
+            raise ValueError("backend_uid_denied")
+        for p,code in ((ROOT,"checkout_root_denied"),(ROOT/".git","git_dir_denied"),
+                       (ROOT/"scripts","scripts_dir_denied"),(OPERATOR,"operator_file_denied")):
+            try:
+                trusted(p,p!=OPERATOR)
+            except (OSError,ValueError):
+                raise ValueError(code) from None
+        try:
+            rev=sp.check_output(["/usr/bin/git","-C",str(ROOT),"rev-parse","HEAD"],
+                                env=ENV,cwd="/",timeout=10,text=True,stderr=sp.DEVNULL).strip()
+        except (OSError,sp.SubprocessError):
+            raise ValueError("git_revision_unavailable") from None
+        if rev!=self.revision:
+            raise ValueError("git_revision_mismatch")
+
+    def __call__(self,row):
+        try:
+            validate_backend(row)
+        except (ValueError,TypeError,KeyError):
+            return {"status":"invalid_request","error":"backend_request_denied"}
+        if self.failed or os.path.lexists(self.fault):
+            return {"status":"unavailable","error":"operator_review_required"}
+        try:
+            self.check_revision()
+        except (ValueError,OSError,sp.SubprocessError):
+            return {"status":"unavailable","error":"backend_revision_denied"}
+        # Trusted, revision-pinned operator already bounds worker replies.
+        # communicate() captures only that bounded output, not raw network bodies.
+        process=None
+        try:
+            self.begin()
+        except OSError:
+            self.latch()
+            return {"status":"unavailable","error":"operator_review_required"}
+        try:
+            process=sp.Popen(["/usr/bin/python3","-I","-B",str(OPERATOR)],cwd="/",env=ENV,
+                             stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL,start_new_session=True)
+            out,_=process.communicate(json.dumps(row,ensure_ascii=True,separators=(",",":")).encode("ascii"),
+                                      timeout=self.deadline)
+            if process.returncode not in (0,1) or not 1<=len(out)<=MAX_REPLY:
+                raise ValueError("operator_protocol")
+            result=json.loads(out)
+            if not isinstance(result,dict) or not isinstance(result.get("status"),str):
+                raise ValueError("operator_protocol")
+            if result.get("error") in ("operator_failed","worker_runtime_failed","upload_process_remains_guard_retained",
+                                       "stale_guard_review","standard_core_changed","network_preflight"):
+                self.latch()
+                return {"status":"unavailable","error":"operator_review_required"}
+            self.finish()
+            return result
+        except (OSError,ValueError,TypeError,RecursionError,sp.SubprocessError):
+            # A killed operator may leave a transient systemd job/guard.
+            # Do NOT clear guard or retry; require manual review before reuse.
+            self.latch()
+            if process is not None and process.poll() is None:
+                try:
+                    os.killpg(process.pid,signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.communicate(timeout=5)
+                except (OSError,sp.SubprocessError):
+                    pass
+            return {"status":"unavailable","error":"operator_review_required"}

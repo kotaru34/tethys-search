@@ -1,0 +1,19 @@
+# Q12 — Retrieval and evidence quality
+
+Date: 2026-12-10. Operator reports real native chat usage after C008OW2, including successful reverse-image discovery and subsequent source research. This is operator/model feedback, not independent tool-trace acceptance. Scanned PDF handling remains unaccepted; no original user prompts, attachments, filenames or identifiers retained here.
+
+## Candidate implementation
+
+- Evidence/client pin `07469bd131c14a07f230104b5eb13b85c9cd723c`: bounded same-user/chat/profile reading cache (8 MiB, 64 entries, fetch 120s, search 30s, lookup 45s); cached reads before execution quota, explicit refresh, immutable Markdown windows by offset or literal section, byte-budget-safe pagination, quota diagnostics, video scope all/youtube/federated, weak video result filtering, specific validation errors, PDF text-layer diagnostics and optional bounded offline OCR. No raw attachments or failed-result cache, no persistent service or extra LLM.
+- OCR uses local Poppler and Tesseract, optional installed languages eng/deu/ukr/jpn, at most two eligible pages and a bounded deadline per call. Reports pending pages and tool availability. Synthetic local image-only PDF recognized; actual installed guest/real chat still untested. Do not silently claim all pages recognized.
+- C005 candidate branch `q12-retrieval-c005`, pin `69df1a9791f37f1d2ec205b308368a008398a83c`: extract up to 160000 chars, bounded OG/Twitter/HTML media references without loading them, publisher canonical reference (not identity verification), JS shell vs access interstitial diagnostics, static-content fallback, conservative origin freshness hints including no-store/no-cache/private, Age and Vary. No challenge bypass. Initial browser fixture exposed missing media outside main; fixed and rerunning CI.
+- Existing evidence candidate pages only up to the installed C005 48000-character extraction ceiling. It does NOT yet consume C005 candidate freshness/media metadata. Do not promote the standalone snapshot candidate as an HTTP cache or assume it solves long pages beyond that ceiling. Integrate both candidates before production rollout; preserve origin no-store/no-cache, no stale fallback, and disable continuation when no snapshot is retained.
+- Link reachability and canonical entity/source resolution remain follow-up work. Reuse bounded cached fetch observations; never equate HTTP success with inventory, identity or verified original source. No automatic fetch for every hit.
+
+## Checks and promotion gate
+
+Initial cache/budget/video/PDF diagnostics pin `5c57255bf0c2db3ecabc7809272c9426ad353bd8` passed native, toolkit, offline, quality and evidence lifecycle CI. OCR follow-up moved the real OCR fixture out of the dependency-free quality suite after its missing-PIL failure. Final evidence pin [offline](https://github.com/kotaru34/tethys-search/actions/runs/48446656584) and [quality](https://github.com/kotaru34/tethys-search/actions/runs/48446656387) passed; [evidence lifecycle](https://github.com/kotaru34/tethys-search/actions/runs/48446656434) was still running when recorded. C005 initial unit/syntax and real UID guard passed; real browser failed on media assertion, corrected in current pin; [rerun](https://github.com/kotaru34/tethys-search/actions/runs/48446940982) pending at recording. No deployment approval inferred from CI.
+
+## Next batch
+
+Integrate freshness and media projection, long-document internal vs public limits, and cache/continuation acceptance across exact pinned C005/evidence/client versions. Prepare reversible migration for accepted C005 source/manifest and evidence checkout/config, with backup, rollback and guest validation, including OCR dependencies and native chat. Retain Q11 separate candidate; do not silently promote categories/providers or modify established egress, access or inference configuration. No operator action for this checkpoint. Existing accepted pins unchanged.
