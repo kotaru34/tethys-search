@@ -9,3 +9,5 @@ Replace frequently refused Google CSE with already admitted Seznam in the fast p
 Native instruction honors exact short requests and minimal disambiguation, default context budget. Cache hit status reports actual client timing separately from original lookup_ms; cache remaining seconds exposed. Full lookup TTL 120 s, partial 60 s; same-chat scope, refresh bypass unchanged. No cache of leads_only. More stability between conversational turns trades off fresh results; explicit refresh remains available.
 
 Q17 production unchanged. Require exact-pin CI and guest validation before rollout. Core relay accepted but sudo unavailable at initial probe; native tool update pending.
+
+Q19 migration candidate: scripts/c006_c007_q19_migrate.py trial compares exact Q17 ranker and Q19 on the same returned rows, with fixed public fixtures and no repeated refused engine. Require at least two expected source targets, no rank regression on observed targets, bounded latency and unchanged production. The apply phase requires exact trial receipt, pins, backup, real operator and local/TLS acceptance; no C005 or SearXNG config update. No live acceptance yet.
