@@ -1,3 +1,20 @@
+# C008Q12 — retrieval quality candidates; production unchanged
+
+Date: 2026-12-10 Europe/Berlin. Operator reports updated C008OW2 native
+tool now useful in actual chats, including reverse-image discovery and
+follow-up source research. Actual scanned PDF handling not accepted.
+C008OW2 exact-pin CI all passed. New retrieval/cache/budget/video/PDF OCR
+candidate `07469bd131c14a07f230104b5eb13b85c9cd723c` on evidence branch;
+separate C005 extraction/media/freshness candidate
+`69df1a9791f37f1d2ec205b308368a008398a83c` on q12-retrieval-c005.
+See [Q12 details and CI](docs/q12-retrieval-quality.md).
+No production mutation. C005/evidence/transport accepted pins unchanged.
+C005 freshness/media and increased extraction limit must be integrated
+with evidence before rollout; final CI and reversible migration pending.
+No operator command yet. Q11 candidate retained separately.
+
+## Prior checkpoint
+
 # C008OW2 — real chat attachment failure; native adapter repair candidate
 
 Date: 2026-12-10 Europe/Berlin. Operator reports standard search, tech,

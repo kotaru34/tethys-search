@@ -104,3 +104,15 @@ no additional MCP daemon merely to integrate the existing WebUI. Use
 actual current chat attachments and native reserved arguments, no model
 filesystem paths. Keep unrelated tools/model settings intact, avoid
 colliding built-in web search, and validate from the actual WebUI namespace.
+
+## Retrieval caching (operator-approved, 2026-12-10)
+
+Use caching where relevant, especially repeated document retrieval and
+reading windows. Prefer bounded short-lived in-memory/session snapshots
+and existing services; do not introduce a database or daemon by default.
+Separate user/chat/profile and request variant; respect origin freshness
+and no-store/no-cache, avoid stale fallback and raw attachment retention.
+Preserve provenance, original retrieval timestamps and explicit refresh.
+Cache hits must not trigger upstream traffic or consume upstream execution
+quota. Expose continuation limits, cache expiry and rate-budget diagnostics.
+Do not treat cached reachability as current availability or verified identity.
