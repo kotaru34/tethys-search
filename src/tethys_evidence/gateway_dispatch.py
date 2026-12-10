@@ -58,13 +58,12 @@ def backend_request(p):
         if p["providers"]!=["trace.moe"] or p["crop"] is not None:
             raise ContractError("provider_not_admitted")
         return {"operation":op,"profile":"standard","provider":"trace.moe",
-                "api_key":None,"consent":True,"data_b64":base64.b64encode(p["data"]).decode("ascii")}
+                "api_key":None,"consent":True}|({"url":p["url"]} if "url" in p else {"data_b64":base64.b64encode(p["data"]).decode("ascii")})
     if op=="visual_search":
         if not admitted_visual(p["mode"],p["providers"]):
             raise ContractError("provider_not_admitted")
         return {"operation":op,"profile":"standard","providers":p["providers"],"consent":True,
-                "mode":p["mode"],"data_b64":base64.b64encode(p["data"]).decode("ascii"),
-                "crop":p["crop"],"hint":p["hint"],"max_results":p["max_results"]}
+                "mode":p["mode"],"crop":p["crop"],"hint":p["hint"],"max_results":p["max_results"]}|({"url":p["url"]} if "url" in p else {"data_b64":base64.b64encode(p["data"]).decode("ascii")})
     raise ContractError("invalid_operation")
 
 def public_value(value,depth=0):

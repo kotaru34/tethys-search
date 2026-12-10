@@ -166,10 +166,10 @@ def visual_search(row):
             all(isinstance(p,str) and p in ("bing_visual","yandex_cbir","google_lens","iqdb") for p in providers)
             and len(set(providers))==len(providers) and mode in ("duplicate","visual_similarity","product")
             and isinstance(hint,str) and len(hint)<=500 and type(count) is int and 1<=count<=20,"visual_limits")
-    # IQDB: a single consent-scoped attachment or approved public fixture.
-    # No arbitrary URL ingestion, product matching or implicit fallback.
+    # IQDB: one consent-scoped image, broker-validated public HTTPS URL,
+    # or approved public fixture. No direct provider URL disclosure.
     if "iqdb" in providers:
-        require(providers==["iqdb"] and ("data_b64" in row or row.get("fixture") in ("trace_public","iqdb_demo_public")) and mode=="visual_similarity",
+        require(providers==["iqdb"] and ("data_b64" in row or "url" in row or row.get("fixture") in ("trace_public","iqdb_demo_public")) and mode=="visual_similarity",
                 "iqdb_public_fixture_only")
     acquisition=[]
     if "fixture" in row:

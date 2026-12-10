@@ -5,6 +5,7 @@ Never deserialize Principal or upload consent grants from model JSON. The
 attachment vault lives in RAM and is scoped to the authenticated user/chat.
 """
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 import hashlib
 import re
 import secrets
@@ -65,6 +66,19 @@ class Consent:
     crop:tuple|None
     expiry:float
 
+def public_image_url(raw):
+    # Same input constraints as the existing C005 fetch_public_image
+    # worker. DNS and resolved-address enforcement remain broker-side.
+    try:
+        require(isinstance(raw,str) and 1<=len(raw)<=2048,"invalid_url")
+        parsed=urlsplit(raw)
+        require(not parsed.query and not parsed.fragment,"invalid_url")
+        t=target(raw,"standard")
+        require(t.scheme=="https" and not t.literal and not t.onion and not urlsplit(t.url).query,"invalid_url")
+        return t.url
+    except (FetchError,ValueError,TypeError):
+        raise ContractError("invalid_url") from None
+
 def valid_crop(crop):
     if crop is None:
         return None
@@ -94,6 +108,7 @@ class AttachmentVault:
         self.lock=threading.RLock()
         self.items={}
         self.grants={}
+        self.url_grants={}
     def _prune(self):
         now=self.clock()
         for k,v in list(self.items.items()):
@@ -102,6 +117,9 @@ class AttachmentVault:
         for k,v in list(self.grants.items()):
             if v.expiry<=now or v.attachment_id not in self.items:
                 del self.grants[k]
+        for k,v in list(self.url_grants.items()):
+            if v.expiry<=now:
+                del self.url_grants[k]
     def _get(self,principal,attachment_id,profile):
         self._prune()
         obj=self.items.get(attachment_id) if isinstance(attachment_id,str) and HANDLE.fullmatch(attachment_id) else None
@@ -129,7 +147,7 @@ class AttachmentVault:
         with self.lock:
             item=self._get(principal,attachment_id,profile)
             require(item.mime.startswith("image/"),"attachment_type")
-            require(len(self.grants)<MAX_GRANTS,"consent_capacity")
+            require(len(self.grants)+len(self.url_grants)<MAX_GRANTS,"consent_capacity")
             handle="grant_"+secrets.token_hex(16)
             self.grants[handle]=Consent(principal,attachment_id,item.sha256,profile,mode,dest,box,
                                         min(item.expiry,self.clock()+CONSENT_TTL))
@@ -145,6 +163,33 @@ class AttachmentVault:
                     and grant.providers==dest and grant.crop==box,"consent_required")
             del self.grants[grant_id]
             return item.data
+    def grant_url(self,principal,url,profile,mode,providers,crop=None):
+        require(isinstance(principal,Principal) and profile=="standard" and profile in principal.profiles,"profile_denied")
+        normalized=public_image_url(url)
+        dest=visual_destinations(mode,providers)
+        box=valid_crop(crop)
+        require(admitted_visual(mode,providers) and (mode!="anime_scene" or box is None),"provider_not_admitted")
+        digest=hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        with self.lock:
+            self._prune()
+            require(len(self.grants)+len(self.url_grants)<MAX_GRANTS,"consent_capacity")
+            handle="grant_"+secrets.token_hex(16)
+            self.url_grants[handle]=Consent(principal,"",digest,profile,mode,dest,box,self.clock()+CONSENT_TTL)
+            return handle
+
+    def consume_url(self,principal,url,profile,mode,providers,crop,grant_id):
+        normalized=public_image_url(url)
+        digest=hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        dest=visual_destinations(mode,providers)
+        box=valid_crop(crop)
+        with self.lock:
+            self._prune()
+            grant=self.url_grants.get(grant_id) if isinstance(grant_id,str) and HANDLE.fullmatch(grant_id) else None
+            require(grant is not None and grant.owner==principal and grant.sha256==digest and
+                    grant.profile==profile and grant.mode==mode and grant.providers==dest and grant.crop==box,"consent_required")
+            del self.url_grants[grant_id]
+            return normalized
+
     def read_pdf(self,principal,attachment_id,profile):
         with self.lock:
             item=self._get(principal,attachment_id,profile)
@@ -231,7 +276,9 @@ def plan(row,principal,vault,*,internal_fetch=False):
         fields(row,base|{"attachment_id"})
         return {"operation":"pdf_text","data":vault.read_pdf(principal,row["attachment_id"],profile)}
     if op=="reverse_image":
-        fields(row,base|{"attachment_id","mode","providers","consent_id"},{"crop","hint","max_results"})
+        require(("attachment_id" in row)!=("url" in row),"invalid_fields")
+        source="url" if "url" in row else "attachment_id"
+        fields(row,base|{source,"mode","providers","consent_id"},{"crop","hint","max_results"})
         mode=row["mode"]
         providers=visual_destinations(mode,row["providers"])
         crop=row.get("crop")
@@ -239,7 +286,10 @@ def plan(row,principal,vault,*,internal_fetch=False):
         hint=row.get("hint","")
         require(isinstance(hint,str) and len(hint)<=500,"invalid_query")
         count=integer(row.get("max_results",10),1,20,"invalid_limit")
-        data=vault.consume(principal,row["attachment_id"],profile,mode,row["providers"],crop,row["consent_id"])
+        if source=="url":
+            value={"url":vault.consume_url(principal,row["url"],profile,mode,row["providers"],crop,row["consent_id"])}
+        else:
+            value={"data":vault.consume(principal,row["attachment_id"],profile,mode,row["providers"],crop,row["consent_id"])}
         return {"operation":"reverse_image" if mode=="anime_scene" else "visual_search","profile":profile,
-                "mode":mode,"providers":list(providers),"data":data,"crop":crop,"hint":hint,"max_results":count}
+                "mode":mode,"providers":list(providers),"crop":crop,"hint":hint,"max_results":count}|value
     raise ContractError("invalid_operation")

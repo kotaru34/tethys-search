@@ -53,6 +53,14 @@ class LocalGateway:
                     return envelope("unsupported",error="provider_not_admitted")
                 grant=self.vault.grant(p,req["attachment_id"],"standard",req["mode"],req["providers"],req.get("crop"))
                 return envelope("ok")|{"consent_id":grant,"ttl_seconds":120,"one_use":True}
+            if action=="url_grant":
+                if set(req) not in ({"profile","url","mode","providers"},
+                                    {"profile","url","mode","providers","crop"}):
+                    raise ValueError("invalid_fields")
+                if not admitted_visual(req["mode"],req["providers"]):
+                    return envelope("unsupported",error="provider_not_admitted")
+                grant=self.vault.grant_url(p,req["url"],"standard",req["mode"],req["providers"],req.get("crop"))
+                return envelope("ok")|{"consent_id":grant,"ttl_seconds":120,"one_use":True}
             if action=="attachment_remove":
                 if set(req)!={"profile","attachment_id"}:
                     raise ValueError("invalid_fields")

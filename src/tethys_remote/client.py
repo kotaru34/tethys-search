@@ -14,7 +14,7 @@ MAX_REPLY=256*1024
 MAX_INPUT=8*1024*1024
 ROLE={"model":("c008-model","/v1/tool",65536,("execute",)),
       "consent":("c008-consent","/v1/consent",12*1024*1024,
-                 ("attachment_add","attachment_grant","attachment_remove"))}
+                 ("attachment_add","attachment_grant","attachment_remove","url_grant"))}
 PRIVATE=tuple(ipaddress.IPv4Network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
 
 class RequestPacer:
@@ -134,6 +134,12 @@ class RemoteClient:
         if crop is not None:
             request["crop"]=crop
         return self.request(user,chat,"attachment_grant",request)
+
+    def grant_url(self,user,chat,url,mode,providers,crop=None):
+        request={"profile":"standard","url":url,"mode":mode,"providers":providers}
+        if crop is not None:
+            request["crop"]=crop
+        return self.request(user,chat,"url_grant",request)
 
     def remove_attachment(self,user,chat,attachment_id):
         return self.request(user,chat,"attachment_remove",{"profile":"standard","attachment_id":attachment_id})

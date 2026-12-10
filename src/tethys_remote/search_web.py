@@ -21,7 +21,7 @@ ALLOWED={
     "fetch":{"url","mode","max_chars","offset","section","refresh"},
     "quick_lookup":{"query","category","max_results","max_chars","fetch_top","language","refresh"},
     "pdf":set(),
-    "reverse_image":{"mode","hint","crop","max_results"},
+    "reverse_image":{"mode","hint","crop","max_results","url"},
 }
 
 TOOL={"type":"function","function":{"name":"search_web",
@@ -33,7 +33,7 @@ TOOL={"type":"function","function":{"name":"search_web",
         "language":{"type":"string","description":"Optional search language, e.g. auto, en, de, uk; not an answer-language instruction."},
         "category":{"type":"string","enum":list(CATEGORIES),"default":"standard"},
         "market":{"type":"string","enum":list(MARKETS),"description":"Optional only for Standard search; results are merchant references."},
-        "url":{"type":"string","maxLength":8192,"description":"Required for fetch."},
+        "url":{"type":"string","maxLength":8192,"description":"Required for fetch; alternatively a user-selected public HTTPS raster image URL for reverse_image, no query or credentials."},
         "mode":{"type":"string","enum":[*FETCH_MODES,*VISUAL_MODES],"description":"Fetch extraction mode or required reverse-image mode. artwork selects IQDB for illustrations; anime_scene selects trace.moe and does not accept a crop."},
         "hint":{"type":"string","maxLength":500,"description":"Visible descriptors for visual ranking, not a second query."},
         "crop":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":4,"maxItems":4,"description":"Optional [left,top,right,bottom] in thousandths after EXIF orientation."},
@@ -103,6 +103,8 @@ def prepare(args):
         if not string(r.get("url"),8192) or r.get("mode","documentation") not in FETCH_MODES:
             raise ValueError("invalid_url_or_mode")
     if op=="reverse_image":
+        if "url" in r and not string(r["url"],2048):
+            raise ValueError("invalid_url_or_mode")
         if r.get("mode") not in VISUAL_MODES:
             raise ValueError("invalid_visual_mode")
         if "hint" in r and not string(r["hint"],500,empty=True):
@@ -213,6 +215,26 @@ class SearchWeb:
             return result
         if self.consent is None:
             return error("attachment_client_not_configured","unavailable")
+        if op=="reverse_image" and "url" in request:
+            if attachment is not None or mime is not None:
+                return error("multiple_image_sources")
+            if allow_upload is not True:
+                return error("explicit_visual_consent_required","blocked")
+            count=request["max_results"]
+            providers=["trace.moe"] if request["mode"]=="anime_scene" else ["iqdb"] if request["mode"]=="artwork" else ["yandex_cbir"]
+            if request["mode"]=="artwork":
+                request["mode"]="visual_similarity"
+            grant=self._call(self.consent.grant_url,user,chat,request["url"],request["mode"],providers,request.get("crop"))
+            if grant["status"]!="ok":
+                return grant
+            cid=grant.get("consent_id")
+            if not isinstance(cid,str):
+                return error("consent_response","unavailable")
+            request.update(providers=providers,consent_id=cid,max_results=count if request["mode"]=="anime_scene" else min(20,count*2))
+            result=self._call(self.model.search_web,user,chat,request)
+            if request["mode"]=="anime_scene" and isinstance(result.get("matches"),list):
+                return result|{"matches":result["matches"][:count]}
+            return compact(result,request,count)
         if type(attachment) is not bytes or not 1<=len(attachment)<=MAX_INPUT:
             return error("attachment_required")
         if op=="pdf":

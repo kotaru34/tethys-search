@@ -1,0 +1,5 @@
+# C006/C008 — public image URL candidate
+
+The accepted root operator already implements fetch_public_image with C005 pinned destination resolution, strict HTTPS, no query/credentials/literal/IPv6/onion, no redirect, 2 MiB response cap and raster MIME validation. Reuse this rather than sending the original URL to a visual search provider. A new one-use URL grant binds SHA-256 of the normalized URL, user/chat, Standard profile, selected provider/mode/crop and 120 s TTL. URL grants share the attachment grant capacity; no raw URL retained in a grant, no network before model execute, no provider fallback. IQDB public URL path uses the same bounded acquisition and existing sanitizer. Existing attached-image and PDF flows unchanged. Native Open WebUI schema remains one function and 18 fields, using the existing url field for explicitly selected image URLs.
+
+Requires exact CI and coordinated Evidence, transport and native upgrade; old transport cannot admit url_grant. No live provider test or guest deployment yet. URLs with query strings/redirects and >2 MiB remain unsupported intentionally; file input is available for those images. No C009/C010 changes.

@@ -15,7 +15,7 @@ from tethys_evidence.gateway_wire import peer_uid,exchange,unique_pairs,bad_cons
 GATEWAY="/run/tethys-c008/gateway.sock"
 ROLES={"model":("tethys-c008-model","/v1/tool",65536,("execute",)),
        "consent":("tethys-c008-consent","/v1/consent",12*1024*1024,
-                  ("attachment_add","attachment_grant","attachment_remove"))}
+                  ("attachment_add","attachment_grant","attachment_remove","url_grant"))}
 MAX_REPLY=256*1024
 MAX_HEADER=16384
 TOKEN=re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")

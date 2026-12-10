@@ -1,6 +1,6 @@
 """Privileged local broker. Only a trusted gateway UID may use this protocol.
 The gateway is a trusted consent enforcement component, not an adversarial
-sandbox. No raw operator commands, URL uploads, arbitrary files or shell.
+sandbox. No raw operator commands, arbitrary files or shell; public image URL input is bounded and acquired through C005.
 """
 import base64
 import binascii
@@ -12,7 +12,7 @@ import signal
 import stat
 import subprocess as sp
 
-from .gateway_contract import AttachmentVault,Principal,plan,valid_crop,admitted_visual
+from .gateway_contract import AttachmentVault,Principal,plan,valid_crop,admitted_visual,public_image_url
 from .gateway_dispatch import backend_request
 from .gateway_wire import MAX_REPLY
 from .attachments import MAX_INPUT
@@ -49,18 +49,26 @@ def validate_backend(row):
         require(set(row)=={"operation","data_b64"})
         attachment_data(row["data_b64"])
     elif op=="reverse_image":
-        require(set(row)=={"operation","profile","provider","api_key","consent","data_b64"}
+        source="url" if "url" in row else "data_b64"
+        require(set(row)=={"operation","profile","provider","api_key","consent",source}
                 and row["profile"]=="standard" and row["provider"]=="trace.moe"
                 and row["api_key"] is None and row["consent"] is True)
-        attachment_data(row["data_b64"])
+        if source=="url":
+            require(public_image_url(row["url"])==row["url"])
+        else:
+            attachment_data(row["data_b64"])
     elif op=="visual_search":
-        require(set(row)=={"operation","profile","providers","consent","mode","data_b64","crop","hint","max_results"}
+        source="url" if "url" in row else "data_b64"
+        require(set(row)=={"operation","profile","providers","consent","mode",source,"crop","hint","max_results"}
                 and row["profile"]=="standard" and admitted_visual(row["mode"],row["providers"])
                 and row["consent"] is True and row["mode"] in MODES
                 and isinstance(row["hint"],str) and len(row["hint"])<=500
                 and type(row["max_results"]) is int and 1<=row["max_results"]<=20)
         valid_crop(row["crop"])
-        attachment_data(row["data_b64"])
+        if source=="url":
+            require(public_image_url(row["url"])==row["url"])
+        else:
+            attachment_data(row["data_b64"])
     else:
         require(False)
     return row
