@@ -38,7 +38,7 @@ def document_metadata(soup,url,profile):
     assets=[]
     seen=set()
     def add(raw,source,alt=""):
-        if len(assets)>=MAX_ASSETS or not isinstance(raw,str) or not 1<=len(raw)<=2048:
+        if len(assets)>=MAX_ASSETS or not isinstance(raw,str) or not 1<=len(raw)<=2048 or not raw.strip():
             return
         ref=safe_link(raw.strip(),url,profile)
         if not ref or ref in seen or blocked(ref,"other"):
@@ -66,7 +66,10 @@ def document_metadata(soup,url,profile):
         if key in ("og:image","og:image:url","og:image:secure_url","twitter:image","twitter:image:src"):
             add(node.get("content"),key.replace(":","_"))
     root=soup.select_one("main,article,[role=main]") or soup.body or soup
-    for node in root.select("img,picture source")[:128]:
+    nodes=root.select("img,picture source",limit=128)
+    if len(nodes)<128:
+        nodes+= (soup.body or soup).select("img,picture source",limit=128)
+    for node in nodes:
         if node.find_parent(["nav","footer","aside","form"]):
             continue
         alt=node.get("alt","")
