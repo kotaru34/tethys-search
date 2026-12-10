@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Compile candidate
-        run: /usr/bin/python3 -m compileall -q src/tethys_evidence src/tethys_remote tests/evidence scripts/c006_c007.py scripts/c006_c007_smoke.py scripts/c006_c007_fixture.py scripts/c006_c007_visual_smoke.py scripts/c006_c007_gateway_fixture.py scripts/c006_c007_gateway_install.py scripts/c006_c007_gateway_install_fixture.py scripts/c006_c007_remote_fixture.py scripts/c006_c007_remote_inspect.py scripts/c006_c007_remote_install.py scripts/c006_c007_remote_install_fixture.py scripts/c006_c007_remote_client_smoke.py scripts/c006_c007_ai_accept.py scripts/c006_c007_ai_inventory.py scripts/c006_c007_q14_migrate.py scripts/c006_c007_q15_batch.py
+        run: /usr/bin/python3 -m compileall -q src/tethys_evidence src/tethys_remote tests/evidence scripts/c006_c007.py scripts/c006_c007_smoke.py scripts/c006_c007_fixture.py scripts/c006_c007_visual_smoke.py scripts/c006_c007_gateway_fixture.py scripts/c006_c007_gateway_install.py scripts/c006_c007_gateway_install_fixture.py scripts/c006_c007_remote_fixture.py scripts/c006_c007_remote_inspect.py scripts/c006_c007_remote_install.py scripts/c006_c007_remote_install_fixture.py scripts/c006_c007_remote_client_smoke.py scripts/c006_c007_ai_accept.py scripts/c006_c007_ai_inventory.py scripts/c006_c007_q14_migrate.py scripts/c006_c007_q15_batch.py scripts/c006_c007_q16_migrate.py
       - name: Install candidate parser dependencies (CI only)
         run: |
           sudo apt-get update
