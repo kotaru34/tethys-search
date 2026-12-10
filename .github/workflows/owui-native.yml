@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - name: Install pinned editor formatter for exact-format regression
+        run: python3 -m pip install black==26.5.1
       - name: Compile and run adapter/install regression
         run: |
           python3 -m compileall -q deploy/open-webui scripts/build_owui_tool.py scripts/c006_c007_owui_*.py tests/evidence/test_owui_*.py

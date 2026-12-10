@@ -42,3 +42,17 @@ class HistoricalCatalogTests(unittest.TestCase):
         self.assertIn(u.digest(normalized),result)
         self.assertIn(u.digest(normalized+"\n"),result)
         self.assertNotIn(u.digest(normalized+"\n# local edit\n"),result)
+
+class EditorFormatTests(unittest.TestCase):
+    def test_exact_pinned_editor_format_only(self):
+        try:
+            import black
+        except ImportError:
+            self.skipTest("pinned formatter CI step")
+        prior={"revision":"b7003c134e6ac0da90e993f277ce5267d166c4cd","source":"def example():\n    return( 1+2 )\n"}
+        want=black.format_str(prior["source"],mode=black.Mode())
+        hashes=u.formatted_prior_hashes(prior,lambda x:x)
+        self.assertIn(u.digest(want),hashes)
+        self.assertNotIn(u.digest(want.replace("1 + 2","1 + 3")),hashes)
+        with self.assertRaises(ValueError):
+            u.formatted_prior_hashes(prior|{"revision":"a"*40},lambda x:x)

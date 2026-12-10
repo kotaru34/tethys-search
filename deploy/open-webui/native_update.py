@@ -49,6 +49,18 @@ def load_private(path):
         need(stat.S_ISREG(st.st_mode) and st.st_uid==os.geteuid() and stat.S_IMODE(st.st_mode)==0o600 and st.st_size<1024*1024,"backup_permissions")
         return json.load(stream)
 
+def formatted_prior_hashes(prior,replace_imports):
+    # The pinned Open WebUI ToolkitEditor automatically formats Python
+    # via /utils/code/format (black.format_str with default Mode) on save.
+    # Reproduce that exact transformation on the known Git source, never
+    # normalize an unknown live source or discard actual semantic changes.
+    import black
+    need(prior["revision"]=="b7003c134e6ac0da90e993f277ce5267d166c4cd","invalid_formatted_prior_pin")
+    source=prior["source"]
+    need(isinstance(source,str) and len(source)<=256*1024,"formatted_prior_budget")
+    formatted=replace_imports(black.format_str(source,mode=black.Mode()))
+    return {digest(v):prior["revision"] for v in (formatted,formatted.rstrip("\n"),formatted.rstrip("\n")+"\n")}
+
 def exact_schema(specs):
     if len(specs)!=1 or specs[0].get("name")!="search_web":
         return False
@@ -70,6 +82,8 @@ async def main(payload,report):
     code=replace_imports(payload["code"])
     known=payload["known_sources"]
     need(isinstance(known,dict) and 1<=len(known)<=123 and all(re.fullmatch(r"[a-f0-9]{64}",k) and re.fullmatch(r"[a-f0-9]{40}",v) for k,v in known.items()),"invalid_historical_catalog")
+    formatted=formatted_prior_hashes(payload["formatted_prior"],replace_imports)
+    known=known|formatted
     current=await registry.get_tool_by_id(TOOL_ID)
     need(current is not None and current.is_active and isinstance(current.content,str),"existing_tool_required")
     old_pin=known.get(digest(current.content))
@@ -79,6 +93,7 @@ async def main(payload,report):
     report["historical_sources_checked"]=len(known)
     if old_pin:
         report["matched_previous_revision"]=old_pin
+        report["matched_editor_format"]=digest(current.content) in formatted
     need(old_pin is not None or current.content==code,"existing_tool_source_drift")
     module,frontmatter,source_module=await load_tool_module_by_id(TOOL_ID,content=code)
     specs=get_tool_specs(module)

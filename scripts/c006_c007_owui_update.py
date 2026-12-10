@@ -84,7 +84,7 @@ def main():
         code,_=build()
         known=historical_hashes()
         payload={"action":args.action,"revision":args.revision,"code":code,
-                 "known_sources":known,"smoke":smoke_source()}
+                 "known_sources":known,"formatted_prior":{"revision":OLD,"source":historical_source(OLD)},"smoke":smoke_source()}
         raw=json.dumps(payload,ensure_ascii=False,separators=(",",":")).encode()
         need(len(raw)<=512*1024,"payload_budget")
         p=sp.run(["docker","inspect","open-webui"],capture_output=True,timeout=20)
