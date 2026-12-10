@@ -1,3 +1,33 @@
+# C008Q13 — candidate CI accepted; guest comparison next
+
+Exact tested pin `f30953bc0ba60d970faf5446f6d81c048065ab60`.
+All five CI workflows passed: [Offline](https://github.com/kotaru34/tethys-search/actions/runs/48601653548),
+[Quality](https://github.com/kotaru34/tethys-search/actions/runs/48601653822),
+[Evidence](https://github.com/kotaru34/tethys-search/actions/runs/48601653605),
+[Native](https://github.com/kotaru34/tethys-search/actions/runs/48601653655),
+[Toolkit](https://github.com/kotaru34/tethys-search/actions/runs/48601653523).
+CI is not live provider acceptance. Operator next action, on Search VM:
+
+```bash
+cd /opt/tethys-search-q &&
+REV=f30953bc0ba60d970faf5446f6d81c048065ab60 &&
+sudo git fetch origin q13-fast-lookup &&
+sudo git checkout --detach "$REV" &&
+test "$(sudo git rev-parse HEAD)" = "$REV" &&
+sudo python3 -B scripts/c006_c007_q13_batch.py --revision "$REV" --public-visual
+```
+
+This updates only the separate candidate checkout, compares four fixed
+public lookup cases on the existing approved Standard endpoint, and
+probes IQDB and Lens using existing public fixtures. No production
+checkout/config/service update, no user attachments, no promotion.
+Review compact JSON receipt (including failed/blocked provider results)
+before deciding provider admission or performance claims. Q12/C005
+coordinated migration remains pending. Documentation-only checkpoint
+does not replace the exact tested code pin.
+
+## Prior checkpoint
+
 # C008Q13 — fast lookup and visual lead candidate; no production mutation
 
 Date: 2026-12-10 Europe/Berlin. New Q13 branch contains fast lookup,
