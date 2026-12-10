@@ -1,5 +1,7 @@
 # Tethys Search
 
+**C003–C008 completion candidate:** [CSE diagnosis](docs/c003-cse-diagnostics.md), [public image URL](docs/c006-url-visual.md), [family visual page](docs/c006-family-visual.md). Based on accepted Q20; not deployed.
+
 Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
 
 **Status:** Q10 Standard production promoted and accepted at b1d4aed; browser text/image/video manually tested by operator. CSE, DDG, Seznam, Yahoo, image and video pools active; local/TLS C008, Web Fetch, Quick Lookup and PDF accepted. [C008OW native Open WebUI Tool](docs/c008-open-webui-native.md) is the primary Yuki integration; all three exact-pin CI workflows passed, actual Open WebUI container smoke and UI registration are pending. The historical C008Y shell setup is superseded. [Q11 candidate](docs/q11-research-candidate.md) passed its three exact-pin CI workflows but is not deployed. Private/Tor external acceptance, Lens and browser visual upload/privacy remain pending. See [CHECKPOINT.md](CHECKPOINT.md).

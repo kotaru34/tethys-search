@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tethys Search · Reverse image</title><link rel="stylesheet" href="/reverse-image.css"><script defer src="/reverse-image.js"></script></head>
+<body><main><nav><a href="/">Tethys Search</a><span> / Reverse image</span></nav>
+<h1>Reverse image search</h1><p>Search a local photo or a public HTTPS image. Your selected provider receives a sanitized image; results are references, not verified identities.</p>
+<form id="visual"><fieldset><legend>Image source</legend><label>Choose a JPEG, PNG or WebP (up to 8 MiB)<input id="file" type="file" accept="image/jpeg,image/png,image/webp"></label><label>Or enter a direct public HTTPS image URL (no query or credentials)<input id="url" type="url" maxlength="2048" placeholder="https://example.org/photo.jpg"></label></fieldset>
+<label>Search type<select id="mode"><option value="visual_similarity:yandex_cbir">Visually similar · Yandex</option><option value="duplicate:yandex_cbir">Image sources · Yandex</option><option value="product:yandex_cbir">Product references · Yandex</option><option value="visual_similarity:iqdb">Artwork · IQDB</option><option value="anime_scene:trace.moe">Anime scene · trace.moe</option></select></label>
+<label>Optional visible description<input id="hint" type="text" maxlength="500"></label><button id="submit" type="submit">Search with selected provider</button></form>
+<p id="status" role="status" aria-live="polite"></p><ol id="results"></ol><p>Result links open only when clicked. External images are not loaded automatically on this page.</p></main></body></html>

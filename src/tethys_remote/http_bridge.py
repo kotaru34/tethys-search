@@ -11,6 +11,7 @@ import sys
 import time
 
 from tethys_evidence.gateway_wire import peer_uid,exchange,unique_pairs,bad_constant
+from .family_visual import FAMILY_PATHS,FAMILY_HEADER,family_request
 
 GATEWAY="/run/tethys-c008/gateway.sock"
 ROLES={"model":("tethys-c008-model","/v1/tool",65536,("execute",)),
@@ -55,7 +56,8 @@ def read_request(conn,role):
         raise HttpError(400,"invalid_request_line")
     if start[0]!=b"POST":
         raise HttpError(405,"method_denied")
-    if start[1]!=path.encode("ascii"):
+    family=start[1]==FAMILY_PATHS[role].encode("ascii")
+    if start[1]!=path.encode("ascii") and not family:
         raise HttpError(404,"path_denied")
     headers={}
     for line in lines:
@@ -87,6 +89,13 @@ def read_request(conn,role):
         row=json.loads(body.decode("utf-8"),object_pairs_hook=unique_pairs,parse_constant=bad_constant)
     except (ValueError,UnicodeError,RecursionError):
         raise HttpError(400,"invalid_json") from None
+    if family:
+        try:
+            return family_request(role,headers,row)
+        except (ValueError,TypeError,KeyError):
+            raise HttpError(403,"family_request_denied") from None
+    if FAMILY_HEADER in headers:
+        raise HttpError(400,"header_denied")
     if not isinstance(row,dict) or set(row)!={"action","user","chat","request"} or not isinstance(row["request"],dict):
         raise HttpError(400,"invalid_envelope")
     if row["action"] not in actions:

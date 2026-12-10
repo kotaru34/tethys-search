@@ -14,11 +14,12 @@ import tempfile
 import time
 import http.client
 import base64
+import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src"))
 import c003_config
-from tethys_remote.ingress import extend_config,AUTH_DIR,RUN
+from tethys_remote.ingress import extend_config,family_visual_config,FAMILY_ROOT,AUTH_DIR,RUN
 from tethys_remote.http_bridge import handle
 from tethys_remote.client import RemoteClient
 from unittest.mock import patch
@@ -38,7 +39,7 @@ def require(ok,code):
         raise RuntimeError(code)
 
 def mock_backend(role,row):
-    return {"status":"ok","fixture_role":role,"fixture_action":row["action"]}
+    return {"status":"ok","fixture_role":role,"fixture_action":row["action"],"fixture_user":row["user"]}
 
 def server(path,role,nginx_uid,gid):
     listener=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
@@ -85,6 +86,12 @@ def main():
                 p.chmod(0o640)
             base=c003_config.nginx_config(IP,EDGE,"family.example.org",SOURCE)
             candidate=extend_config(base,base,IP)
+            candidate=family_visual_config(candidate,candidate,"family.example.org")
+            shutil.copytree(ROOT/"deploy/family-visual",d/"family-visual")
+            (d/"family-visual").chmod(0o755)
+            for asset in (d/"family-visual").iterdir():
+                asset.chmod(0o644)
+            candidate=candidate.replace(FAMILY_ROOT,str(d/"family-visual"))
             # Replace only fixed fixture filesystem prefixes, not route policy.
             for path in (c003_config.STATE,c003_config.AUTH_RUNTIME,"/var/lib/tethys-search/ingress",AUTH_DIR,RUN):
                 candidate=candidate.replace(path,str(d))
@@ -124,7 +131,39 @@ def main():
                     return r.status,r.read(262144)
                 finally:
                     conn.close()
+            def family_call(path,*,row=None,origin="https://family.example.org",role="family",extra=None):
+                user={"family":"family1","model":"c008-model"}[role]
+                auth=base64.b64encode((user+":"+passwords[role]).encode()).decode()
+                headers={"Host":"family.example.org","Authorization":"Basic "+auth}
+                if origin is not None:
+                    headers["Origin"]=origin
+                if row is not None:
+                    headers["Content-Type"]="application/json"
+                headers.update(extra or {})
+                conn=http.client.HTTPSConnection(IP,18443,timeout=10,context=ctx,source_address=("127.0.0.1",0))
+                try:
+                    conn.request("GET" if row is None else "POST",path,body=json.dumps(row).encode() if row is not None else None,headers=headers)
+                    r=conn.getresponse()
+                    return r.status,r.read(262144),r.getheader("Content-Security-Policy",""),r.getheader("Cache-Control","")
+                finally:
+                    conn.close()
             checks={}
+            code,body,csp,cache=family_call("/reverse-image")
+            checks["family_visual_page"]=code==200 and b"Reverse image search" in body and "img-src 'none'" in csp and cache=="no-store"
+            checks["family_visual_assets"]=all(family_call(p)[0]==200 for p in ("/reverse-image.js","/reverse-image.css"))
+            visual={"action":"url_grant","session":"a"*32,"request":{"profile":"standard","mode":"visual_similarity","providers":["yandex_cbir"],"url":"https://example.org/image.jpg"}}
+            checks["family_cross_origin_denied"]=family_call("/reverse-image/consent",row=visual,origin="https://evil.example.org")[0]==403
+            checks["family_missing_origin_denied"]=family_call("/reverse-image/consent",row=visual,origin=None)[0]==403
+            checks["family_model_credential_denied"]=family_call("/reverse-image/consent",row=visual,role="model")[0]==401
+            code,body,_,_=family_call("/reverse-image/consent",row=visual,extra={"X-Tethys-Family-User":"forged"})
+            from tethys_remote.family_visual import family_request,FAMILY_HEADER
+            expected=family_request("consent",{FAMILY_HEADER:b"family1"},visual)["user"]
+            checks["family_identity_from_nginx"]=code==200 and json.loads(body)["fixture_user"]==expected
+            denied=visual|{"action":"execute","request":{"profile":"standard","operation":"search","query":"fixture"}}
+            checks["family_general_api_denied"]=family_call("/reverse-image/search",row=denied)[0]==403
+            search=visual|{"action":"execute","request":visual["request"]|{"operation":"reverse_image","consent_id":"grant_fixture"}}
+            code,body,_,_=family_call("/reverse-image/search",row=search)
+            checks["family_visual_route"]=code==200 and json.loads(body)["fixture_role"]=="model" and json.loads(body)["fixture_user"]==expected
             # Test denials before successes: nginx's per-account and global
             # request budgets are deliberately retained in the fixture.
             checks["model_not_consent"]=call("/v1/consent","model")[0]==401

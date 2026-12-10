@@ -157,6 +157,13 @@ def extended_production_settings(video_engines=()):
     cfg["use_default_settings"]["engines"]["keep_only"]=list(rows)
     return cfg
 
+def family_visual_settings(video_engines=()):
+    # Pinned simple/base.html renders brand.custom.links in the native footer.
+    # Optional variant is applied only alongside reviewed family ingress.
+    cfg=extended_production_settings(video_engines)
+    cfg["brand"]={"custom":{"links":{"Reverse image search":"/reverse-image"}}}
+    return cfg
+
 def extended_memberships(config):
     rows={r["name"]:r for r in config["engines"] if isinstance(r,dict) and isinstance(r.get("name"),str)}
     return {cat:sorted(n for n,r in rows.items() if r.get("enabled") is True and cat in r.get("categories",[]))
@@ -172,7 +179,7 @@ def installed_video_pool(config):
             and r.get("name") in VIDEO_EXPERIMENTS and r.get("disabled") is False]
     # Compare exactly the generated configuration, so the operator does not
     # accidentally adopt a hand-edited/unreviewed pool.
-    if config not in (production_settings(extras),extended_production_settings(extras)):
+    if config not in (production_settings(extras),extended_production_settings(extras),family_visual_settings(extras)):
         raise ValueError("invalid_installed_settings")
     return POOLS["video"]+tuple(extras)
 
@@ -180,6 +187,6 @@ def installed_extended_pool(config,category):
     if category not in EXTENDED_POOLS:
         raise ValueError("invalid_category")
     extras=installed_video_pool(config)[1:]
-    if config!=extended_production_settings(extras):
+    if config not in (extended_production_settings(extras),family_visual_settings(extras)):
         raise ValueError("extended_settings_not_admitted")
     return EXTENDED_POOLS[category]

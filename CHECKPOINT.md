@@ -1,3 +1,9 @@
+# C003–C008 product completion candidate — URL and family browser visual search
+
+2026-12-10: CSE health/diagnostics, consent-bound public image URL input, native URL integration and authenticated same-origin family reverse-image page with native footer link variant. No live mutation. Exact CI and coordinated Evidence/transport/settings/native upgrade required. See docs/c003-cse-diagnostics.md, docs/c006-url-visual.md, docs/c006-family-visual.md. C009/C010 not advanced.
+
+## Prior checkpoint
+
 # C003–C008 product completion candidate (CSE diagnosis)
 
 2026-12-10: branch based on accepted Q20; structured engine failure and read-only Google CSE diagnostics. No guest mutation. See docs/c003-cse-diagnostics.md. C009/C010 intentionally not advanced.
