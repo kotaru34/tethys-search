@@ -17,3 +17,6 @@ at least two expected sources, aggregate >=10% JSON reduction on qualified
 fixtures, preserved numeric contrast and single-term ambiguity, unchanged
 production. The candidate is not deployed; all exact-pin CI and live trial
 must pass before promotion.
+
+## Authenticated paired trial and live acceptance
+Sentinel #143 Search sequence 4: all nine checks true, exact Q19R versus Q20 on same provider responses. No blocked engines observed. JSON chars (baseline→candidate): Kirby 2008→2008, FRRouting 2044→1216, Ada Lovelace German 2047→1240, FreeBSD 2096→1377, Mercury 1787→1787. Qualified aggregate 8195→5841 (-28.7%); not tokenizer measurement. FRRouting and German expected targets rank 1 unchanged; Kirby and FreeBSD expected targets absent for both. Mercury ambiguity and five passages preserved. No numeric disagreement observed in live corpus; synthetic regression verifies retention. Search stage 989–1744 ms, not paired latency speedup. Sequence 5 production exact 79bc529, 13 local and 14 TLS checks true, real OCR and operator preflight, fast lookup 1269 ms and cache initial 874 ms, same evidence/remaining119s/unchanged quota. Fetch origin TTL0 no phantom continuation. Preserve Q20 backup. Native update still pending on Core.

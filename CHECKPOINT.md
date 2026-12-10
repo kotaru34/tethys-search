@@ -1,3 +1,13 @@
+# C008Q20 — production accepted; C009Q21 and native editor-format update pending
+
+2026-12-10, authenticated Sentinel issue #143 Search sequence 5 exit 0. Accepted Evidence `79bc5297caf1f2a5d30fef01f11b875c846bd562`, C005 `2033cf64f69c7539de44d2ae2ffe95d45263629e`, Transport `317d8e3afda30cc84d63066b1d4da2f4bd2940d7`. Three exact-pin CI green; paired live trial 9/9, production local 13/13, TLS 14/14. Qualified fixture JSON 8195→5841 chars (-28.7%), no observed target rank regression; character and software expected targets absent in both rankers. Production quick preview 1269/874 ms, cache hit TTL119 and unchanged quota, OCR passed. No SearXNG/config/transport changes. See docs/q20-compact-lookup.md.
+
+Core issue #143: running container and v0.13.4 verified; two inspections refused source drift (raw history catalog 28 hashes), no DB mutation. Upstream ToolkitEditor saves through Black; prior operator pasted old native tool. Exact editor-format matching candidate `ee435482444eb14226c50f92f4c52437189a5de4` on q19-native-upgrade passed Native and Offline CI. Core sequence 8 sudo denied before fetch, so exact match and live update still pending. Renew operator-managed access before proceeding; no retry of old source-matching candidates. Native source version unchanged.
+
+Q21 candidate `6389146d93d79066271b0cc22fe98c4d796194dd` on q21-resilience-audit: read-only migration backup integrity and scratch restore, one warm lookup plus 12 cached calls at concurrency four. Quality/Offline CI green, Evidence final install/rollback fixture pending at time of record. Require exact green CI before guest execution. This checkpoint is documentation-only, not deployable revision.
+
+## Prior checkpoint
+
 # C008Q19 — lookup relevance candidate; Q17 production confirmed
 
 Sentinel #142 Search sequence 1 confirmed production Evidence `58483368b8017d904488730ffca68edf3618bc1f`. Core relay sequence 1 failed sudo authentication; no Core mutation. Q19 candidate adds source-role ranking, minimal query instruction, Seznam fast-pool candidate and cache telemetry/longer conversation TTL. See docs/q19-lookup-relevance.md. No production deployment. Require exact-pin CI and guest trial.
