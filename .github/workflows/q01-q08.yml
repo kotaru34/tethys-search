@@ -1,12 +1,13 @@
 name: Q01-Q08 search quality candidate
 on:
   push:
-    branches: [c006-c007-evidence, q13-fast-lookup, q14-coordinated-retrieval, q15-post-retrieval, q16-artwork-lookup, q17-extended-categories, q19-lookup-relevance, q20-compact-lookup]
+    branches: [c006-c007-evidence, q13-fast-lookup, q14-coordinated-retrieval, q15-post-retrieval, q16-artwork-lookup, q17-extended-categories, q19-lookup-relevance, q20-compact-lookup, c003-c008-product-completion]
     paths:
       - 'src/tethys_quality/**'
       - 'src/tethys_evidence/lens.py'
       - 'src/tethys_evidence/visual_transport.py'
       - 'tests/evidence/test_q*.py'
+      - 'tests/evidence/test_product_*.py'
       - 'scripts/c006_c007_q_*.py'
       - 'deploy/searxng/compose.yml'
       - '.github/workflows/q01-q08.yml'

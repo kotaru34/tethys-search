@@ -1,7 +1,7 @@
 name: C006-C007 evidence candidate
 on:
   push:
-    branches: [c006-c007-evidence, q13-fast-lookup, q14-coordinated-retrieval, q15-post-retrieval, q16-artwork-lookup, q17-extended-categories, q19-lookup-relevance, q20-compact-lookup]
+    branches: [c006-c007-evidence, q13-fast-lookup, q14-coordinated-retrieval, q15-post-retrieval, q16-artwork-lookup, q17-extended-categories, q19-lookup-relevance, q20-compact-lookup, c003-c008-product-completion]
     paths:
       - 'src/tethys_evidence/**'
       - 'src/tethys_remote/**'
@@ -9,6 +9,8 @@ on:
       - 'scripts/c006_c007*.py'
       - 'deploy/c008/**'
       - 'deploy/c008-remote/**'
+      - 'deploy/family-visual/**'
+      - 'src/tethys_quality/**'
       - '.github/workflows/c006-c007-evidence.yml'
   pull_request:
     paths:
@@ -18,6 +20,8 @@ on:
       - 'scripts/c006_c007*.py'
       - 'deploy/c008/**'
       - 'deploy/c008-remote/**'
+      - 'deploy/family-visual/**'
+      - 'src/tethys_quality/**'
       - '.github/workflows/c006-c007-evidence.yml'
   workflow_dispatch:
 permissions:
