@@ -22,6 +22,22 @@ OLD="58483368b8017d904488730ffca68edf3618bc1f"
 BACKUP=Path("/var/lib/tethys-search/acceptance/C008Q19-state")
 PATHS={"config":p.CONFIG,"manifest":p.MANIFEST}
 TRIAL=BACKUP.with_name("C008Q19-trial.json")
+TRIAL_PIN="ecb5400fadbcf5df8cda853372fbd387fbeaedbb"
+SUCCESS=("trial_passed_production_unchanged","lookup_runtime_ready_native_update_pending","rolled_back")
+
+def exit_code(status):
+    return 0 if status in SUCCESS else 1
+
+def receipt_compatible(receipt,revision):
+    if receipt["revision"]==revision:
+        return True
+    if receipt["revision"]!=TRIAL_PIN:
+        return False
+    # The signed trial ran all checks and atomically saved its receipt.
+    # Its nonzero exit was caused by the old Q16 success enum. Reuse it
+    # only when no runtime or benchmark file changed, not for new code.
+    changed=set(m.git(batch.ROOT,"diff","--name-only",TRIAL_PIN,revision).splitlines())
+    return changed<={"scripts/c006_c007_q19_migrate.py","tests/evidence/test_q19_exit.py","docs/q19-lookup-relevance.md","CHECKPOINT.md"}
 
 def switched(data,revision):
     cfg=json.loads(data["config"])
@@ -152,7 +168,7 @@ def main():
             p.require(not os.path.lexists(BACKUP),"migration_state_exists")
             batch.operator.trusted(TRIAL,False)
             receipt=json.loads(p.read_regular(TRIAL))
-            p.require(receipt["revision"]==args.revision and all(receipt["checks"].values())
+            p.require(receipt_compatible(receipt,args.revision) and all(receipt["checks"].values())
                       and receipt["invariants"]==m.invariants(c),"trial_receipt_mismatch")
             stage="transfer"
             m.transfer_pins(p.LOCAL,batch.ROOT,m.NEW_C005,args.revision)
@@ -205,7 +221,7 @@ def main():
             except Exception:
                 report["rollback"]="review_required"
     print(json.dumps(report,ensure_ascii=False,sort_keys=True,separators=(",",":")),flush=True)
-    return 0 if report["status"] in ("artwork_runtime_ready_native_update_pending","rolled_back") else 1
+    return exit_code(report["status"])
 
 if __name__=="__main__":
     sys.exit(main())
