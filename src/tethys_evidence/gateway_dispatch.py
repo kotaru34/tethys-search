@@ -6,11 +6,13 @@ import base64
 from collections import deque
 from datetime import datetime,timezone
 import json
+import math
 import threading
 import time
 
 from .gateway_contract import AttachmentVault,ContractError,Principal,plan
 from tethys_quality.policy import fields as search_fields
+from .gateway_cache import ReadingCache,TTL,SNAPSHOT_CHARS,cache_key,cacheable,document_window
 
 MAX_RESPONSE=256*1024
 WINDOW=60
@@ -21,10 +23,10 @@ STATUS=("ok","partial","no_results","insufficient","ambiguous","conflicting","bl
 # The public-facing projection excludes HTTP traces, credentials, raw
 # provider payloads, byte fields and operator details.
 PUBLIC_FIELDS={
-    "search_live":("results","category","language","ranking","candidate_count","returned_count","foreign_rows","unresponsive_engines","errors","engines_returned","market","outside_market_rows","result_kind","availability_verified","identity_verified","video_page_references"),
+    "search_live":("results","category","language","ranking","candidate_count","returned_count","foreign_rows","unresponsive_engines","errors","engines_returned","market","outside_market_rows","result_kind","availability_verified","identity_verified","video_page_references","video_scope","weak_video_rows"),
     "quick_lookup_live":("language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
     "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","warnings","redirects"),
-    "pdf_text":("pages","page_count","truncated","text_chars"),
+    "pdf_text":("pages","page_count","truncated","text_chars","chars","ocr_performed","ocr_required","text_layer","empty_text_pages","pages_examined"),
     "reverse_image":("provider","matches","http_status"),
     "visual_search":("mode","matches","source_evidence","image_hints","identity_verified","score_semantics","providers"),
 }
@@ -42,9 +44,9 @@ def backend_request(p):
     op=p["operation"]
     if op in ("search","quick_lookup"):
         search_fields(p["query"],p["category"],p.get("language","auto"),p.get("market"))
-        return dict(p,operation="search_live" if op=="search" else "quick_lookup_live")
+        return dict({k:v for k,v in p.items() if k!="refresh"},operation="search_live" if op=="search" else "quick_lookup_live")
     if op=="fetch":
-        return dict(p,operation="fetch_live")
+        return dict({k:v for k,v in p.items() if k not in ("refresh","offset","section")},operation="fetch_live")
     if op=="pdf_text":
         return {"operation":"pdf_text","data_b64":base64.b64encode(p["data"]).decode("ascii")}
     if op=="reverse_image":
@@ -76,7 +78,7 @@ def public_value(value,depth=0):
                 if isinstance(k,str) and k.casefold() not in FORBIDDEN_KEYS}
     raise ValueError("response_type")
 
-def public_response(op,result,limit=None):
+def public_response(op,result,limit=None,*,snapshot=False):
     if not isinstance(result,dict) or result.get("status") not in STATUS:
         raise ValueError("backend_response")
     if result.get("profile","standard")!="standard":
@@ -111,7 +113,9 @@ def public_response(op,result,limit=None):
     if status not in ("ok","partial","no_results","insufficient","ambiguous","conflicting"):
         # Never pass free-form backend errors from untrusted providers.
         out["error"]="backend_"+status
-    if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>MAX_RESPONSE:
+    if op=="pdf_text" and result.get("status")=="insufficient" and result.get("text_layer")=="none":
+        out["error"]="no_text_layer"
+    if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>(512*1024 if snapshot else MAX_RESPONSE):
         raise ValueError("response_budget")
     return out
 
@@ -126,15 +130,33 @@ class Gateway:
         self.lock=threading.Lock()
         self.global_times=deque()
         self.principals={}
+        self.cache=ReadingCache(clock)
+
+    def _prune_budget(self,now):
+        for q in [self.global_times,*self.principals.values()]:
+            while q and q[0]<=now-WINDOW:
+                q.popleft()
+        self.principals={k:q for k,q in self.principals.items() if q}
+
+    def budget(self,principal):
+        now=self.clock()
+        with self.lock:
+            self._prune_budget(now)
+            q=self.principals.get(principal.user,())
+            remaining=min(PER_PRINCIPAL-len(q),GLOBAL-len(self.global_times))
+            waits=[]
+            if len(q)>=PER_PRINCIPAL:
+                waits.append(q[0]+WINDOW-now)
+            if len(self.global_times)>=GLOBAL:
+                waits.append(self.global_times[0]+WINDOW-now)
+            return {"remaining":max(0,remaining),"user_limit":PER_PRINCIPAL,
+                    "window_seconds":WINDOW,"retry_after_seconds":max(0,math.ceil(max(waits,default=0)))}
 
     def admit(self,principal):
         now=self.clock()
-        key=principal.user # user-wide, not bypassable by switching chats
+        key=principal.user
         with self.lock:
-            for q in [self.global_times,*self.principals.values()]:
-                while q and q[0]<=now-WINDOW:
-                    q.popleft()
-            self.principals={k:q for k,q in self.principals.items() if q}
+            self._prune_budget(now)
             if len(self.global_times)>=GLOBAL or (key not in self.principals and len(self.principals)>=MAX_PRINCIPALS):
                 return False
             q=self.principals.setdefault(key,deque())
@@ -148,27 +170,61 @@ class Gateway:
         if not isinstance(principal,Principal):
             return envelope("blocked",error="authentication_required")
         profile=row.get("profile") if isinstance(row,dict) else None
-        # A refused profile is never replaced by Standard.
         if profile not in principal.profiles or profile!="standard":
             return envelope("blocked",profile if profile in ("standard","private","tor") else None,"profile_not_admitted")
-        if not self.admit(principal):
-            return envelope("rate_limited",error="request_budget")
-        if not self.active.acquire(blocking=False):
-            return envelope("rate_limited",error="backend_busy")
-        try:
-            # Experimental providers stay out of the model-facing backend.
-            # Reject before the planner consumes an upload grant.
-            if row.get("operation")=="reverse_image" and row.get("providers") not in (["yandex_cbir"],["trace.moe"]):
-                return envelope("unsupported",error="provider_not_admitted")
+        def respond(out,hit=False):
+            out=dict(out)
+            out["budget"]=self.budget(principal)
+            out["cache_hit"]=hit
+            if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>MAX_RESPONSE:
+                return envelope("unavailable",error="response_budget")|{"budget":self.budget(principal),"cache_hit":hit}
+            return out
+        p=None
+        request=None
+        key=None
+        op=row.get("operation")
+        # Validate pure text requests before cache lookup and budget charge.
+        # Attachment grants are never consumed while checking the cache.
+        if op in TTL:
             try:
                 p=plan(row,principal,self.vault)
                 request=backend_request(p)
+                key=cache_key(principal,p)
             except (ContractError,ValueError,TypeError):
-                return envelope("invalid_request",error="request_denied")
+                return respond(envelope("invalid_request",error="request_denied"))
+            if not p.get("refresh"):
+                cached=self.cache.get(key)
+                if cached is not None:
+                    return respond(document_window(cached,p) if op=="fetch" else cached,True)
+                if op=="fetch" and p.get("offset"):
+                    return respond(envelope("insufficient",error="snapshot_expired"))
+        if not self.active.acquire(blocking=False):
+            return respond(envelope("rate_limited",error="backend_busy"))
+        try:
+            if row.get("operation")=="reverse_image" and row.get("providers") not in (["yandex_cbir"],["trace.moe"]):
+                return respond(envelope("unsupported",error="provider_not_admitted"))
+            if not self.admit(principal):
+                return respond(envelope("rate_limited",error="request_budget"))
+            if request is None:
+                try:
+                    p=plan(row,principal,self.vault)
+                    request=backend_request(p)
+                except (ContractError,ValueError,TypeError):
+                    return respond(envelope("invalid_request",error="request_denied"))
             try:
+                if key is not None and p.get("refresh"):
+                    self.cache.remove(key)
+                if op=="fetch":
+                    # Use one existing C005 bounded extraction, then page it.
+                    request["max_chars"]=SNAPSHOT_CHARS
                 result=self.backend(request)
-                return public_response(request["operation"],result,p.get("max_results"))
+                out=public_response(request["operation"],result,p.get("max_results"),snapshot=op=="fetch")
+                if key is not None and cacheable(op,out):
+                    self.cache.put(key,out,TTL[op])
+                if op=="fetch":
+                    out=document_window(out,p)
+                return respond(out)
             except Exception:
-                return envelope("unavailable",error="backend_failed")
+                return respond(envelope("unavailable",error="backend_failed"))
         finally:
             self.active.release()

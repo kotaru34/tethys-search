@@ -12,9 +12,9 @@ CATEGORIES=("standard","wiki","git","tech","image","video")
 FETCH_MODES=("auto","article","documentation","full","rendered")
 MARKETS=("aliexpress","amazon_de","ebay_de","ebay_com","kleinanzeigen")
 ALLOWED={
-    "search":{"query","category","market","max_results","language","max_chars"},
-    "fetch":{"url","mode","max_chars"},
-    "quick_lookup":{"query","category","max_results","max_chars","fetch_top","language"},
+    "search":{"query","category","market","max_results","language","max_chars","video_scope","refresh"},
+    "fetch":{"url","mode","max_chars","offset","section","refresh"},
+    "quick_lookup":{"query","category","max_results","max_chars","fetch_top","language","refresh"},
     "pdf":set(),
     "reverse_image":{"mode","hint","crop","max_results"},
 }
@@ -34,6 +34,10 @@ TOOL={"type":"function","function":{"name":"search_web",
         "crop":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":4,"maxItems":4,"description":"Optional [left,top,right,bottom] in thousandths after EXIF orientation."},
         "max_results":{"type":"integer","minimum":1,"maximum":20,"default":5},
         "max_chars":{"type":"integer","minimum":300,"maximum":48000,"description":"Search/fetch 1000–48000; quick_lookup 300–6000."},
+        "offset":{"type":"integer","minimum":0,"maximum":48000,"description":"Fetch continuation within the same cached snapshot."},
+        "section":{"type":"string","maxLength":200,"description":"Fetch a named Markdown heading; do not combine with offset."},
+        "refresh":{"type":"boolean","description":"Force a fresh text search/lookup/fetch instead of reusing a same-chat snapshot."},
+        "video_scope":{"type":"string","enum":["all","youtube","federated"],"description":"Video search only; default all."},
         "fetch_top":{"type":"integer","minimum":0,"maximum":2,"default":0,"description":"Only quick_lookup; 0 for fast snippets/structured evidence, 1–2 for source documents."}
     }}}}
 
@@ -58,6 +62,10 @@ def prepare(args):
     op=r["operation"]
     if not set(r)<=ALLOWED[op]|{"operation","profile"}:
         raise ValueError("unexpected_fields")
+    if "refresh" in r and type(r["refresh"]) is not bool:
+        raise ValueError("invalid_refresh")
+    if "video_scope" in r and (op!="search" or r.get("category")!="video" or r["video_scope"] not in ("all","youtube","federated")):
+        raise ValueError("invalid_video_scope")
     if op in ("search","quick_lookup"):
         if not string(r.get("query"),500):
             raise ValueError("query_required")
@@ -79,6 +87,12 @@ def prepare(args):
     if "max_chars" in r and not bounded_int(r["max_chars"],300 if op=="quick_lookup" else 1000,6000 if op=="quick_lookup" else 48000):
         raise ValueError("invalid_limit")
     if op=="fetch":
+        if "offset" in r and not bounded_int(r["offset"],0,48000):
+            raise ValueError("invalid_offset")
+        if "section" in r and (not string(r["section"],200) or r.get("offset")):
+            raise ValueError("invalid_section")
+        if r.get("refresh") and r.get("offset"):
+            raise ValueError("invalid_refresh")
         if not string(r.get("url"),8192) or r.get("mode","documentation") not in FETCH_MODES:
             raise ValueError("invalid_url_or_mode")
     if op=="reverse_image":

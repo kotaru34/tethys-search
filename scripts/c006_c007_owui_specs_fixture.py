@@ -30,7 +30,7 @@ def main():
     params=specs[0]["parameters"]
     # Same reserved-argument filtering as actual get_tools().
     props={k:v for k,v in params["properties"].items() if not k.startswith("__")}
-    assert set(props)=={"operation","profile","query","category","language","market","url","mode","hint","crop","max_results","max_chars","fetch_top","attachment_index"}
+    assert set(props)=={"operation","profile","query","category","language","market","url","mode","hint","crop","max_results","max_chars","fetch_top","attachment_index","offset","section","refresh","video_scope"}
     assert set(props["operation"]["enum"])==set(mod.OPERATIONS)
     assert set(props["profile"]["enum"])==set(mod.PROFILES)
     assert params["required"]==["operation"]

@@ -19,6 +19,7 @@ class LocalGateway:
     def prune(self):
         with self.vault.lock:
             self.vault._prune()
+        self.gateway.cache.prune()
 
     def handle(self,role,row):
         try:

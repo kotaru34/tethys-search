@@ -209,7 +209,7 @@ def _native_args(operation, profile, **kwargs):
     # irrelevant text-search fields for an attachment call. Ignore harmless
     # fields at this adapter only; the strict shared client/server stays intact.
     if operation in ("pdf","reverse_image"):
-        for key in ("query","category","language","max_chars","fetch_top"):
+        for key in ("query","category","language","max_chars","fetch_top","refresh","video_scope","section","offset"):
             row.pop(key,None)
         if operation=="pdf":
             for key in ("mode","hint","max_results"):
@@ -276,6 +276,10 @@ class Tools:
         max_chars: Optional[int]=None,
         fetch_top: Optional[int]=None,
         attachment_index: Optional[int]=None,
+        offset: Optional[int]=None,
+        section: Optional[str]=None,
+        refresh: Optional[bool]=None,
+        video_scope: Optional[Literal["all","youtube","federated"]]=None,
         __user__: dict=None,
         __metadata__: dict=None,
         __files__: list=None,
@@ -296,13 +300,18 @@ class Tools:
         :param max_results: 1–20, default 5 for search/lookup/visual.
         :param max_chars: Search/fetch 1000–48000; lookup 300–6000.
         :param fetch_top: Quick lookup only, 0 by default or 1–2 for full sources.
+        :param offset: Fetch only, next_offset from the same cached snapshot; omit for first read.
+        :param section: Fetch only, exact or unique heading in Markdown. Do not combine with offset.
+        :param refresh: Force fresh search, lookup or fetch instead of same-chat cache; not with continuation offset.
+        :param video_scope: Video search only: all (default), youtube, or federated. No automatic fallback for explicit scopes.
         :param attachment_index: For PDF or image only, 1-based compatible attachment selection. If multiple, ask which one before choosing. Do not select unrelated or historical files.
         """
         def pack(row):
             return json.dumps(row,ensure_ascii=False,allow_nan=False,separators=(",",":"))
         try:
             args=_native_args(operation,profile,query=query,category=category,language=language,
-                market=market,url=url,mode=mode,hint=hint,crop=crop,max_results=max_results,max_chars=max_chars,fetch_top=fetch_top)
+                market=market,url=url,mode=mode,hint=hint,crop=crop,max_results=max_results,max_chars=max_chars,fetch_top=fetch_top,
+                offset=offset,section=section,refresh=refresh,video_scope=video_scope)
             if attachment_index is not None and (operation not in ("pdf","reverse_image") or type(attachment_index) is not int or not 1<=attachment_index<=64):
                 raise ValueError("attachment_index")
             if profile!="standard":
@@ -310,7 +319,7 @@ class Tools:
         except (ValueError,TypeError,AttributeError,UnicodeError) as exc:
             code=_native_error(exc,("invalid_operation_or_profile","unexpected_fields","query_required",
                 "invalid_category","invalid_market","invalid_language","invalid_limit","invalid_url_or_mode",
-                "invalid_visual_mode","invalid_hint","invalid_crop","attachment_index"),"invalid_arguments")
+                "invalid_visual_mode","invalid_hint","invalid_crop","attachment_index","invalid_offset","invalid_section","invalid_refresh","invalid_video_scope"),"invalid_arguments")
             return pack(error(code))
         try:
             user=(__user__ or {}).get("id")

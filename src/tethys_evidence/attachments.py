@@ -93,11 +93,16 @@ def pdf_text(data,max_chars=MAX_PDF_CHARS):
         pages=[]
         remaining=max_chars
         truncated=False
+        empty=[]
+        examined=0
         for i,page in enumerate(reader.pages,1):
             if remaining<=0:
                 truncated=True
                 break
             text=(page.extract_text() or "").strip()
+            examined+=1
+            if not text:
+                empty.append(i)
             if len(text)>remaining:
                 text=text[:remaining].rstrip()
                 truncated=True
@@ -107,7 +112,10 @@ def pdf_text(data,max_chars=MAX_PDF_CHARS):
             if truncated:
                 break
         return {"status":"ok" if pages else "insufficient","pages":pages,"page_count":total,
-                "chars":max_chars-remaining,"truncated":truncated,"ocr_performed":False}
+                "chars":max_chars-remaining,"text_chars":max_chars-remaining,"truncated":truncated,
+                "ocr_performed":False,"ocr_required":bool(empty),
+                "text_layer":"none" if not pages and examined==total else "mixed" if empty else "present" if examined==total else "unknown_remaining",
+                "empty_text_pages":empty,"pages_examined":examined}
     except AttachmentError:
         raise
     except Exception:

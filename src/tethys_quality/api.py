@@ -18,7 +18,7 @@ def execute(request,args,*,fetch_document=None,video_engines=None):
         return {"status":"blocked","profile":profile,"error":"profile_not_admitted"}
     op=args["operation"]
     common={"operation","profile","query","category","language","max_results","max_chars"}
-    if not set(args)<=common|({"market"} if op=="search" else {"fetch_top"}):
+    if not set(args)<=common|({"market","video_scope"} if op=="search" else {"fetch_top"}):
         return {"status":"invalid_request","error":"unexpected_fields"}
     try:
         q=args["query"]
@@ -36,11 +36,24 @@ def execute(request,args,*,fetch_document=None,video_engines=None):
         if op=="quick_lookup" and category in ("image","video"):
             raise ValueError("invalid_lookup_category")
         params=fields(q,category,args.get("language","auto"),market)
+        scope=args.get("video_scope","all")
+        if scope not in ("all","youtube","federated") or "video_scope" in args and category!="video":
+            raise ValueError("invalid_video_scope")
+        selected_video=None
         if category=="video" and video_engines is not None:
             from .policy import VIDEO_EXPERIMENTS
             if not isinstance(video_engines,tuple) or not 1<=len(video_engines)<=3 or video_engines[0]!="youtube" or len(set(video_engines))!=len(video_engines) or any(e not in VIDEO_EXPERIMENTS for e in video_engines[1:]):
                 raise ValueError("invalid_video_pool")
-            params["engines"]=",".join(video_engines)
+            selected_video=video_engines
+        if category=="video":
+            selected_video=selected_video or POOLS["video"]
+            if scope=="youtube":
+                selected_video=tuple(e for e in selected_video if e=="youtube")
+            elif scope=="federated":
+                selected_video=tuple(e for e in selected_video if e=="sepiasearch")
+            if not selected_video:
+                return {"status":"unsupported","profile":"standard","error":"video_scope_unavailable"}
+            params["engines"]=",".join(selected_video)
     except (ValueError,TypeError,KeyError):
         return {"status":"invalid_request","error":"invalid_search_arguments"}
     try:
@@ -48,9 +61,26 @@ def execute(request,args,*,fetch_document=None,video_engines=None):
         if status!=200 or mime!="application/json":
             raise ValueError("search_response")
         payload=json.loads(raw)
-        allowed=set(video_engines if category=="video" and video_engines is not None else WEB if market else POOLS[category])
+        allowed=set(selected_video if category=="video" else WEB if market else POOLS[category])
         rows,meta=normalize(payload,allowed,category,market)
         if op=="search":
+            weak=0
+            if category=="video":
+                from .video import youtube,within_site,requested_site,relevance
+                site=requested_site(q)
+                if scope=="youtube":
+                    rows=[r for r in rows if youtube(r["url"])]
+                if site:
+                    rows=[r for r in rows if within_site(r["url"],site)]
+                # Prefer actual topical metadata; do not pad results with
+                # unrelated federated clips simply to meet a requested count.
+                strong=[r for r in rows if relevance(r,q)>=0.5]
+                weak=len(rows)-len(strong)
+                if strong:
+                    rows=strong
+                else:
+                    rows=[r for r in rows if relevance(r,q)>0]
+                rows=sorted(rows,key=lambda r:relevance(r,q),reverse=True)
             results=compact_rows(rows,q,limit,category=category,max_chars=budget)
             result=meta|{"profile":"standard","category":category,"language":params["language"],"results":results,
                          "ranking":"shared_q10",
@@ -65,7 +95,8 @@ def execute(request,args,*,fetch_document=None,video_engines=None):
                     result["returned_count"]=len(result["results"])
                 # Only when the dedicated result set is weak. No fallback
                 # across profiles, no automatic fetch or playback.
-                if needs_page_discovery(rows,q) and not meta.get("blocked_engines") and budget>=2000:
+                result.update(video_scope=scope,weak_video_rows=weak)
+                if scope=="all" and needs_page_discovery(rows,q) and not meta.get("blocked_engines") and budget>=2000:
                     refs=page_references(request,q,params["language"],min(5,limit))
                     used={r["url"] for r in result["results"]}
                     refs=[r for r in refs if r["url"] not in used]

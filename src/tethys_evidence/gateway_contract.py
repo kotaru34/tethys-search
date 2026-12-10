@@ -171,12 +171,18 @@ def plan(row,principal,vault):
     op=row["operation"]
     base={"operation","profile"}
     if op in ("search","quick_lookup"):
-        fields(row,base|{"query"},{"category","max_results","max_chars","fetch_top","language"} if op=="quick_lookup" else {"category","max_results","market","language","max_chars"})
+        fields(row,base|{"query"},{"category","max_results","max_chars","fetch_top","language","refresh"} if op=="quick_lookup" else {"category","max_results","market","language","max_chars","video_scope","refresh"})
         category=row.get("category","standard")
         require(category in CATEGORIES,"invalid_category")
         query=string(row["query"],500,"invalid_query")
         count=integer(row.get("max_results",10),1,20,"invalid_limit")
         result={"operation":op,"profile":profile,"category":category,"query":query,"max_results":count}
+        if "refresh" in row:
+            require(type(row["refresh"]) is bool,"invalid_refresh")
+            result["refresh"]=row["refresh"]
+        if "video_scope" in row:
+            require(op=="search" and category=="video" and row["video_scope"] in ("all","youtube","federated"),"invalid_video_scope")
+            result["video_scope"]=row["video_scope"]
         if "language" in row:
             from tethys_quality.policy import language
             try:
@@ -194,7 +200,7 @@ def plan(row,principal,vault):
             result["fetch_top"]=integer(row.get("fetch_top",1),0,2,"invalid_limit")
         return result
     if op=="fetch":
-        fields(row,base|{"url"},{"mode","max_chars"})
+        fields(row,base|{"url"},{"mode","max_chars","offset","section","refresh"})
         url=string(row["url"],8192,"invalid_url")
         try:
             url=target(url,profile).url
@@ -202,8 +208,18 @@ def plan(row,principal,vault):
             raise ContractError("invalid_url") from None
         mode=row.get("mode","documentation")
         require(mode in ("documentation","auto","rendered","full","article"),"invalid_fetch_mode")
-        return {"operation":"fetch","profile":profile,"url":url,"mode":mode,
+        result={"operation":"fetch","profile":profile,"url":url,"mode":mode,
                 "max_chars":integer(row.get("max_chars",12000),1000,48000,"invalid_limit")}
+        if "offset" in row:
+            result["offset"]=integer(row["offset"],0,48000,"invalid_offset")
+        if "section" in row:
+            require(not result.get("offset"),"section_offset_conflict")
+            result["section"]=string(row["section"],200,"invalid_section").strip()
+            require(bool(result["section"]),"invalid_section")
+        if "refresh" in row:
+            require(type(row["refresh"]) is bool and not (row["refresh"] and result.get("offset")),"invalid_refresh")
+            result["refresh"]=row["refresh"]
+        return result
     if op=="pdf":
         fields(row,base|{"attachment_id"})
         return {"operation":"pdf_text","data":vault.read_pdf(principal,row["attachment_id"],profile)}
