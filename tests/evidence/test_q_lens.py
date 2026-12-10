@@ -64,3 +64,31 @@ class LensTests(unittest.TestCase):
         with self.assertRaises(FetchError):
             result_location(UPLOAD,"https://www.google.com/search?q=visual&ep=x")
         self.assertEqual(result_location(UPLOAD,"https://lens.google.com/search?p=opaque"),"https://lens.google.com/search?p=opaque")
+
+    def test_structural_diagnostics_never_expose_page_values(self):
+        from tethys_evidence.lens import safe_lens_schema
+        raw=VIS+b'<script type="application/json">{"secret":"never-export"}</script><a href="/search?vsrid=opaque&amp;udm=37">Products</a>'
+        d={}
+        parse_page(raw,d)
+        self.assertEqual(d["known_cards"],1)
+        self.assertEqual(d["source_rows"],1)
+        self.assertEqual(d["json_scripts"],1)
+        self.assertEqual(d["tabs"],["product"])
+        self.assertNotIn("never-export",repr(d))
+        self.assertNotIn("shop.example",repr(d))
+        self.assertEqual(safe_lens_schema({"anchors":True,"unknown":"secret","tabs":["opaque","duplicate"],"rows":-1}),{"tabs":["duplicate"]})
+
+    def test_failed_result_retains_safe_schema(self):
+        trace=[]
+        def exchange_stub(*args,**kw):
+            event={"method":args[2],"http_status":303 if args[2]=="POST" else 200}
+            args[5].append(event)
+            if args[2]=="POST":
+                return 303,URL,"",b""
+            return 200,"","text/html",b'<a href="https://example.org/private-token">Unrecognized card</a>'
+        with patch("tethys_evidence.visual_transport.exchange",side_effect=exchange_stub):
+            with self.assertRaises(FetchError):
+                lens(Mock(),b"jpeg","product",trace)
+        self.assertEqual(trace[-1]["lens_schema"]["anchors"],1)
+        self.assertEqual(trace[-1]["lens_schema"]["known_cards"],0)
+        self.assertNotIn("private-token",repr(trace))

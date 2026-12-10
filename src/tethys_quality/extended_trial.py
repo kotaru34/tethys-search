@@ -69,7 +69,7 @@ def visual_summary(row):
         safe={k:p[k] for k in fields if k in p}
         # Existing transport has already sanitized traces. Retain only
         # fixed route/status labels and consent/page diagnostic counts.
-        safe["http_trace"]=[{k:e[k] for k in ("method","http_status","redirect_origin","redirect_path","consent_schema","page_schema") if k in e}
+        safe["http_trace"]=[{k:e[k] for k in ("method","http_status","redirect_origin","redirect_path","consent_schema","page_schema","lens_schema") if k in e}
                            for e in p.get("http_trace",[])[:8]]
         providers.append(safe)
     return {"status":row.get("status"),"error":row.get("error"),

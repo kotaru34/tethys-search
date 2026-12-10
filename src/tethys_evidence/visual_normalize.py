@@ -463,6 +463,9 @@ def merge_visual(results,mode,hint="",max_results=10):
                 if provider=="google_lens" and isinstance(e.get("consent_schema"),dict):
                     from .lens_consent import safe_consent_schema
                     event["consent_schema"]=safe_consent_schema(e["consent_schema"])
+                if provider=="google_lens" and isinstance(e.get("lens_schema"),dict):
+                    from .lens import safe_lens_schema
+                    event["lens_schema"]=safe_lens_schema(e["lens_schema"])
                 if e.get("search_redirect_kind") in ("visual_search_text","text_query","no_query","invalid_query"):
                     event["search_redirect_kind"]=e["search_redirect_kind"]
                 if isinstance(e.get("content_types"),list):
