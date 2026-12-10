@@ -3,7 +3,12 @@
 Actual systemd, nginx, TLS, users and Unix sockets. Only production preflight,
 C005 and firewall inventory are explicitly substituted, not the transaction.
 """
+import base64
+from concurrent.futures import ThreadPoolExecutor
+import http.client
 import json
+import ssl
+import threading
 import os
 from pathlib import Path
 import pwd
@@ -24,6 +29,101 @@ VALUES=(IP,EDGE,"family.example.org",AI)
 
 def run(*args,data=None):
     return sp.check_output(args,input=data,stderr=sp.PIPE,timeout=45)
+
+def exercise_cache_lifecycle():
+    """Actual installed nginx/bridge/gateway lifecycle; fake operator only."""
+    from c006_c007_smoke import pdf_fixture
+    passwords=remote.credentials()
+    ctx=ssl.create_default_context(cafile=str(remote.STATE/"ca.pem"))
+    ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+    user="fixture_q23"
+    chat="fixture_cache"
+    request={"operation":"quick_lookup","profile":"standard","category":"wiki",
+             "query":"FreeBSD documentation","fetch_top":0,"max_chars":1000}
+    row={"action":"execute","user":user,"chat":chat,"request":request}
+    checks={}
+    times={}
+    # The preceding acceptance probe used the same ingress budget.
+    time.sleep(5.2)
+    last=time.monotonic()-5.2
+    def call(role,body,*,paced=True):
+        nonlocal last
+        if paced:
+            time.sleep(max(0,5.2-(time.monotonic()-last)))
+            last=time.monotonic()
+        auth=base64.b64encode(("c008-"+role+":"+passwords[role]).encode()).decode()
+        path="/v1/tool" if role=="model" else "/v1/consent"
+        start=time.monotonic()
+        conn=http.client.HTTPSConnection(IP,18444,timeout=20,context=ctx,
+                                         source_address=("127.0.0.1",0))
+        try:
+            conn.request("POST",path,body=remote.canonical(body),
+                         headers={"Authorization":"Basic "+auth,
+                                  "Content-Type":"application/json","Connection":"close"})
+            response=conn.getresponse()
+            raw=response.read(256*1024+1)
+            if response.status!=200 or len(raw)>256*1024:
+                raise RuntimeError("q23_http_status_or_budget_"+str(response.status))
+            value=json.loads(raw)
+            if not isinstance(value,dict):
+                raise RuntimeError("q23_response_schema")
+            return value,round((time.monotonic()-start)*1000)
+        finally:
+            conn.close()
+
+    warm,times["warm"]=call("model",row)
+    checks["fresh_warm"]=warm.get("status")=="ok" and warm.get("cache_hit") is False and bool(warm.get("evidence")) and bool(warm.get("retrieved_at")) and warm.get("cache_remaining_seconds",0)>0
+    if not checks["fresh_warm"]:
+        raise RuntimeError("q23_no_cacheable_warm")
+    # Two simultaneous callers, within the original nginx burst and
+    # connection limits. This is not a claim of parallel backend execution.
+    time.sleep(10.4)
+    barrier=threading.Barrier(2,timeout=5)
+    def hit(_):
+        barrier.wait()
+        return call("model",row,paced=False)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(hit,range(2)))
+    last=time.monotonic()
+    hits=[r for r,_ in results]
+    times["hot_hits"]=[ms for _,ms in results]
+    checks["both_tls_cache_hits"]=all(r.get("cache_hit") is True and r.get("status")==warm["status"] and r.get("evidence")==warm["evidence"] and r.get("retrieved_at")==warm["retrieved_at"] for r in hits)
+    checks["hot_quota_unchanged"]=all(r.get("budget")==warm.get("budget") for r in hits)
+    checks["hot_ttl_bounded"]=all(0<r.get("cache_remaining_seconds",0)<=warm["cache_remaining_seconds"] for r in hits)
+    other,times["other_chat"]=call("model",row|{"chat":"fixture_other"})
+    checks["cross_chat_cold"]=other.get("status")=="ok" and other.get("cache_hit") is False and other.get("retrieved_at")!=warm["retrieved_at"] and other.get("evidence")==warm["evidence"]
+    refreshed,times["refresh"]=call("model",row|{"request":request|{"refresh":True}})
+    checks["refresh_cold"]=refreshed.get("status")=="ok" and refreshed.get("cache_hit") is False and refreshed.get("retrieved_at")!=warm["retrieved_at"]
+    checks["refresh_charged"]=refreshed.get("budget",{}).get("remaining")==other.get("budget",{}).get("remaining",0)-1
+    add={"action":"attachment_add","user":user,"chat":chat,
+         "request":{"profile":"standard","mime":"application/pdf",
+                    "data_b64":base64.b64encode(pdf_fixture()).decode("ascii")}}
+    attachment,_=call("consent",add)
+    aid=attachment.get("attachment_id")
+    if attachment.get("status")!="ok" or not isinstance(aid,str):
+        raise RuntimeError("q23_attachment_add")
+    pdf=row|{"request":{"operation":"pdf","profile":"standard","attachment_id":aid}}
+    before,_=call("model",pdf)
+    checks["attachment_before_restart"]=before.get("status")=="ok" and before.get("page_count")==1
+    # Only the disposable gateway service is stopped. Its actual systemd
+    # socket remains enabled and must reactivate it on the next TLS call.
+    gateway="tethys-c008-gateway.service"
+    old_invocation=remote.prop(gateway,"InvocationID")
+    remote.system("stop",gateway)
+    checks["socket_retained"]=remote.prop("tethys-c008-gateway.socket","ActiveState")=="active"
+    checks["gateway_stopped"]=remote.prop(gateway,"ActiveState")=="inactive"
+    after,times["after_restart"]=call("model",row)
+    checks["reactivated"]=remote.prop(gateway,"ActiveState")=="active" and bool(old_invocation) and remote.prop(gateway,"InvocationID")!=old_invocation
+    checks["cache_not_persisted"]=after.get("status")=="ok" and after.get("cache_hit") is False and after.get("retrieved_at")!=refreshed.get("retrieved_at") and after.get("evidence")==warm["evidence"]
+    checks["quota_reset"]=after.get("budget",{}).get("remaining")==warm.get("budget",{}).get("remaining")
+    denied,_=call("model",pdf)
+    checks["attachment_not_persisted"]=denied.get("status")=="invalid_request" and denied.get("error")=="attachment_unavailable"
+    print(json.dumps({"status":"passed" if all(checks.values()) else "failed",
+                      "checks":checks,"elapsed_ms":times,
+                      "scope":"real TLS, systemd socket reactivation, fake operator; no live provider"}),flush=True)
+    if not all(checks.values()):
+        raise RuntimeError("q23_cache_lifecycle")
+
 
 def exercise():
     if os.geteuid()!=0 or os.environ.get("GITHUB_ACTIONS")!="true":
@@ -98,6 +198,7 @@ def exercise():
             assert all(result["checks"].values())
             m=remote.load_install(revision,expected,candidate)
             assert all(remote.prop(name,"UnitFileState")=="enabled" for name in remote.SOCKETS)
+            exercise_cache_lifecycle()
             remote.restore(expected,candidate,m["mode"],m["gid"],VALUES)
             remote.stop_bridges()
             for name in remote.UNITS:

@@ -1,3 +1,12 @@
+# C009Q23 — end-to-end ephemeral cache and socket lifecycle fixture, CI pending
+
+2026-12-10: Q22 exact CI accepted (327 tests; 18/18 real TLS fixture checks).
+Authenticated issue #144 read-only stat and detached HEAD checks confirmed root-owned mode-0755 candidate and installed directories; Evidence and transport HEAD pins remain Q20 79bc529 and 317d8e3. Search candidate HEAD 6389146, Core native candidate HEAD ee43548; these are direct HEAD metadata, not clean-worktree or runtime manifest verification. Noninteractive sudo required a password on both VMs, so no privileged live action was performed.
+
+Q23 adds only disposable CI lifecycle coverage: actual TLS hot-cache/refresh/isolation, socket reactivation after stopping the disposable gateway, cold cache and invalidated old attachment after process restart. No production config or implementation change; require exact-pin CI.
+
+## Prior checkpoint
+
 # C009Q22 — TLS transport fixture extension, CI accepted
 
 2026-12-10: Q21S exact-pin CI 3/3 accepted (327 tests). Q22 changes only the disposable real nginx TLS/Unix-peer CI fixture and docs: maximum supported synthetic attachment roundtrip, live temporary-body file/descriptor checks, model-route oversized request, two simultaneous admitted requests and third-request 429, separate rate burst. No production transport change or host execution. Exact Q22 revision 4ccf0109ab97ab48675c526a99482be7353c034d passed Offline 48658373167 and Evidence 48658373203: 327 tests, 18/18 TLS fixture checks, real systemd/IPC and install/rollback fixtures passed. This is not live family/AI load or provider acceptance. Issue #144 authenticated execution resumed: Search sequence 1 returned Git ownership refusal; Search sequence 2 and Core sequence 1 returned noninteractive sudo password required. No host configuration or runtime mutation was performed.

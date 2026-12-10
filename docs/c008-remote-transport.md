@@ -222,3 +222,17 @@ mutation. Exact-pin CI and subsequent live acceptance remain separate.
 ### Q22 exact CI receipt
 
 Revision `4ccf0109ab97ab48675c526a99482be7353c034d` passed [Offline](https://github.com/kotaru34/tethys-search/actions/runs/48658373167) and [Evidence](https://github.com/kotaru34/tethys-search/actions/runs/48658373203). Evidence logs confirm 327 tests and all 18 TLS fixture checks, including the 8 MiB payload, the live temp-body snapshot, model oversize denial, two concurrent admitted calls, third 429 and rate burst. Both real local and remote installation/rollback fixtures passed. No live guest acceptance is inferred from this result. The temp-file test is a live snapshot plus post-request inspection, not continuous tracing or a forensic erasure guarantee.
+
+## Q23 CI-only end-to-end cache and process lifecycle
+
+The existing disposable installation/rollback fixture adds actual TLS
+calls through the real installed nginx, role bridge, local gateway and
+mock operator. It verifies a fresh lookup, two concurrent same-chat cache
+hits with identical evidence/timestamp/quota, cross-chat miss, charged
+refresh, and an owned synthetic PDF before stopping only the disposable
+gateway service. Its socket must remain active, reactivate a new service
+invocation, and yield a cold lookup with reset in-memory quota; the old
+PDF handle must no longer resolve. Existing rate and connection limits
+are preserved. This demonstrates ephemeral process-state behavior, not
+host reboot or live provider latency. A cache miss after restart is
+expected, not a fault. No production service, config or attachment changes.
