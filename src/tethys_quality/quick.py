@@ -100,6 +100,19 @@ def same_topic(a,b):
             and similarity(a["title_context"],b["title_context"])>=.65
             and similarity(a["context"],b["context"])>=.45)
 
+def related_context(a,b):
+    # This is a conservative lexical context comparison, not entity
+    # identification. It must not be used to merge unlike excerpts.
+    shared=a["context"]&b["context"]
+    titles=a["title_context"]&b["title_context"]
+    return (len(shared)>=3 and similarity(a["context"],b["context"])>=.40
+            or len(titles)>=2 and similarity(a["title_context"],b["title_context"])>=.60
+            and len(a["body"]&b["body"])>=2)
+
+def conflict(a,b):
+    return bool(a["numbers"] and b["numbers"] and a["numbers"]!=b["numbers"]
+                and similarity(a["body"],b["body"])>=.45)
+
 def clip(text,n):
     if len(text)<=n:
         return text
@@ -143,28 +156,39 @@ def summarize(rows,query,limit,budget):
         plausible=groups[:MAX_GROUPS]
     elif not plausible:
         plausible=groups[:2]
+    # Separate likely query context from distinct passages. Multiple
+    # source excerpts about an explicitly qualified topic are not, on
+    # their own, evidence of competing interpretations.
+    conflict_pair=next(((g,h) for i,g in enumerate(plausible) for h in plausible[i+1:]
+                        if conflict(g[0],h[0])),None)
+    disagreement=conflict_pair is not None
+    strong_context=len(q)>=2 and all(g[0]["coverage"]>=.75 and g[0]["coverage"]*len(q)>=2 for g in plausible)
+    divergent=any(not related_context(g[0],h[0]) for i,g in enumerate(plausible) for h in plausible[i+1:])
+    ambiguous=disagreement or (len(plausible)>1 and divergent and not strong_context)
+    compact_mode=not visual and not ambiguous and budget<=1600
+    target=min(limit,3 if compact_mode else MAX_GROUPS)
     # Soft host diversity within equally eligible groups. Preserve distinct
     # interpretations even when hosted together; never dedup by domain alone.
     remaining=list(plausible)
     selected=[]
     domains={}
-    while remaining and len(selected)<min(limit,MAX_GROUPS):
+    while remaining and len(selected)<target:
         g=max(remaining,key=lambda g:(g[0]["score"]-.5*min(3,domains.get(host(g[0]["row"]["url"]),0)),-g[0]["pos"]))
         remaining.remove(g)
         selected.append(g)
         domain=host(g[0]["row"]["url"])
         domains[domain]=domains.get(domain,0)+1
-    disagreement=False
-    for i,g in enumerate(selected):
-        a=g[0]
-        for h in selected[i+1:]:
-            b=h[0]
-            if a["numbers"] and b["numbers"] and a["numbers"]!=b["numbers"] and similarity(a["body"],b["body"])>=.45:
-                disagreement=True
+    if conflict_pair and target>=2 and not all(g in selected for g in conflict_pair):
+        # Preserve the strongest observed numeric contrast within the
+        # bounded result count, rather than silently dropping it.
+        selected=list(conflict_pair)+[g for g in selected if g not in conflict_pair]
+        selected=selected[:target]
     # Budget text, not URLs. One extract per group, no fabricated synthesis.
     evidence=[]
     used=0
     per=min(420,max(100,budget//max(1,len(selected))))
+    if compact_mode:
+        per=min(per,{1:420,2:300,3:220}.get(len(selected),220))
     for group in selected:
         r=group[0]["row"]
         remaining=budget-used
@@ -180,8 +204,6 @@ def summarize(rows,query,limit,budget):
             item["same_excerpt_url"]=duplicate
         evidence.append(item)
         used+=len(excerpt)
-    ambiguous=len(selected)>1 and (len(q)==1 or disagreement or
-                                      selected[1][0]["effective"]>=best["effective"]-.1)
     leads_only=not visual and bool(evidence) and all(x["source_role"] in weak_roles|{"index"} for x in evidence)
     result={"status":"partial" if leads_only else "ambiguous" if ambiguous else "ok" if evidence else "insufficient",
             "evidence":evidence,"possible_numeric_disagreement":disagreement,

@@ -23,10 +23,10 @@ def target_rank(result,domains):
             return i
     return None
 
-def compare(request,baseline,sleep=time.sleep):
+def compare(request,baseline,sleep=time.sleep,cases=CASES):
     blocked=set()
     report={}
-    for label,q,category,lang,targets in CASES:
+    for label,q,category,lang,targets in cases:
         pool=tuple(e for e in FAST_POOLS[category] if e not in blocked)
         if not pool:
             report[label]={"status":"not_requested_after_provider_refusal","expected_target":bool(targets)}
@@ -52,6 +52,8 @@ def compare(request,baseline,sleep=time.sleep):
                 "expected_target":bool(targets),"expected_rank_baseline":target_rank(old,targets),
                 "expected_rank_candidate":target_rank(new,targets),"baseline_evidence":len(old["evidence"]),
                 "candidate_evidence":len(new["evidence"]),"candidate_status":new["status"],
+                "baseline_status":old["status"],"baseline_disagreement":bool(old.get("possible_numeric_disagreement")),
+                "candidate_disagreement":bool(new.get("possible_numeric_disagreement")),
                 "weak_sources_omitted":new.get("weak_sources_omitted",0),
                 "source_roles":[x["source_role"] for x in new["evidence"]],
                 "baseline_chars":len(json.dumps(old,ensure_ascii=False,separators=(",",":"))),
