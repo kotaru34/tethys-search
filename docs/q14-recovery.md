@@ -1,0 +1,7 @@
+# Q14 recovery — failed migration receipt
+
+Operator receipt for 91ac583: C005 smoke exit 0, service isolation and profile denials true, generated scanned PDF unavailable, subsequent lookup/fetch unavailable, backend fault retained, rollback review required. No successful Q14 acceptance. Do not retry apply or update native client.
+
+Likely cause (not yet confirmed on guest): C005 runtime commit 2033cf6 is a sibling, not ancestor of evidence 91ac583. Migration imports evidence revision into its production checkout but does not import the separate C005 commit object. Operator preflight's exact git diff can fail before any worker starts. Recovery checks local object presence and archives the fault only after quiescing C008 and checking C005 guard, transient jobs, worker PIDs, manifest hashes and original backup. Then it calls original rollback against exact 91ac583 candidate, verifies old pins and private denial. If rollback cannot be verified, relatch and require review. No firewall changes, no SearXNG restart, no new upstream uploads. OCR packages remain installed. Recovery script is a new emergency candidate; not yet executed on guest.
+
+Future fix: ensure C005 commit object present in evidence object database (or make C005 pin an actual ancestor), verify exact diff and operator preflight before socket resume, retain safe backend error and first failed stage. Add regression for separate Git object databases and rollback with retained latch. Do not promote until real acceptance succeeds.
