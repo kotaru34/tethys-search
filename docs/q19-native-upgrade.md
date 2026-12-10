@@ -16,3 +16,6 @@ unrelated tool mutation. v0.13.4 cache checks DB content on subsequent
 calls. No production mutation before CI and actual Core preflight.
 CI covers private backup and actual upstream schema conversion, not the
 real live database transaction; actual chat acceptance remains separate.
+
+## Q19OW retry: observed live source differs from expected single pin
+Core v0.13.4 confirmed. The first inspection stopped before any database mutation because the installed tool source did not match the assumed old revision. The retry computes exact deterministic source hashes of the bounded reviewed repository history (up to 40 source-changing commits, plus the old pin); only final-newline variants and exact upstream import replacement are permitted. It reports the matching revision without exporting tool source. If no match, it still refuses overwrite. No semantic/AST equivalence or arbitrary edited code is accepted. Rollback validates the original backed-up source against the same historical catalogue.

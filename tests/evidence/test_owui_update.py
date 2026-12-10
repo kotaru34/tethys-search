@@ -28,3 +28,17 @@ class NativeUpdateTests(unittest.TestCase):
         self.assertEqual(u.protected(x),before)
         x.is_active=False
         self.assertNotEqual(u.protected(x),before)
+
+class HistoricalCatalogTests(unittest.TestCase):
+    def test_exact_hashes_and_newline_only(self):
+        import sys
+        from unittest.mock import patch
+        sys.path.insert(0,str(ROOT/"scripts"))
+        import c006_c007_owui_update as host
+        code="from utils import fixture\n"
+        normalized="from open_webui.utils import fixture"
+        with patch.object(host,"git",return_value="a"*40+"\n"),patch.object(host,"historical_source",return_value=code):
+            result=host.historical_hashes()
+        self.assertIn(u.digest(normalized),result)
+        self.assertIn(u.digest(normalized+"\n"),result)
+        self.assertNotIn(u.digest(normalized+"\n# local edit\n"),result)

@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import subprocess as sp
 import sys
-from build_owui_tool import ROOT,build
+from build_owui_tool import ROOT,build,PARTS
 from c006_c007_owui_setup import smoke_source
 
 OLD="b7003c134e6ac0da90e993f277ce5267d166c4cd"
@@ -24,18 +24,18 @@ def git(*args):
     need(r.returncode==0,"git_check_failed")
     return r.stdout.decode()
 
-def previous_source():
+def historical_source(revision):
     # Reconstruct the prior deterministic single-file import without
     # executing the historical builder or any application code.
     values={}
-    for n in ast.parse(git("show",OLD+":scripts/build_owui_tool.py")).body:
+    for n in ast.parse(git("show",revision+":scripts/build_owui_tool.py")).body:
         if isinstance(n,ast.Assign) and len(n.targets)==1 and isinstance(n.targets[0],ast.Name) and n.targets[0].id in ("HEADER","PARTS"):
             values[n.targets[0].id]=ast.literal_eval(n.value)
     need(set(values)=={"HEADER","PARTS"},"old_build_constants")
     chunks=[values["HEADER"]]
     for rel in values["PARTS"]:
         need(isinstance(rel,str) and not Path(rel).is_absolute() and ".." not in Path(rel).parts,"old_build_path")
-        source=git("show",OLD+":"+rel)
+        source=git("show",revision+":"+rel).replace("\r\n","\n").replace("\r","\n")
         lines=source.splitlines(keepends=True)
         for n in ast.parse(source).body:
             if isinstance(n,ast.ImportFrom) and (n.level or (n.module or "").startswith("tethys_")) or (
@@ -46,6 +46,30 @@ def previous_source():
     code="\n".join(chunks)
     compile(code,"old_tethys_search.py","exec")
     return code
+
+def normalized_source(code):
+    # Exact upstream v0.13.4 replace_imports mapping. No AST-based
+    # equivalence or arbitrary live code is accepted as a prior version.
+    for old,new in (("from utils","from open_webui.utils"),("from apps","from open_webui.apps"),
+                    ("from main","from open_webui.main"),("from config","from open_webui.config")):
+        code=code.replace(old,new)
+    return code
+
+def historical_hashes():
+    revisions=git("log","--format=%H","--max-count=40","HEAD","--",
+                  "scripts/build_owui_tool.py",*PARTS).splitlines()
+    result={}
+    for rev in dict.fromkeys([OLD,*revisions]):
+        if not re.fullmatch(r"[a-f0-9]{40}",rev):
+            continue
+        try:
+            code=normalized_source(historical_source(rev))
+        except (ValueError,SyntaxError,KeyError):
+            continue
+        for variant in (code,code.rstrip("\n"),code.rstrip("\n")+"\n"):
+            result.setdefault(hashlib.sha256(variant.encode("utf-8")).hexdigest(),rev)
+    need(bool(result),"historical_source_catalog")
+    return result
 
 def main():
     parser=argparse.ArgumentParser()
@@ -58,9 +82,9 @@ def main():
         need(re.fullmatch(r"[a-f0-9]{40}",args.revision) is not None,"invalid_revision")
         need(git("rev-parse","HEAD").strip()==args.revision and not git("status","--porcelain"),"checkout_dirty_or_wrong_pin")
         code,_=build()
-        old=previous_source()
+        known=historical_hashes()
         payload={"action":args.action,"revision":args.revision,"code":code,
-                 "old_code":old,"smoke":smoke_source()}
+                 "known_sources":known,"smoke":smoke_source()}
         raw=json.dumps(payload,ensure_ascii=False,separators=(",",":")).encode()
         need(len(raw)<=512*1024,"payload_budget")
         p=sp.run(["docker","inspect","open-webui"],capture_output=True,timeout=20)

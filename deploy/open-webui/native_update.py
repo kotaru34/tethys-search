@@ -68,13 +68,18 @@ async def main(payload,report):
     need(re.fullmatch(r"[a-f0-9]{40}",revision) is not None,"invalid_revision")
     action=payload["action"]
     code=replace_imports(payload["code"])
-    old=replace_imports(payload["old_code"])
+    known=payload["known_sources"]
+    need(isinstance(known,dict) and 1<=len(known)<=123 and all(re.fullmatch(r"[a-f0-9]{64}",k) and re.fullmatch(r"[a-f0-9]{40}",v) for k,v in known.items()),"invalid_historical_catalog")
     current=await registry.get_tool_by_id(TOOL_ID)
     need(current is not None and current.is_active and isinstance(current.content,str),"existing_tool_required")
-    report["old_matches"]=current.content==old
+    old_pin=known.get(digest(current.content))
+    report["old_matches"]=old_pin is not None
     report["new_matches"]=current.content==code
     report["source_sha256"]=digest(current.content)
-    need(current.content in (old,code),"existing_tool_source_drift")
+    report["historical_sources_checked"]=len(known)
+    if old_pin:
+        report["matched_previous_revision"]=old_pin
+    need(old_pin is not None or current.content==code,"existing_tool_source_drift")
     module,frontmatter,source_module=await load_tool_module_by_id(TOOL_ID,content=code)
     specs=get_tool_specs(module)
     need(exact_schema(specs),"native_schema_mismatch")
@@ -123,7 +128,8 @@ async def main(payload,report):
             need(backup["revision"]==revision and backup["protected"]==fingerprint,"rollback_record_mismatch")
             need(all(record(latest)[k]==v for k,v in backup["new"].items()),"rollback_source_drift")
             previous=backup["old"]
-            need(previous["content"]==old,"rollback_old_source_mismatch")
+            old=previous["content"]
+            need(digest(old) in known,"rollback_old_source_mismatch")
             old_module,_,_=await load_tool_module_by_id(TOOL_ID,content=old)
             await registry._write_tool(session,row,{k:previous[k] for k in ("content","meta","specs")}|{"commit_message":"Tethys Search rollback "+revision[:12]},module=old_module)
         await session.flush()
