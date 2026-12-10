@@ -108,3 +108,66 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
                 {"type":"image_url","image_url":{"url":"https://example.org/private.png"}}]}])
         self.assertEqual(r["status"],"invalid_request")
         self.client.execute.assert_not_called()
+
+    async def test_native_attachment_arguments_and_precise_errors(self):
+        with patch.object(self.mod,"_attachment",new=AsyncMock(return_value=(b"data","application/pdf",1))):
+            r=await self.call("pdf",query="read this",category="standard",language="uk",mode="auto",max_chars=3000,max_results=5,fetch_top=0)
+            self.assertEqual(r["status"],"ok")
+            self.assertEqual(self.client.execute.call_args.args[0],{"operation":"pdf","profile":"standard"})
+        with patch.object(self.mod,"_attachment",new=AsyncMock(return_value=(b"data","image/png",1))):
+            r=await self.call("reverse_image",query="find this",category="image",mode="auto",max_chars=3000)
+            self.assertEqual(r["status"],"ok")
+            self.assertEqual(self.client.execute.call_args.args[0]["mode"],"visual_similarity")
+        self.assertEqual((await self.call("pdf",url="file:///etc/passwd"))["error"],"unexpected_fields")
+        self.assertEqual((await self.call("reverse_image",mode="documentation"))["error"],"invalid_visual_mode")
+        r=json.loads(await self.tool.search_web("pdf",__metadata__={"chat_id":"chat"}))
+        self.assertEqual(r["error"],"missing_user_context")
+        r=json.loads(await self.tool.search_web("pdf",__user__={"id":"user"}))
+        self.assertEqual(r["error"],"missing_chat_context")
+        with patch.object(self.mod,"_attachment",new=AsyncMock(side_effect=ValueError("attachment_required"))):
+            self.assertEqual((await self.call("pdf"))["error"],"attachment_required")
+
+    async def test_current_message_files_and_local_image_reference(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            p=root/"sample.pdf"
+            p.write_bytes(b"%PDF-1.4")
+            im=root/"sample.png"
+            im.write_bytes(b"image-bytes")
+            f=types.ModuleType("open_webui.models.files")
+            f.Files=Mock()
+            async def owned(fid,user):
+                self.assertEqual(user,"user")
+                if fid=="pdf":
+                    return types.SimpleNamespace(path=str(p),meta={"content_type":"application/pdf"})
+                if fid=="img":
+                    return types.SimpleNamespace(path=str(im),meta={"content_type":"image/png"})
+                return None
+            f.Files.get_file_by_id_and_user_id=AsyncMock(side_effect=owned)
+            conf=types.ModuleType("open_webui.config")
+            conf.UPLOAD_DIR=root
+            conf.STORAGE_PROVIDER="local"
+            with patch.dict(sys.modules,{"open_webui.models.files":f,"open_webui.config":conf}):
+                r=await self.call("pdf",__files__=[{"id":"old"}],__messages__=[
+                    {"role":"user","files":[{"id":"old"}]},
+                    {"role":"user","files":[{"type":"file","url":"/api/v1/files/pdf/content"}],"content":"read"}])
+                self.assertEqual(r["status"],"ok")
+                self.assertEqual(self.client.execute.call_args.kwargs["attachment"],p.read_bytes())
+                f.Files.get_file_by_id_and_user_id.assert_awaited_once_with("pdf","user")
+                r=await self.call("pdf",__files__=[{"id":"pdf"}],__messages__=[{"role":"user","files":[],"content":"new"}])
+                self.assertEqual(r["error"],"attachment_required")
+                r=await self.call("reverse_image",__messages__=[{"role":"user","content":[
+                    {"type":"input_image","image_url":"/api/v1/files/img/content"}]}])
+                self.assertEqual(r["status"],"ok")
+                self.assertEqual(self.client.execute.call_args.kwargs["attachment"],im.read_bytes())
+                inline="data:image/png;base64,"+base64.b64encode(im.read_bytes()).decode()
+                r=await self.call("reverse_image",__messages__=[{"role":"user","files":[{"id":"img","type":"image"}],"content":[
+                    {"type":"image_url","image_url":{"url":inline}}]}])
+                self.assertEqual(r["status"],"ok")
+                self.assertEqual(self.client.execute.call_args.kwargs["attachment"],im.read_bytes())
+                r=await self.call("reverse_image",__messages__=[{"role":"user","files":[{"id":"img","type":"image"}],"content":[
+                    {"type":"image_url","image_url":{"url":"data:image/png;base64,"+base64.b64encode(b"other").decode()}}]}])
+                self.assertEqual(r["status"],"ambiguous")
+                self.assertEqual(r["attachment_count"],2)
+                r=await self.call("reverse_image",__messages__=[{"role":"user","files":[{"id":"foreign","type":"image"}],"content":"test"}])
+                self.assertEqual(r["error"],"attachment_required")
