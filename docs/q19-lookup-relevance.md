@@ -1,0 +1,11 @@
+# Q19 — lookup relevance candidate
+
+Observed real-chat latency is around 1 second, but factual lookup may prioritize generated art, collections and short video captions over reference pages. The model also over-expanded an explicitly short user query. Private chat query and source content are not retained here.
+
+Q19 uses deterministic source-role ranking, not a truth classifier. For non-media factual lookup, downrank generated art, pin collections and media; omit weak media candidates only when relevant web/reference evidence exists. If only weak leads exist, mark partial / leads_only and do not cache them. Explicit media lookup retains media. Reference roles are not official-source or identity verification. Preserve ambiguous interpretations, numeric disagreements and one bounded search call.
+
+Replace frequently refused Google CSE with already admitted Seznam in the fast pool only (DDG + Seznam + Wikipedia; tech DDG + Seznam). Full search configuration unchanged. This is a candidate based on earlier Q10 working Seznam, not Q19 guest acceptance. Compare fixed public fixtures before promotion. No retry on refusal.
+
+Native instruction honors exact short requests and minimal disambiguation, default context budget. Cache hit status reports actual client timing separately from original lookup_ms; cache remaining seconds exposed. Full lookup TTL 120 s, partial 60 s; same-chat scope, refresh bypass unchanged. No cache of leads_only. More stability between conversational turns trades off fresh results; explicit refresh remains available.
+
+Q17 production unchanged. Require exact-pin CI and guest validation before rollout. Core relay accepted but sudo unavailable at initial probe; native tool update pending.

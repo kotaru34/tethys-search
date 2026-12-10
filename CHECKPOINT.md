@@ -1,3 +1,9 @@
+# C008Q19 — lookup relevance candidate; Q17 production confirmed
+
+Sentinel #142 Search sequence 1 confirmed production Evidence `58483368b8017d904488730ffca68edf3618bc1f`. Core relay sequence 1 failed sudo authentication; no Core mutation. Q19 candidate adds source-role ranking, minimal query instruction, Seznam fast-pool candidate and cache telemetry/longer conversation TTL. See docs/q19-lookup-relevance.md. No production deployment. Require exact-pin CI and guest trial.
+
+## Prior checkpoint
+
 # C008Q15 — Q14R deployed; post-retrieval acceptance candidate
 
 Sentinel #141 sequence 5 authenticated and completed exit 0. Production C005 2033cf64f69c7539de44d2ae2ffe95d45263629e; Evidence e49af62e8df9dff008a1dcbd87f0a6749d2d5418; local 8/8 and TLS 14/14; real OCR and fast lookup 746 ms, partial Google CSE refusal; fetch origin refused caching and no phantom continuation. Native tool update remains pending on Tethys Core. Q15 candidate adds three separate bounded public guest probes for cache, visual and extended categories; no production mutation in this candidate. See docs/q15-post-retrieval.md.

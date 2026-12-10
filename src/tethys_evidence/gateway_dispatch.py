@@ -29,7 +29,7 @@ STATUS=("ok","partial","no_results","insufficient","ambiguous","conflicting","bl
 # provider payloads, byte fields and operator details.
 PUBLIC_FIELDS={
     "search_live":("results","category","language","ranking","candidate_count","returned_count","foreign_rows","unresponsive_engines","errors","engines_returned","market","outside_market_rows","result_kind","availability_verified","identity_verified","video_page_references","video_scope","weak_video_rows"),
-    "quick_lookup_live":("lookup_mode","lookup_ms","topics_omitted","next_step","engines_returned","blocked_engines","search_errors","language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
+    "quick_lookup_live":("lookup_mode","lookup_ms","topics_omitted","weak_sources_omitted","evidence_quality","next_step","engines_returned","blocked_engines","search_errors","language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
     "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","method","warnings","redirects","media_assets","canonical_url","canonical_verified","canonical_provenance","cache_ttl_seconds"),
     "pdf_text":("pages","page_count","truncated","text_chars","chars","ocr_performed","ocr_required","text_layer","empty_text_pages","pages_examined","ocr_status","ocr_attempted_pages","ocr_pages","ocr_pending_pages","ocr_languages"),
     "reverse_image":("provider","matches","http_status"),
@@ -204,8 +204,10 @@ class Gateway:
             except (ContractError,ValueError,TypeError) as exc:
                 return respond(envelope("invalid_request",error=contract_code(exc)))
             if not p.get("refresh"):
-                cached=self.cache.get(key)
+                cached,remaining=self.cache.get_with_ttl(key)
                 if cached is not None:
+                    if op=="quick_lookup":
+                        cached["cache_remaining_seconds"]=remaining
                     return respond(document_window(cached,p) if op=="fetch" else cached,True)
                 if op=="fetch" and p.get("offset"):
                     return respond(envelope("insufficient",error="snapshot_expired"))
@@ -233,9 +235,13 @@ class Gateway:
                 retained=False
                 if key is not None and cacheable(op,out):
                     lifetime=TTL[op] if op!="fetch" else min(TTL[op],out["cache_ttl_seconds"])
-                    if op=="quick_lookup" and out.get("status")=="partial":
-                        lifetime=min(lifetime,15)
-                    retained=self.cache.put(key,out,lifetime)
+                    if op=="quick_lookup" and (out.get("status")=="partial" or out.get("search_status")=="partial"):
+                        lifetime=min(lifetime,60)
+                    # Lead-only results are deliberately not reused for factual lookup.
+                    if out.get("evidence_quality")!="leads_only":
+                        retained=self.cache.put(key,out,lifetime)
+                    if op=="quick_lookup" and retained:
+                        out["cache_remaining_seconds"]=lifetime
                 if op=="fetch":
                     out=document_window(out,p)
                     if not retained and "next_offset" in out:

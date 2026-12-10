@@ -5,15 +5,15 @@ import json
 import re
 import time
 from urllib.parse import urlsplit,unquote
-from tethys_remote.quality import terms
+from tethys_remote.quality import terms,host
 from tethys_evidence.lookup import NUM
 from .measure import normalize
 from .policy import POOLS
 from tethys_evidence.lookup_ingest import structured_rows
 
 FAST_POOLS={
-    "standard":("duckduckgo","google cse","wikipedia"),
-    "tech":("duckduckgo","google cse"),
+    "standard":("duckduckgo","seznam","wikipedia"),
+    "tech":("duckduckgo","seznam"),
     "wiki":("wikipedia","wikidata"),
     "git":("github",),
 }
@@ -32,7 +32,36 @@ def title_aliases(title):
         for n in (3,4,5) for i in range(len(words)-n+1)
     }
 
-def candidate(row,q,pos):
+# These are source *roles*, not truth or authority labels. A wiki can be
+# wrong; a social post can be primary evidence for its own creator.
+MEDIA_HOSTS=("youtube.com","youtu.be","tiktok.com","instagram.com")
+ART_HOSTS=("pinterest.com","pinterest.de","pinimg.com","deviantart.com","pixiv.net","artstation.com")
+GENERATED_HOSTS=("pixai.art","civitai.com","tensor.art")
+MEDIA_INTENT=set("youtube youtu tiktok instagram pinterest pixiv deviantart artstation pixai civitai fanart artwork illustration illustrationen fanfiction shorts video videos clip trailer meme wallpaper wallpapers фанарт ілюстрація відео шпалери".split())
+REFERENCE_WORDS=set("wiki encyclopedia documentation manual specification profile biography reference datasheet handbook character sheets dossier glossary lexikon dokumentation енциклопедія документація біографія профіль".split())
+
+def source_role(row):
+    domain=host(row["url"])
+    def matches(domains):
+        return any(domain==d or domain.endswith("."+d) for d in domains)
+    path=unquote(urlsplit(row["url"]).path).casefold()
+    title=row["title"].casefold()
+    if matches(GENERATED_HOSTS) or "ai art" in title or "ai generated" in title:
+        return "generated_art"
+    if matches(ART_HOSTS):
+        return "art_or_collection"
+    if matches(MEDIA_HOSTS):
+        return "media"
+    if any(x in path for x in ("/category:","/special:","/tag/","/search/")):
+        return "index"
+    if row.get("kind")=="structured" or terms(title)&REFERENCE_WORDS or "/wiki/" in path or "/docs/" in path:
+        return "reference"
+    return "web"
+
+def media_intent(query):
+    return bool(terms(query)&MEDIA_INTENT) or any("site:"+d in query.casefold() for d in MEDIA_HOSTS+ART_HOSTS+GENERATED_HOSTS)
+
+def candidate(row,q,pos,visual_intent=False):
     title=row["title"]
     text=row.get("snippet","").strip()
     if not text:
@@ -50,7 +79,10 @@ def candidate(row,q,pos):
     context=(t|b)-q-NOISE
     score=(3*len(q&t)+1.4*len(q&b)+.6*len(q&url)+.8*len(aliases))/len(q)
     score+=.7/(1+.18*pos)
-    return {"row":row,"context":context,"title_context":t-q-NOISE,
+    role=source_role(row)
+    if not visual_intent:
+        score+=({"reference":.9,"index":-.65,"media":-1.6,"art_or_collection":-1.7,"generated_art":-2.6}.get(role,0))
+    return {"row":row,"role":role,"context":context,"title_context":t-q-NOISE,
             "body":b-q-NOISE,"numbers":set(NUM.findall(text)),
             "coverage":coverage,"effective":(len(direct)+len(aliases))/len(q),
             "score":score,"pos":pos}
@@ -79,10 +111,20 @@ def summarize(rows,query,limit,budget):
     q=terms(query)
     if not q:
         return {"status":"insufficient","evidence":[]}
-    candidates=[c for i,r in enumerate(rows[:24]) if (c:=candidate(r,q,i)) is not None]
+    visual=media_intent(query)
+    candidates=[c for i,r in enumerate(rows[:40]) if (c:=candidate(r,q,i,visual)) is not None]
     candidates.sort(key=lambda c:(-c["score"],c["pos"]))
     if not candidates:
         return {"status":"insufficient","evidence":[]}
+    weak_roles={"generated_art","art_or_collection","media"}
+    weak_omitted=0
+    if not visual:
+        references=[c for c in candidates if c["role"] in ("reference","web") and c["coverage"]>=.5]
+        if references:
+            # A factual preview from a relevant page is preferable to a
+            # generated image caption. No domain-wide suppression in search.
+            weak_omitted=sum(c["role"] in weak_roles for c in candidates)
+            candidates=[c for c in candidates if c["role"] not in weak_roles]
     groups=[]
     for c in candidates:
         group=next((g for g in groups if same_topic(g[0],c)),None)
@@ -101,7 +143,17 @@ def summarize(rows,query,limit,budget):
         plausible=groups[:MAX_GROUPS]
     elif not plausible:
         plausible=groups[:2]
-    selected=plausible[:min(limit,MAX_GROUPS)]
+    # Soft host diversity within equally eligible groups. Preserve distinct
+    # interpretations even when hosted together; never dedup by domain alone.
+    remaining=list(plausible)
+    selected=[]
+    domains={}
+    while remaining and len(selected)<min(limit,MAX_GROUPS):
+        g=max(remaining,key=lambda g:(g[0]["score"]-.5*min(3,domains.get(host(g[0]["row"]["url"]),0)),-g[0]["pos"]))
+        remaining.remove(g)
+        selected.append(g)
+        domain=host(g[0]["row"]["url"])
+        domains[domain]=domains.get(domain,0)+1
     disagreement=False
     for i,g in enumerate(selected):
         a=g[0]
@@ -119,7 +171,7 @@ def summarize(rows,query,limit,budget):
         if remaining<80:
             break
         excerpt=clip(r["snippet"],min(per,remaining-1))
-        item={"url":r["url"],"title":clip(r["title"],180),"excerpt":excerpt,"kind":r.get("kind","snippet")}
+        item={"url":r["url"],"title":clip(r["title"],180),"excerpt":excerpt,"kind":r.get("kind","snippet"),"source_role":group[0]["role"]}
         # Keep a secondary URL only for nearly identical excerpts; lexical
         # overlap is not independent confirmation.
         duplicate=next((x["row"]["url"] for x in group[1:]
@@ -130,9 +182,14 @@ def summarize(rows,query,limit,budget):
         used+=len(excerpt)
     ambiguous=len(selected)>1 and (len(q)==1 or disagreement or
                                       selected[1][0]["effective"]>=best["effective"]-.1)
-    return {"status":"ambiguous" if ambiguous else "ok" if evidence else "insufficient",
+    leads_only=not visual and bool(evidence) and all(x["source_role"] in weak_roles|{"index"} for x in evidence)
+    result={"status":"partial" if leads_only else "ambiguous" if ambiguous else "ok" if evidence else "insufficient",
             "evidence":evidence,"possible_numeric_disagreement":disagreement,
-            "topics_omitted":max(0,len(plausible)-len(evidence))}
+            "topics_omitted":max(0,len(plausible)-len(evidence)),"weak_sources_omitted":weak_omitted}
+    if leads_only:
+        result["evidence_quality"]="leads_only"
+        result["next_step"]="Only media, generated artwork or index previews are available. They do not establish factual attributes. Use broader search or a relevant reference page if needed."
+    return result
 
 def execute_fast(request,params,query,category,limit,budget):
     # Internal fixed pool only; no model-provided engine selector. SearXNG

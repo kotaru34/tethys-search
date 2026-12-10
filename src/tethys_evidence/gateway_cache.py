@@ -12,7 +12,7 @@ import time
 MAX_ENTRIES=64
 MAX_BYTES=8*1024*1024
 MAX_ENTRY=1024*1024
-TTL={"fetch":120,"search":30,"quick_lookup":45}
+TTL={"fetch":120,"search":30,"quick_lookup":120}
 SNAPSHOT_CHARS=160000
 
 class ReadingCache:
@@ -35,13 +35,17 @@ class ReadingCache:
                     self._remove(key)
 
     def get(self,key):
+        result,_=self.get_with_ttl(key)
+        return result
+
+    def get_with_ttl(self,key):
         with self.lock:
             self.prune()
             row=self.entries.get(key)
             if row is None:
-                return None
+                return None,0
             self.entries.move_to_end(key)
-            return json.loads(row[1])
+            return json.loads(row[1]),max(0,int(row[0]-self.clock()))
 
     def remove(self,key):
         with self.lock:

@@ -63,9 +63,10 @@ class Q16Tests(unittest.TestCase):
         self.assertEqual(g.execute(row,p)["status"],"partial")
         cached=g.execute(row,p)
         self.assertTrue(cached["cache_hit"])
+        self.assertEqual(cached["cache_remaining_seconds"],60)
         self.assertEqual(cached["blocked_engines"],["google cse"])
         backend.assert_called_once()
-        now[0]+=16
+        now[0]+=61
         self.assertFalse(g.execute(row,p)["cache_hit"])
         self.assertEqual(backend.call_count,2)
         self.assertFalse(cacheable("quick_lookup",{"status":"partial","lookup_mode":"fast_preview","profile":"standard","evidence":[]}))

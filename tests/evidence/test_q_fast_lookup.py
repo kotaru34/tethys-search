@@ -24,7 +24,7 @@ class FastLookupTests(unittest.TestCase):
         self.assertEqual(len(r["evidence"]),1)
         self.assertEqual(r["lookup_mode"],"fast_preview")
         self.assertEqual(request.call_args.args[1]["timeout_limit"],"2.0")
-        self.assertEqual(request.call_args.args[1]["engines"],"duckduckgo,google cse,wikipedia")
+        self.assertEqual(request.call_args.args[1]["engines"],"duckduckgo,seznam,wikipedia")
         request.assert_called_once()
     def test_single_term_preserves_fourth_interpretation(self):
         r=summarize(self.rows,"Aster",5,1100)
@@ -44,7 +44,7 @@ class FastLookupTests(unittest.TestCase):
         self.assertEqual(len(r["evidence"]),2)
         self.assertTrue(r["possible_numeric_disagreement"])
     def test_no_retry_on_provider_refusal(self):
-        req=Mock(return_value=response([], [["duckduckgo","rate limit"],["google cse","timeout"]]))
+        req=Mock(return_value=response([], [["duckduckgo","rate limit"],["seznam","timeout"]]))
         r=execute(req,{"operation":"quick_lookup","query":"Aster"})
         self.assertEqual(r["status"],"unavailable")
         req.assert_called_once()
@@ -72,9 +72,27 @@ class FastLookupTests(unittest.TestCase):
         self.assertEqual(r["visual_lead_quality"],"provider_duplicate_leads")
 
     def test_partial_lookup_preserves_refusal_and_evidence(self):
-        req=Mock(return_value=response(self.rows,[["google cse","rate limit"]]))
+        req=Mock(return_value=response(self.rows,[["seznam","rate limit"]]))
         r=execute(req,{"operation":"quick_lookup","query":"Aster solar winds"})
         self.assertEqual(r["status"],"partial")
-        self.assertEqual(r["blocked_engines"],["google cse"])
+        self.assertEqual(r["blocked_engines"],["seznam"])
         self.assertEqual(r["evidence"][0]["url"],"https://example.org/game")
         req.assert_called_once()
+
+    def test_reference_over_generated_art_and_media(self):
+        rows=[
+            {"url":"https://pixai.art/en/artwork/123","title":"Aster Solar Winds pilot AI Art","snippet":"Aster Solar Winds pilot with red ears and a blue tail."},
+            {"url":"https://www.pinterest.com/pin/123","title":"Aster Solar Winds pilot appearance","snippet":"Aster fanart with red ears and blue tail."},
+            {"url":"https://www.youtube.com/shorts/x","title":"Aster Solar Winds pilot appearance","snippet":"Aster video edit and trailer."},
+            {"url":"https://example.org/wiki/Aster","title":"Aster | Solar Winds Wiki","snippet":"Aster is a pilot in Solar Winds, a fictional space game."},
+            {"url":"https://example.net/wiki/Category:Details","title":"Character details","snippet":"Aster profile appearance file."}]
+        r=summarize(rows,"Aster Solar Winds pilot appearance",5,1100)
+        self.assertEqual(r["evidence"][0]["url"],"https://example.org/wiki/Aster")
+        self.assertTrue(all(x["source_role"] not in ("media","art_or_collection","generated_art") for x in r["evidence"]))
+        self.assertEqual(r["weak_sources_omitted"],3)
+        r=summarize(rows[:3],"Aster Solar Winds",5,1100)
+        self.assertEqual(r["status"],"partial")
+        self.assertEqual(r["evidence_quality"],"leads_only")
+        r=summarize(rows[:3],"Aster Solar Winds artwork",5,1100)
+        self.assertTrue(r["evidence"])
+        self.assertNotEqual(r.get("evidence_quality"),"leads_only")
