@@ -20,8 +20,7 @@ EXTENDED_POOLS={"science":("crossref",),
                 "packages":("npm","crates.io","docker hub","packagist"),
                 "community":("hackernews","stackoverflow")}
 SEARCH_POOLS=POOLS|EXTENDED_POOLS
-NATIVE={"standard":"general","wiki":"wiki","git":"repos","tech":"it","image":"images","video":"videos",
-        **{c:c for c in EXTENDED_POOLS}}
+NATIVE={"standard":"general","wiki":"wiki","git":"repos","tech":"it","image":"images","video":"videos"}
 # Explicit opt-in; disabled-by-default remains loaded for controlled probes.
 VIDEO_EXPERIMENTS=("google videos","qwant videos","bing videos","duckduckgo videos","dailymotion","vimeo","sepiasearch","wikicommons.videos","mediathekviewweb")
 EXPERIMENTS=("google","fynd","mwmbl","bing","brave",
