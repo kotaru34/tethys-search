@@ -169,11 +169,11 @@ def visual_search(row):
     # IQDB is a public-fixture-only candidate. It is not admitted to the
     # ordinary model gateway, arbitrary image input or product matching.
     if "iqdb" in providers:
-        require(providers==["iqdb"] and row.get("fixture")=="trace_public" and mode=="visual_similarity",
+        require(providers==["iqdb"] and row.get("fixture") in ("trace_public","iqdb_demo_public") and mode=="visual_similarity",
                 "iqdb_public_fixture_only")
     acquisition=[]
     if "fixture" in row:
-        require(row["fixture"] in ("nalgene_public","trace_public"),"invalid_visual_fixture")
+        require(row["fixture"] in ("nalgene_public","trace_public","iqdb_demo_public"),"invalid_visual_fixture")
         # Same licensed photograph, two independent public source locations.
         # Only input retrieval may fall back. Each visual provider gets at
         # most one upload, and only after offline normalization succeeds.
@@ -184,6 +184,9 @@ def visual_search(row):
         if row["fixture"]=="trace_public":
             require(providers==["iqdb"],"iqdb_public_fixture_only")
             locations=(("existing_public_trace_fixture","https://images.plurk.com/32B15UXxymfSMwKGTObY5e.jpg"),)
+        if row["fixture"]=="iqdb_demo_public":
+            require(providers==["iqdb"],"iqdb_public_fixture_only")
+            locations=(("upstream_iqdb_demo","https://raw.githubusercontent.com/kitUIN/PicImageSearch/784713e546273a09aae4b247a8b6f798825efafa/demo/images/test01.jpg"),)
         for name,url in locations:
             fetched=network({"operation":"fetch_public_image","url":url})
             acquisition.append({"source":name,**{k:fetched[k] for k in ("status","error","http_status","mime","bytes") if k in fetched}})

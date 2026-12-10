@@ -1,3 +1,9 @@
+# C008Q15 — Q14R deployed; post-retrieval acceptance candidate
+
+Sentinel #141 sequence 5 authenticated and completed exit 0. Production C005 2033cf64f69c7539de44d2ae2ffe95d45263629e; Evidence e49af62e8df9dff008a1dcbd87f0a6749d2d5418; local 8/8 and TLS 14/14; real OCR and fast lookup 746 ms, partial Google CSE refusal; fetch origin refused caching and no phantom continuation. Native tool update remains pending on Tethys Core. Q15 candidate adds three separate bounded public guest probes for cache, visual and extended categories; no production mutation in this candidate. See docs/q15-post-retrieval.md.
+
+## Prior checkpoint
+
 # C008Q14R — recovery successful; retry candidate, production Q10 restored
 
 Operator receipt: C005 adcd6be9f94a769874615bc0720a886d76264f90, Evidence b1d4aed93c425d5582c7b5e1d6d4f74c58ab4193, fault archived, rolled_back. Confirmed C005 object absent in production evidence database. This explains the preflight failure; no proven OCR algorithm failure. Actual post-rollback standard search not independently verified. Do not retry 91ac583. New retry candidate imports both independent Git pins before service interruption, validates parity in actual production repo, executes real preflight and synthetic OCR before resuming sockets, preserves safe first-failure and rollback diagnostics, uses fresh C008Q14R-state backup. Original backup/archived fault untouched. Added real separate-Git-object regression and isolated systemd OCR fixture. Require fresh exact-pin CI and review before any migration. No production mutation in this commit.
