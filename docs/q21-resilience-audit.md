@@ -40,3 +40,7 @@ timestamp, checks unchanged status and valid remaining TTL in addition
 to existing evidence/quota checks. This is still a bounded local IPC
 cache test, not remote TLS load testing. No installed checkout or
 service changed. Require exact-pin CI and authenticated guest evidence.
+
+## Q21S exact CI receipt
+
+Revision `854c20b86e3e17b2e1e157eeff20a721b28af1b8` passed [Offline](https://github.com/kotaru34/tethys-search/actions/runs/48657102237), [Quality](https://github.com/kotaru34/tethys-search/actions/runs/48657102348), and [Evidence](https://github.com/kotaru34/tethys-search/actions/runs/48657102230). Evidence log confirms 327 tests, including FIFO and auxiliary revision regressions, and successful systemd, Unix peer, TLS and local/remote install/rollback fixtures. This is CI evidence only. No new guest execution or live acceptance recorded.
