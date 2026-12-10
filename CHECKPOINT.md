@@ -1,3 +1,31 @@
+# C008OW2 — real chat attachment failure; native adapter repair candidate
+
+Date: 2026-12-10 Europe/Berlin. Operator reports standard search, tech,
+lookup, fetch, image and video chat tests worked; PDF and reverse_image
+failed with invalid_request_or_context. No actual attachment acceptance.
+Original synthetic PDF smoke did not exercise the native attachment bridge.
+Shared native schema can cause extra arguments rejected before attachment
+resolution. Exact original arguments/context not independently captured.
+Reviewed actual v0.13.4 middleware (messages[].files, native extra params,
+user_message_id and replay) and Chats/Files owner-filtered lookups.
+Repair pin `b7003c134e6ac0da90e993f277ce5267d166c4cd`: harmless extra
+attachment arguments normalized, visual mode defaults to visual_similarity,
+specific safe error codes, current message files/local references,
+deduplication and original current-turn DB recovery. No provider or Search
+VM changes. Prior narrower native CI passed; final [native CI](https://github.com/kotaru34/tethys-search/actions/runs/48441181996)
+and [evidence CI](https://github.com/kotaru34/tethys-search/actions/runs/48441181980)
+pending at recording; [offline](https://github.com/kotaru34/tethys-search/actions/runs/48441181976)
+passed. Require green before replacing existing Workspace Tool code.
+Do not rerun installer or modify model settings. Build locally with
+python3 scripts/build_owui_tool.py --out owui-import at exact pin.
+Edit existing tethys_search tool, replace its Python content with
+owui-import/tethys_search.py, save. Import UI creates new tools; do not
+attempt duplicate import. Retest each operation in separate new chat,
+ordinary attached single PDF or image, no model file paths/IDs. Report
+safe error code if any. Preserve previous tool code for rollback.
+
+## Prior checkpoint
+
 # C008OW1 — real Open WebUI container smoke accepted; chat registration pending
 
 Date: 2026-12-10 Europe/Berlin. Operator receipt at exact native code
