@@ -12,7 +12,7 @@ from .policy import POOLS
 from tethys_evidence.lookup_ingest import structured_rows
 
 FAST_POOLS={
-    "standard":("duckduckgo","google cse"),
+    "standard":("duckduckgo","google cse","wikipedia"),
     "tech":("duckduckgo","google cse"),
     "wiki":("wikipedia","wikidata"),
     "git":("github",),
@@ -147,12 +147,15 @@ def execute_fast(request,params,query,category,limit,budget):
         return {"status":"unavailable","profile":"standard","error":"fast_search_response"}
     payload=json.loads(raw)
     rows,meta=normalize(payload,set(pool),category)
-    if category=="wiki":
+    if category in ("standard","wiki"):
         # Preserve structured evidence provenance; only the selected wiki
         # pool may supply infoboxes. These are not fresh page retrievals.
         for box in structured_rows(payload,category,query):
             rows.append({"title":box["title"],"url":box["url"],"snippet":box["text"][:800],"kind":"structured"})
     result=summarize(rows,query,limit,budget)
+    if result["evidence"] and meta["status"]=="partial" and result["status"]=="ok":
+        result["status"]="partial"
+        result["next_step"]="Some sources were unavailable; use existing context or broaden only if previews are insufficient."
     if not result["evidence"] and meta["status"]=="unavailable":
         result["status"]="unavailable"
     if not result["evidence"]:
@@ -164,5 +167,6 @@ def execute_fast(request,params,query,category,limit,budget):
     result.update(profile="standard",lookup_mode="fast_preview",
                   search_status=meta["status"],
                   lookup_ms=round((time.monotonic()-start)*1000),
-                  engines_returned=meta["engines_returned"])
+                  engines_returned=meta["engines_returned"],blocked_engines=meta["blocked_engines"],
+                  search_errors=meta["errors"])
     return result

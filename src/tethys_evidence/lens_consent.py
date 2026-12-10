@@ -103,7 +103,7 @@ class Forms(HTMLParser):
 CONSENT_COUNTS=("forms","post_forms","save_forms","unsupported_forms","duplicate_fields",
                 "continuation_missing","continuation_invalid","continuation_mismatch","continuation_equal",
                 "reject_buttons","invalid_buttons","eligible_forms","hidden_fields","submit_buttons")
-CONSENT_REASONS=("body_budget","parse_failed","challenge","no_unique_choice","selected")
+CONSENT_REASONS=("body_budget","parse_failed","challenge","no_unique_choice","selected","selected_first_reject")
 
 def safe_consent_schema(info):
     if not isinstance(info,dict):
@@ -191,7 +191,10 @@ def submission(raw,page_url,expected_result,diagnostic=None):
             if len(encoded)<=MAX_FORM:
                 choices.append(encoded)
                 diag["eligible_forms"]+=1
-    if len(choices)!=1:
+    if not choices:
         fail("no_unique_choice")
-    diag["outcome"]="selected"
+    # Each candidate independently passed exact endpoint, continuation and
+    # explicit reject-label checks. Choose one ordinary provider-issued
+    # reject control, unchanged. Never combine or resubmit forms.
+    diag["outcome"]="selected" if len(choices)==1 else "selected_first_reject"
     return choices[0]

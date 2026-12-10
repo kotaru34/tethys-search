@@ -15,9 +15,19 @@ class ConsentTests(unittest.TestCase):
     def test_real_form_only(self):
         data=submission(form(),CONSENT,URL)
         self.assertIn(b"set_eom=true",data)
-        for raw in (form("https://evil.example/"),form(action="https://evil.example/save"),form(label="Accept all"),form()+form()):
+        for raw in (form("https://evil.example/"),form(action="https://evil.example/save"),form(label="Accept all")):
             with self.assertRaises(FetchError):
                 submission(raw,CONSENT,URL)
+    def test_multiple_valid_reject_forms_select_first_unchanged(self):
+        first=form().replace(b"set_eom",b"provider_field_a")
+        second=form().replace(b"set_eom",b"provider_field_b")
+        diag={}
+        result=submission(form(label="Accept all")+first+second,CONSENT,URL,diag)
+        self.assertEqual(result,submission(first,CONSENT,URL))
+        self.assertNotIn(b"provider_field_b",result)
+        self.assertEqual(diag["eligible_forms"],2)
+        self.assertEqual(diag["outcome"],"selected_first_reject")
+
     def test_one_upload_one_consent_post(self):
         with patch("tethys_evidence.visual_transport.exchange",side_effect=[
             (303,URL,"",""),(302,CONSENT,"",""),(200,"","text/html",form()),

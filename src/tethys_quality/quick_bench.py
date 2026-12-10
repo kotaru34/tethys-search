@@ -41,6 +41,7 @@ def compare(request):
             if blocked:
                 observed[variant]={"status":"not_requested_after_provider_refusal"}
                 continue
+            health={"engines_returned":[],"blocked_engines":[],"errors":[]}
             def wrapped(path,params,**kwargs):
                 nonlocal blocked
                 response=request(path,params,**kwargs)
@@ -51,6 +52,7 @@ def compare(request):
                     if code==200 and mime=="application/json":
                         payload=json.loads(raw)
                         _,meta=normalize(payload,set(params["engines"].split(",")),category)
+                        health.update({k:meta[k] for k in health})
                         blocked=blocked or bool(meta.get("blocked_engines"))
                 except (ValueError,KeyError,TypeError):
                     pass
@@ -67,10 +69,10 @@ def compare(request):
                     "json_chars":len(json.dumps(result,ensure_ascii=False,separators=(",",":"))),
                     "evidence_count":len(evidence),
                     "target_rank":next((n for n,r in enumerate(evidence,1) if target_match(r)),None),
-                    "provider_refusal":blocked}
+                    "provider_refusal":blocked,**health}
             except (OSError,ValueError,RuntimeError,KeyError,TypeError):
                 observed[variant]={"status":"unavailable","elapsed_ms":round((time.monotonic()-start)*1000),
-                                   "provider_refusal":blocked}
+                                   "provider_refusal":blocked,**health}
             time.sleep(.5)
         report[label]=observed
     return report

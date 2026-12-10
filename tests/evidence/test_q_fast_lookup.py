@@ -24,7 +24,7 @@ class FastLookupTests(unittest.TestCase):
         self.assertEqual(len(r["evidence"]),1)
         self.assertEqual(r["lookup_mode"],"fast_preview")
         self.assertEqual(request.call_args.args[1]["timeout_limit"],"2.0")
-        self.assertEqual(request.call_args.args[1]["engines"],"duckduckgo,google cse")
+        self.assertEqual(request.call_args.args[1]["engines"],"duckduckgo,google cse,wikipedia")
         request.assert_called_once()
     def test_single_term_preserves_fourth_interpretation(self):
         r=summarize(self.rows,"Aster",5,1100)
@@ -70,3 +70,11 @@ class FastLookupTests(unittest.TestCase):
         self.assertEqual(r["matches"],[])
         self.assertEqual(r["source_evidence"][0]["match_type"],"duplicate")
         self.assertEqual(r["visual_lead_quality"],"provider_duplicate_leads")
+
+    def test_partial_lookup_preserves_refusal_and_evidence(self):
+        req=Mock(return_value=response(self.rows,[["google cse","rate limit"]]))
+        r=execute(req,{"operation":"quick_lookup","query":"Aster solar winds"})
+        self.assertEqual(r["status"],"partial")
+        self.assertEqual(r["blocked_engines"],["google cse"])
+        self.assertEqual(r["evidence"][0]["url"],"https://example.org/game")
+        req.assert_called_once()

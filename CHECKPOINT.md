@@ -1,3 +1,9 @@
+# C008Q13R — guest result reviewed; follow-up candidate
+
+Q13 guest exact pin f30953bc0ba60d970faf5446f6d81c048065ab60: all five postflight checks true. Fast entity 755 ms / 794 JSON chars / 1 excerpt / expected target absent; ambiguous 669 ms / 1592 chars / 5 excerpts. Baseline 1882 and 2122 ms on different cases. All observed cases partial with provider refusal; no paired speedup established. IQDB public fixture HTTP 200, five candidate references; relevance and ordinary attachment admission not verified. Lens stopped on two eligible reject controls, four matching continuations; no results. Follow-up adds one ordinary validated reject choice, Wikipedia in fast standard pool and precise provider refusal metadata. No deployment. Isolated C005 runtime pin 2033cf64f69c7539de44d2ae2ffe95d45263629e on q14-c005-runtime; coordinated migration still pending. Require exact-pin CI before new guest trial. No automatic provider expansion.
+
+## Prior checkpoint
+
 # C008Q13 — candidate CI accepted; guest comparison next
 
 Exact tested pin `f30953bc0ba60d970faf5446f6d81c048065ab60`.
