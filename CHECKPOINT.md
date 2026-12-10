@@ -1,3 +1,9 @@
+# C008Q17 — production deployed; C009Q18 read-only observability candidate
+
+2026-12-10: authenticated Sentinel #141 sequences 5, 13, 17 successfully deployed Q14R, Q16 and Q17. Current accepted pins: C005 `2033cf64f69c7539de44d2ae2ffe95d45263629e`, Evidence `58483368b8017d904488730ffca68edf3618bc1f`, Transport `317d8e3afda30cc84d63066b1d4da2f4bd2940d7`. Native tool update on Core remains pending (not authorized by Search session). Q18 `af324666d76368877e6e3ef73b5bf280d261e248` all three CI green; guest health sequence 20 all 6 checks true. Lens diagnostics sequence 21 pending receipt. Documentation branch only; do not deploy this checkpoint commit. See [acceptance](docs/acceptance/C008Q17.md) and [C009 observations](docs/C009-observability.md).
+
+## Prior checkpoint
+
 # C008Q15 — Q14R deployed; post-retrieval acceptance candidate
 
 Sentinel #141 sequence 5 authenticated and completed exit 0. Production C005 2033cf64f69c7539de44d2ae2ffe95d45263629e; Evidence e49af62e8df9dff008a1dcbd87f0a6749d2d5418; local 8/8 and TLS 14/14; real OCR and fast lookup 746 ms, partial Google CSE refusal; fetch origin refused caching and no phantom continuation. Native tool update remains pending on Tethys Core. Q15 candidate adds three separate bounded public guest probes for cache, visual and extended categories; no production mutation in this candidate. See docs/q15-post-retrieval.md.
