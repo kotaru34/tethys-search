@@ -56,3 +56,18 @@ class EditorFormatTests(unittest.TestCase):
         self.assertNotIn(u.digest(want.replace("1 + 2","1 + 3")),hashes)
         with self.assertRaises(ValueError):
             u.formatted_prior_hashes(prior|{"revision":"a"*40},lambda x:x)
+
+class LookupSmokeTests(unittest.TestCase):
+    def test_ambiguity_with_attributed_evidence_is_valid_retrieval(self):
+        spec=importlib.util.spec_from_file_location("native_smoke",ROOT/"deploy/open-webui/native_smoke.py")
+        smoke=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(smoke)
+        evidence=[{"url":"https://example.org/ref","excerpt":"Public reference excerpt"}]
+        for status in ("ok","partial","ambiguous"):
+            self.assertTrue(smoke.lookup_smoke_ok({"status":status,"evidence":evidence}))
+        for result in ({"status":"blocked","evidence":evidence},
+                       {"status":"ambiguous","evidence":[]},
+                       {"status":"ambiguous","evidence":[{"url":"file:///tmp/x","excerpt":"bad"}]},
+                       {"status":"partial","evidence":evidence,"evidence_quality":"leads_only"},
+                       {"status":"ok","evidence":[{"url":"https://example.org","excerpt":""}]}):
+            self.assertFalse(smoke.lookup_smoke_ok(result))

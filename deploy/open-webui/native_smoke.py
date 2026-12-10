@@ -1,5 +1,16 @@
 # Appended only to the in-container smoke process; not the imported tool.
 import secrets
+def lookup_smoke_ok(result):
+    # Ambiguity is a successful retrieval, not a confirmed identification.
+    # Require usable attributed excerpts even for an ambiguous result.
+    rows=result.get("evidence")
+    return (result.get("status") in ("ok","partial","ambiguous")
+            and isinstance(rows,list) and bool(rows)
+            and all(isinstance(row,dict) and isinstance(row.get("url"),str)
+                    and row["url"].startswith(("https://","http://"))
+                    and isinstance(row.get("excerpt"),str) and bool(row["excerpt"].strip())
+                    for row in rows)
+            and result.get("evidence_quality")!="leads_only")
 async def native_smoke():
     tool=Tools()
     ctx={"__user__":{"id":"fixture-"+secrets.token_hex(8)},"__metadata__":{"chat_id":"owui-smoke"}}
@@ -27,7 +38,7 @@ async def native_smoke():
     r=await probe("video","search",query="FRRouting BGP tutorial",category="video",max_results=3)
     checks["video"]=r.get("status") in ("ok","partial") and bool(r.get("results") or r.get("video_page_references"))
     r=await probe("lookup","quick_lookup",query="FreeBSD",category="wiki",max_chars=1200)
-    checks["lookup"]=r.get("status") in ("ok","partial") and bool(r.get("evidence"))
+    checks["lookup"]=lookup_smoke_ok(r)
     r=await probe("fetch","fetch",url="https://www.rfc-editor.org/rfc/rfc2606.html",mode="documentation",max_chars=3000)
     checks["fetch"]=r.get("status")=="ok" and bool(r.get("markdown"))
     # Synthetic PDF through existing attachment protocol, not the live OWUI DB.

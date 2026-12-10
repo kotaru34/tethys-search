@@ -117,7 +117,10 @@ async def main(payload,report):
         # configured HTTPS client only; no external visual uploads.
         exec(compile(payload["smoke"],"native_smoke.py","exec"),source_module.__dict__)
         smoke=await source_module.native_smoke()
-        report["smoke"]={"status":smoke.get("status"),"checks":smoke.get("checks",{})}
+        report["smoke"]={"status":smoke.get("status"),"checks":smoke.get("checks",{}),
+                         "probes":{k:{f:v for f,v in row.items() if f in
+                                   ("status","elapsed_ms","results","evidence","video_page_references","http_status","page_count")}
+                                   for k,row in smoke.get("probes",{}).items()}}
         need(smoke.get("status") in ("owui_client_ready","owui_client_ready_media_review"),"candidate_smoke_failed")
     else:
         need(action=="rollback","invalid_action")
