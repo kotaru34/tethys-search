@@ -46,7 +46,7 @@ def _read_local(path, root):
         raise ValueError("attachment_size")
     return data
 
-LOCAL_FILE_URL = re.compile(r"/api/v1/files/([A-Za-z0-9_-]{1,128})/content(?:[?#][^\\s]*)?\\Z")
+LOCAL_FILE_URL = re.compile(r"/api/v1/files/([A-Za-z0-9_-]{1,128})/content(?:[?#][^\s]*)?\Z")
 
 def _latest_user(messages):
     if not isinstance(messages,list):
