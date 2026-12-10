@@ -1,3 +1,9 @@
+# C008Q14 — coordinated retrieval runtime candidate
+
+Q13 guest receipt reviewed (see prior checkpoint). C005 runtime separated from accepted old revision into q14-c005-runtime at `2033cf64f69c7539de44d2ae2ffe95d45263629e`; Offline and C005 browser CI passed. Evidence candidate contains identical Fetch modules, 160k internal snapshot / 48k public window, origin freshness enforcement, Q13R lookup and consent changes, and coordinated rollback-capable migration script. No production mutation. The new migration is a candidate; require all exact-pin CI, including migration unit tests, before operator rollout. Actual migration and rollback across running guest services have not been tested. New providers remain unadmitted. See docs/q14-coordinated-retrieval.md.
+
+## Prior checkpoint
+
 # C008Q13R — guest result reviewed; follow-up candidate
 
 Q13 guest exact pin f30953bc0ba60d970faf5446f6d81c048065ab60: all five postflight checks true. Fast entity 755 ms / 794 JSON chars / 1 excerpt / expected target absent; ambiguous 669 ms / 1592 chars / 5 excerpts. Baseline 1882 and 2122 ms on different cases. All observed cases partial with provider refusal; no paired speedup established. IQDB public fixture HTTP 200, five candidate references; relevance and ordinary attachment admission not verified. Lens stopped on two eligible reject controls, four matching continuations; no results. Follow-up adds one ordinary validated reject choice, Wikipedia in fast standard pool and precise provider refusal metadata. No deployment. Isolated C005 runtime pin 2033cf64f69c7539de44d2ae2ffe95d45263629e on q14-c005-runtime; coordinated migration still pending. Require exact-pin CI before new guest trial. No automatic provider expansion.
