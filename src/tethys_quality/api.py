@@ -2,7 +2,7 @@
 The caller supplies the approved Standard request transport. Not a new daemon.
 """
 import json
-from .policy import fields,POOLS,WEB
+from .policy import fields,POOLS,WEB,SEARCH_POOLS
 from .measure import normalize,public_reference
 from .rank import compact_rows,rank
 from tethys_evidence.lookup import lookup
@@ -33,7 +33,7 @@ def execute(request,args,*,fetch_document=None,video_engines=None):
             raise ValueError("invalid_budget")
         if type(fetch_top) is not int or not 0<=fetch_top<=2 or fetch_top and fetch_document is None:
             raise ValueError("fetch_not_available")
-        if op=="quick_lookup" and category in ("image","video"):
+        if op=="quick_lookup" and category not in ("standard","wiki","git","tech"):
             raise ValueError("invalid_lookup_category")
         params=fields(q,category,args.get("language","auto"),market)
         scope=args.get("video_scope","all")
@@ -64,7 +64,7 @@ def execute(request,args,*,fetch_document=None,video_engines=None):
         if status!=200 or mime!="application/json":
             raise ValueError("search_response")
         payload=json.loads(raw)
-        allowed=set(selected_video if category=="video" else WEB if market else POOLS[category])
+        allowed=set(selected_video if category=="video" else WEB if market else SEARCH_POOLS[category])
         rows,meta=normalize(payload,allowed,category,market)
         if op=="search":
             weak=0

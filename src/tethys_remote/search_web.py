@@ -13,7 +13,7 @@ from .quality import compact
 OPERATIONS=("search","fetch","quick_lookup","pdf","reverse_image")
 PROFILES=("standard","private","tor")
 VISUAL_MODES=("duplicate","visual_similarity","product","anime_scene","artwork")
-CATEGORIES=("standard","wiki","git","tech","image","video")
+CATEGORIES=("standard","wiki","git","tech","image","video","science","news","packages","community")
 FETCH_MODES=("auto","article","documentation","full","rendered")
 MARKETS=("aliexpress","amazon_de","ebay_de","ebay_com","kleinanzeigen")
 ALLOWED={
@@ -77,7 +77,7 @@ def prepare(args):
         category=r.get("category","standard")
         if category not in CATEGORIES:
             raise ValueError("invalid_category")
-        if op=="quick_lookup" and category in ("image","video"):
+        if op=="quick_lookup" and category not in ("standard","wiki","git","tech"):
             raise ValueError("invalid_lookup_category")
         if "market" in r and (op!="search" or category!="standard" or r["market"] not in MARKETS):
             raise ValueError("invalid_market")

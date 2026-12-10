@@ -265,7 +265,7 @@ class Tools:
         operation: Literal["search","quick_lookup","fetch","pdf","reverse_image"],
         profile: Literal["standard","private","tor"]="standard",
         query: Optional[str]=None,
-        category: Optional[Literal["standard","wiki","git","tech","image","video"]]=None,
+        category: Optional[Literal["standard","wiki","git","tech","image","video","science","news","packages","community"]]=None,
         language: Optional[str]=None,
         market: Optional[Literal["aliexpress","amazon_de","ebay_de","ebay_com","kleinanzeigen"]]=None,
         url: Optional[str]=None,
@@ -290,7 +290,7 @@ class Tools:
         :param operation: quick_lookup is preferred for brief factual/entity context; search discovers broader sources; fetch reads a known URL; pdf reads an attached PDF; reverse_image searches an attached image via an external provider. Open WebUI automatically supplies attachments. Never supply a path, URL or file ID for these operations; operation alone reads one PDF; reverse_image defaults to visual_similarity.
         :param profile: standard, private or tor; the latter two are not admitted yet.
         :param query: Required for search/quick_lookup; at most 500 characters.
-        :param category: Search category; standard/wiki/git/tech/image/video. For quick_lookup use text categories only.
+        :param category: Search category: standard/wiki/git/tech/image/video/science/news/packages/community. Quick lookup only supports standard/wiki/git/tech.
         :param language: Search locale, e.g. en, uk, de, auto.
         :param market: Optional standard search marketplace reference scope; not verified stock.
         :param url: Required for fetch.

@@ -38,6 +38,8 @@ def main():
     assert engines["qwant videos"]["network"]=="qwant"
     assert config["outgoing"]["networks"]["qwant"]=={}
     assert not config["server"]["image_proxy"] and config["search"]["formats"]==["html","json"]
+    from tethys_quality.policy import EXTENDED_POOLS
+    assert {e for pool in EXTENDED_POOLS.values() for e in pool}<={e["name"] for e in yaml.safe_load((root/"searx/settings.yml").read_text())["engines"]}
     print(json.dumps({"status":"passed","engine_count":len(engines),"scope":"actual pinned upstream pure YAML merge, not running engine availability"}))
 
 if __name__=="__main__":

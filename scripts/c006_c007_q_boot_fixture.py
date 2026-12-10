@@ -13,7 +13,7 @@ from c006_c007_q_batch import Trial,out,call,require
 from tethys_quality.policy import trial_settings,production_settings,POOLS,ALL_ENGINES
 ROOT=Path(__file__).resolve().parents[1]
 
-def boot(image,settings,expected,production=False,extended=False):
+def boot(image,settings,expected,production=False,extended=False,selected=False):
     with tempfile.TemporaryDirectory(prefix="q-boot-") as tmp:
         path=Path(tmp)
         path.chmod(0o755)
@@ -53,7 +53,10 @@ def boot(image,settings,expected,production=False,extended=False):
                         rows={e["name"]:e for e in json.loads(raw)["engines"]}
                         require(set(ALL_ENGINES)<=set(rows),"boot_missing_engine")
                         require(all(rows[e]["enabled"] for pool in POOLS.values() for e in pool),"boot_disabled_default")
-                        require(rows["qwant videos"]["enabled"]==production,"boot_qwant_enabled")
+                        require(rows["qwant videos"]["enabled"]==(production and not selected),"boot_qwant_enabled")
+                        if selected:
+                            from tethys_quality.policy import EXTENDED_POOLS,extended_memberships
+                            require(extended_memberships(json.loads(raw))=={k:sorted(v) for k,v in EXTENDED_POOLS.items()},"boot_selected_categories")
                         if extended:
                             from tethys_quality.extended import memberships
                             require(memberships(json.loads(raw))["parity"],"boot_extended_categories")
@@ -78,6 +81,8 @@ def main():
     boot(image,production_settings(["qwant videos"]),"Tethys Search",production=True)
     from tethys_quality.extended import settings as extended_settings
     boot(image,extended_settings(secrets.token_hex(32)),"Tethys Search Quality Trial",extended=True)
+    from tethys_quality.policy import extended_production_settings
+    boot(image,extended_production_settings(["sepiasearch"]),"Tethys Search",production=True,selected=True)
 
 if __name__=="__main__":
     main()

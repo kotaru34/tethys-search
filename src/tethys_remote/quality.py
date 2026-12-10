@@ -9,7 +9,7 @@ from urllib.parse import urlsplit,urlunsplit,unquote
 TOKEN=re.compile(r"[^\W_]+(?:[.-][^\W_]+)*",re.UNICODE)
 STOP=set("a an and are as at be by for from in is it of on or that the to was were what when where which who with how find search please чи що як це та і в у на з до для знайди пошук die der das ein eine und oder zu mit von für".split())
 TRACKING={"fbclid","gclid","mc_cid","mc_eid","_trkparms","_trksid"}
-TEXT_CATEGORIES={"standard","wiki","git","tech"}
+TEXT_CATEGORIES={"standard","wiki","git","tech","science","news","packages","community"}
 
 def terms(value):
     if not isinstance(value,str):

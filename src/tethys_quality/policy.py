@@ -13,7 +13,15 @@ POOLS={
     "image":("bing images","google cse images"),
     "video":("youtube",),
 }
-NATIVE={"standard":"general","wiki":"wiki","git":"repos","tech":"it","image":"images","video":"videos"}
+# Q15 guest-observed working providers only. Keep the existing six
+# category pools byte-for-byte; extensions are opt-in, not added fan-out.
+EXTENDED_POOLS={"science":("crossref",),
+                "news":("bing news",),
+                "packages":("npm","crates.io","docker hub","packagist"),
+                "community":("hackernews","stackoverflow")}
+SEARCH_POOLS=POOLS|EXTENDED_POOLS
+NATIVE={"standard":"general","wiki":"wiki","git":"repos","tech":"it","image":"images","video":"videos",
+        **{c:c for c in EXTENDED_POOLS}}
 # Explicit opt-in; disabled-by-default remains loaded for controlled probes.
 VIDEO_EXPERIMENTS=("google videos","qwant videos","bing videos","duckduckgo videos","dailymotion","vimeo","sepiasearch","wikicommons.videos","mediathekviewweb")
 EXPERIMENTS=("google","fynd","mwmbl","bing","brave",
@@ -55,10 +63,10 @@ def query_text(query):
     return q
 
 def fields(query,category,lang="auto",market=None):
-    if category not in POOLS:
+    if category not in SEARCH_POOLS:
         raise ValueError("invalid_category")
     q=query_text(query)
-    engines=POOLS[category]
+    engines=SEARCH_POOLS[category]
     if market is not None:
         if category!="standard" or market not in MARKETS:
             raise ValueError("invalid_market")
@@ -134,6 +142,27 @@ def production_settings(video_engines=()):
         del cfg["server"][key]
     return cfg
 
+def extended_production_settings(video_engines=()):
+    cfg=production_settings(video_engines)
+    rows={r["name"]:r for r in cfg["engines"]}
+    # Disabled engines remain explicitly disabled, not retried on refusal.
+    for name in ("arxiv","duckduckgo news"):
+        rows[name]["disabled"]=True
+    for cat,pool in EXTENDED_POOLS.items():
+        for name in pool:
+            row=rows.setdefault(name,{"name":name})
+            row.update(disabled=False,inactive=False,timeout=3.0 if cat=="science" else 4.0,
+                       categories=["it","q&a","community"] if name=="stackoverflow" else [cat])
+        cfg["categories_as_tabs"][cat]=None
+    cfg["engines"]=list(rows.values())
+    cfg["use_default_settings"]["engines"]["keep_only"]=list(rows)
+    return cfg
+
+def extended_memberships(config):
+    rows={r["name"]:r for r in config["engines"] if isinstance(r,dict) and isinstance(r.get("name"),str)}
+    return {cat:sorted(n for n,r in rows.items() if r.get("enabled") is True and cat in r.get("categories",[]))
+            for cat in EXTENDED_POOLS}
+
 def installed_video_pool(config):
     """The trusted operator reads the existing generated Standard YAML/JSON.
     Do not derive provider admission from model arguments or arbitrary cookies.
@@ -144,6 +173,14 @@ def installed_video_pool(config):
             and r.get("name") in VIDEO_EXPERIMENTS and r.get("disabled") is False]
     # Compare exactly the generated configuration, so the operator does not
     # accidentally adopt a hand-edited/unreviewed pool.
-    if config!=production_settings(extras):
+    if config not in (production_settings(extras),extended_production_settings(extras)):
         raise ValueError("invalid_installed_settings")
     return POOLS["video"]+tuple(extras)
+
+def installed_extended_pool(config,category):
+    if category not in EXTENDED_POOLS:
+        raise ValueError("invalid_category")
+    extras=installed_video_pool(config)[1:]
+    if config!=extended_production_settings(extras):
+        raise ValueError("extended_settings_not_admitted")
+    return EXTENDED_POOLS[category]

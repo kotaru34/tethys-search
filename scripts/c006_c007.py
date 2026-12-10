@@ -216,10 +216,18 @@ def visual_search(row):
 
 def search_live(row):
     from tethys_quality.api import execute
+    from tethys_quality.policy import installed_video_pool,installed_extended_pool,EXTENDED_POOLS
     video_engines=None
-    if row.get("category")=="video":
-        from tethys_quality.policy import installed_video_pool
-        video_engines=installed_video_pool(json.loads((c.base.STATE/"core-config/settings.yml").read_bytes()))
+    category=row.get("category")
+    if category=="video" or category in EXTENDED_POOLS:
+        cfg=json.loads((c.base.STATE/"core-config/settings.yml").read_bytes())
+        if category=="video":
+            video_engines=installed_video_pool(cfg)
+        else:
+            try:
+                installed_extended_pool(cfg,category)
+            except ValueError:
+                return {"status":"unsupported","profile":"standard","error":"extended_settings_not_admitted"}
     return execute(c.base.smoke.request,dict(row,operation="search"),video_engines=video_engines)
 
 def lookup_live(row):

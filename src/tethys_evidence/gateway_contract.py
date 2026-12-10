@@ -15,7 +15,7 @@ from .attachments import MAX_INPUT
 from .visual_normalize import MODES
 from .search_policy import MARKETS
 
-CATEGORIES=("standard","wiki","git","tech","image","video")
+CATEGORIES=("standard","wiki","git","tech","image","video","science","news","packages","community")
 PROFILES=("standard","private","tor")
 VISUAL_PROVIDERS=("yandex_cbir","bing_visual")
 MAX_ATTACHMENTS=16
