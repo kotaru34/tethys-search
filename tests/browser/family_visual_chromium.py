@@ -112,7 +112,9 @@ def main():
             page.locator("#file").set_input_files({"name":"fixture.png","mimeType":"image/png","buffer":fixture})
             expect(page.locator("#local-preview")).to_be_visible()
             page.locator("#mode").select_option("anime_scene:trace.moe")
-            expect(page.locator("#crop-box")).to_be_disabled()
+            assert page.locator("#crop-box").evaluate("(el) => el.disabled") is True
+            for selector in ("#use-crop","#crop-left","#crop-top","#crop-right","#crop-bottom"):
+                expect(page.locator(selector)).to_be_disabled()
             page.locator("#submit").click()
             expect(page.locator("#status")).to_contain_text("Status: ok")
             expect(page.locator("#submit")).to_be_enabled()
