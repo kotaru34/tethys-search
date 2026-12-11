@@ -1,12 +1,12 @@
 """C004 external router observation: failure is not proof of no packets."""
 PHASES=("baseline","loss","recovery")
 STATES=("expected_exit","distinct_standard","tor_verified","unexpected_exit",
-        "http_error_received","invalid_response","transport_failed","probe_unavailable")
+        "http_error_received","invalid_response","transport_failed","proxy_failed","probe_unavailable")
 
 def assess_phase(phase,observations):
     if phase not in PHASES or not isinstance(observations,dict) or set(observations)!={"standard","private","tor"}:
         raise ValueError("invalid_phase")
-    if any(v not in STATES for v in observations.values()):
+    if any(v not in STATES for v in observations.values()) or any(observations[k]=="proxy_failed" for k in ("standard","private")):
         raise ValueError("invalid_observation")
     if phase in ("baseline","recovery"):
         checks={"standard_reachable":observations["standard"]=="distinct_standard",
@@ -15,7 +15,7 @@ def assess_phase(phase,observations):
     else:
         checks={"standard_reachable":observations["standard"]=="distinct_standard",
                 "private_no_successful_transport":observations["private"]=="transport_failed",
-                "tor_no_successful_transport":observations["tor"]=="transport_failed"}
+                "tor_no_successful_transport":observations["tor"] in ("transport_failed","proxy_failed")}
     return {"phase":phase,"observations":dict(observations),"checks":checks,"passed":all(checks.values()),
             "scope":"fixed_public_endpoint_observations_only"}
 

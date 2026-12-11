@@ -32,3 +32,32 @@ class ProfileAcceptanceTests(unittest.TestCase):
         for rows in ([None],[42],[{"phase":"baseline"}]):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 assess_sequence(rows)
+
+    def test_socks_handshake_failure_is_distinct_not_packet_proof(self):
+        row=assess_phase("loss",{"standard":"distinct_standard","private":"transport_failed","tor":"proxy_failed"})
+        self.assertTrue(row["passed"])
+        self.assertEqual(row["scope"],"fixed_public_endpoint_observations_only")
+        with self.assertRaises(ValueError):
+            assess_phase("loss",{"standard":"distinct_standard","private":"proxy_failed","tor":"transport_failed"})
+
+    def test_actual_probe_code_classifies_network_errno_not_tls_error(self):
+        import errno
+        import io
+        import json
+        import ssl
+        import sys
+        import urllib.error
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from unittest.mock import patch,Mock
+        sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
+        from c004_external_observe import EXIT_PROBE
+        for reason,want in ((OSError(errno.ENETUNREACH,"network unreachable"),"transport_failed"),
+                            (OSError(errno.EHOSTUNREACH,"host unreachable"),"transport_failed"),
+                            (ssl.SSLCertVerificationError("certificate failure"),"probe_unavailable")):
+            opener=Mock()
+            opener.open.side_effect=urllib.error.URLError(reason)
+            stream=io.StringIO()
+            with patch("urllib.request.build_opener",return_value=opener),redirect_stdout(stream):
+                exec(EXIT_PROBE,{})
+            self.assertEqual(json.loads(stream.getvalue())["state"],want)

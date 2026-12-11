@@ -24,7 +24,10 @@ STATE=Path("/var/lib/tethys-search/acceptance")
 C005_PIN=m.NEW_C005
 # Executed only in the already verified Standard/private container.
 # No URL or user input is interpolated, no environment proxy, no redirect.
-EXIT_PROBE="""import json,socket,urllib.request,urllib.error
+EXIT_PROBE="""import errno,json,socket,urllib.request,urllib.error
+NETWORK_ERRNOS={errno.ENETUNREACH,errno.EHOSTUNREACH,errno.ENETDOWN,errno.EHOSTDOWN,errno.ECONNREFUSED,errno.ECONNRESET,errno.ECONNABORTED,errno.ETIMEDOUT}
+def transport_failure(reason):
+    return isinstance(reason,(socket.gaierror,TimeoutError,ConnectionError)) or isinstance(reason,OSError) and reason.errno in NETWORK_ERRNOS
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 o=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -36,12 +39,12 @@ except urllib.error.HTTPError:
     print('{"state":"http_error_received"}')
 except urllib.error.URLError as e:
     reason=e.reason
-    if isinstance(reason,(socket.gaierror,TimeoutError,ConnectionError)):
+    if transport_failure(reason):
         print('{"state":"transport_failed"}')
     else:
         print('{"state":"probe_unavailable"}')
-except (TimeoutError,ConnectionError):
-    print('{"state":"transport_failed"}')
+except OSError as e:
+    print(json.dumps({"state":"transport_failed" if transport_failure(e) else "probe_unavailable"}))
 except Exception:
     print('{"state":"probe_unavailable"}')
 """
@@ -77,6 +80,10 @@ def tor_observation(c):
             return "http_error_received"
         if r.returncode in (5,6,7,28):
             return "transport_failed"
+        if r.returncode==97:
+            # CURLE_PROXY: SOCKS handshake failed. Not an HTTP response,
+            # and not evidence that no packets left the namespace.
+            return "proxy_failed"
         if r.returncode or not 1<=len(r.stdout)<=4096:
             return "probe_unavailable"
         row=json.loads(r.stdout)
@@ -93,7 +100,15 @@ def binding(c,v,cid,fingerprint):
     rt=c.c4rt
     ids={role:rt.docker_id(name) for role,name in rt.NAMES.items()}
     p.require(all(ids.values()),"worker_missing")
-    return hashlib.sha256(p.canonical({"config":v,"core":cid,"workers":ids,
+    # A Docker restart can keep the container ID but change its process.
+    # Bind PID and StartedAt across all phases, locally only.
+    process={}
+    for role,ident in {"standard":cid,**ids}.items():
+        st=json.loads(rt.out("docker","inspect","--format","{{json .State}}",ident))
+        p.require(st.get("Running") is True and type(st.get("Pid")) is int and st["Pid"]>1
+                  and isinstance(st.get("StartedAt"),str) and bool(st["StartedAt"]),"worker_state_invalid")
+        process[role]={"pid":st["Pid"],"started":st["StartedAt"]}
+    return hashlib.sha256(p.canonical({"config":v,"core":cid,"workers":ids,"process":process,
                                       "standard_fingerprint":[x.hex() for x in fingerprint]})).hexdigest()
 
 def observation(c,phase):
