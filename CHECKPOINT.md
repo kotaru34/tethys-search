@@ -1,3 +1,9 @@
+# C003 — live Google CDN raster accepted, Bing path-ID candidate
+
+2026-12-12: [live CDN trial](docs/acceptance/C003CDNTrial.md) on candidate `1c8bc484b750385c995dde7629bb8f14b6312022` (3/3 CI) returned Google 40/40 syntax coverage and one successful raster, 2084 bytes in 1736 ms; Bing 69 unknown CDN/path, no Bing raster attempted. Zero engine failures and retained CSE 429, four runtime checks true. New candidate adds documented Bing OIP path-ID forms and explicit host variants. Exact-head CI pending; no runtime pin or registry change. Deployed product remains `95de01254adf65e8285c2ae6495fe3278d3c7dc3`; no HTTP thumbnail route yet. C009/C010 untouched.
+
+## Prior checkpoint
+
 # C003 thumbnail CDN trial — live observation and candidate follow-up
 
 Live Search and Core remain at accepted `95de01254adf65e8285c2ae6495fe3278d3c7dc3`. Operator [C003 observation](docs/acceptance/C003ThumbnailProbe.md): Google CSE Images 40 and Bing Images 70 engine contributions over 109 image rows; no engine failure or retained 429 during the two fixed searches; old thumbnail URL policy admits 0/109. Direct Wikimedia sample failed acquisition with unknown cause. `6c4c4431ef748b5c05049768dcb8a414d9b4ebde` adds narrow CDN URL policy and bounded acquisition error detail, 3/3 CI passed. `c49fd4a2fd382c5852ad5e9cefd37775f78273ca` adds `--cdn-samples`, selecting one matching result per provider, no retries. `547041d8fd54e4b12ae69b42b7529d0dc88bc95d` adds fixed rejection classes. Both had an Evidence regression from incorrectly escaped JPEG marker bytes in the probe, fixed at `fd31aeb5bb1d942118ec1074493f615afd33cb67`. Follow-up covers signed URL -> distinct acquisition operation -> actual isolated-decoder implementation using synthetic input. Require exact latest applicable CI before a candidate-only guest trial. No runtime pin, gateway, ingress, registry or router change; no native proxy enabled. Actual CDN shapes and latency pending. C009/C010 untouched.

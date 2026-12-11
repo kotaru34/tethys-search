@@ -5,7 +5,9 @@ from tethys_search.fetch_policy import FetchError,target
 from .gateway_contract import public_image_url
 
 BAD_ESCAPE=re.compile(r"%(?![0-9a-fA-F]{2})")
-BING=re.compile(r"tse[1-4]\.mm\.bing\.net\Z")
+BING=re.compile(r"(?:tse[1-4]\.mm\.bing\.net|th\.bing\.com|www\.bing\.com)\Z")
+BING_ID=re.compile(r"OIP\.[A-Za-z0-9_-]{8,128}\Z")
+BING_PATH_ID=re.compile(r"/th/id/(OIP\.[A-Za-z0-9_-]{8,128})\Z")
 GOOGLE=re.compile(r"encrypted-tbn[0-3]\.gstatic\.com\Z")
 
 class ThumbnailPolicyError(ValueError):
@@ -35,8 +37,14 @@ def thumbnail_target(raw):
         fields=dict(pairs)
         if len(pairs)!=len(fields) or not all(v and len(v)<=256 for v in fields.values()):
             deny("query_shape")
-        if BING.fullmatch(t.host) and p.path=="/th":
-            if not re.fullmatch(r"OIP\.[A-Za-z0-9_-]{8,128}",fields.get("id","")):
+        path_id=BING_PATH_ID.fullmatch(p.path)
+        if BING.fullmatch(t.host) and (p.path=="/th" or path_id):
+            if path_id:
+                # The current Bing image-grid CDN embeds the image ID in
+                # its path. Reject conflicting/duplicate query identifiers.
+                if "id" in fields:
+                    deny("bing_id_shape")
+            elif not BING_ID.fullmatch(fields.get("id","")):
                 deny("bing_id_shape")
             if not set(fields)<={"id","pid","w","h","c","r","o","rs","qlt","dpr"}:
                 deny("bing_unknown_fields")
@@ -44,7 +52,7 @@ def thumbnail_target(raw):
                 if k=="id":
                     continue
                 if k=="pid":
-                    if v not in ("Api","1.7","ImgDet"):
+                    if v not in ("Api","1.7","1.20","3.1","ImgDet"):
                         deny("bing_display_value")
                 elif k=="dpr":
                     if not re.fullmatch(r"[1-4](?:\.[0-9]{1,2})?",v):

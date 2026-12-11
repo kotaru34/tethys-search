@@ -77,3 +77,21 @@ class PolicyTests(unittest.TestCase):
                 self.assertNotEqual(altered,query)
                 self.assertEqual(render_signed_thumbnail(altered,secret,network,handle)["status"],"blocked")
                 network.assert_not_called()
+
+    def test_bing_path_identifier_and_documented_display_parameters(self):
+        for host in ("th.bing.com","tse4.mm.bing.net","www.bing.com"):
+            url="https://"+host+"/th/id/OIP.abcdefgh1234?w=237&h=180&c=7&r=0&o=5&pid=1.7"
+            self.assertEqual(thumbnail_target(url),(url,"bing_cdn"))
+            self.assertEqual(thumbnail_target(url.replace("1.7","1.20"))[1],"bing_cdn")
+            self.assertEqual(thumbnail_target(url+"&dpr=1.25")[1],"bing_cdn")
+            transport=Mock(profile="standard",extra=())
+            transport.get.return_value=Reply(url,200,{"content-type":"image/jpeg"},b"fixture")
+            self.assertEqual(fetch_public_image({"operation":"fetch_thumbnail_image","url":url},transport)["status"],"ok")
+            transport.get.assert_called_once_with(url,follow=False,limit=2*1024*1024)
+        for url in ("https://th.bing.com/th/id/R.abcdefgh1234?pid=ImgRaw",
+                    "https://th.bing.com/th/id/OIP.abcdefgh1234?pid=1.7&id=OIP.abcdefgh5678",
+                    "https://th.bing.com/th/id/OIP.abcdefgh1234?riu=https://example.org",
+                    "https://th.bing.com/th?q=coffee&pid=1.7",
+                    "https://th.bing.com.evil.example/th/id/OIP.abcdefgh1234?pid=1.7"):
+            with self.subTest(url=url),self.assertRaises(ValueError):
+                thumbnail_target(url)
