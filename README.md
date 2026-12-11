@@ -1,6 +1,6 @@
 # Tethys Search
 
-**C003–C008 completion candidate:** [CSE diagnosis](docs/c003-cse-diagnostics.md), [public image URL](docs/c006-url-visual.md), [family visual page](docs/c006-family-visual.md), [coordinated migration](docs/c006-product-migration.md), [external C004 observation](docs/c004-external-observation.md), [bounded thumbnail candidate](docs/c003-thumbnail-candidate.md). Based on accepted Q20; not deployed.
+**C003–C008 completion candidate:** [CSE diagnosis](docs/c003-cse-diagnostics.md), [public image URL](docs/c006-url-visual.md), [family visual page](docs/c006-family-visual.md), [coordinated migration](docs/c006-product-migration.md), [external C004 observation](docs/c004-external-observation.md), [bounded thumbnail candidate](docs/c003-thumbnail-candidate.md), [exact release gate](docs/product-release-gate.md). Based on accepted Q20; not deployed.
 
 Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
 
