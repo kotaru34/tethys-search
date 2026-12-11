@@ -47,3 +47,33 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(report["candidate_rejection_classes"]["all"],{"bing_unknown_fields":1,"google_unknown_fields":1,"query_shape":1,"unknown_cdn_or_path":1})
         self.assertNotIn("private_fixture",json.dumps(report))
         self.assertNotIn("secret",json.dumps(report))
+
+    def test_signed_cdn_to_guarded_acquisition_and_real_raster(self):
+        import hashlib
+        import hmac
+        import io
+        from urllib.parse import urlencode
+        from PIL import Image
+        from tethys_evidence.thumbnail import render_signed_thumbnail
+        from tethys_evidence.worker import handle
+        secret="synthetic-fixture"
+        source=io.BytesIO()
+        Image.new("RGB",(640,480),"purple").save(source,format="PNG")
+        for url in (B,G):
+            with self.subTest(url=url):
+                transport=Mock(profile="standard",extra=())
+                transport.get.return_value=Reply(url,200,{"content-type":"image/png"},source.getvalue(),cache_ttl=30)
+                network=Mock(side_effect=lambda row:fetch_public_image(row,transport))
+                query=urlencode({"url":url,"h":hmac.new(secret.encode(),url.encode(),hashlib.sha256).hexdigest()})
+                result=render_signed_thumbnail(query,secret,network,handle)
+                self.assertEqual(result["status"],"ok")
+                self.assertEqual(result["cache_ttl_seconds"],30)
+                network.assert_called_once_with({"operation":"fetch_thumbnail_image","url":url})
+                transport.get.assert_called_once_with(url,follow=False,limit=2*1024*1024)
+                with Image.open(io.BytesIO(result["data"])) as im:
+                    self.assertEqual(im.size,(320,240))
+                network.reset_mock()
+                altered=query.replace("abcdefgh1234","abcdefgh5678")
+                self.assertNotEqual(altered,query)
+                self.assertEqual(render_signed_thumbnail(altered,secret,network,handle)["status"],"blocked")
+                network.assert_not_called()

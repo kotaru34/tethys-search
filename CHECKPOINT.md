@@ -1,3 +1,9 @@
+# C003 thumbnail CDN trial — live observation and candidate follow-up
+
+Live Search and Core remain at accepted `95de01254adf65e8285c2ae6495fe3278d3c7dc3`. Operator [C003 observation](docs/acceptance/C003ThumbnailProbe.md): Google CSE Images 40 and Bing Images 70 engine contributions over 109 image rows; no engine failure or retained 429 during the two fixed searches; old thumbnail URL policy admits 0/109. Direct Wikimedia sample failed acquisition with unknown cause. `6c4c4431ef748b5c05049768dcb8a414d9b4ebde` adds narrow CDN URL policy and bounded acquisition error detail, 3/3 CI passed. `c49fd4a2fd382c5852ad5e9cefd37775f78273ca` adds `--cdn-samples`, selecting one matching result per provider, no retries. `547041d8fd54e4b12ae69b42b7529d0dc88bc95d` adds fixed rejection classes. Both had an Evidence regression from incorrectly escaped JPEG marker bytes in the probe, fixed at `fd31aeb5bb1d942118ec1074493f615afd33cb67`. Follow-up covers signed URL -> distinct acquisition operation -> actual isolated-decoder implementation using synthetic input. Require exact latest applicable CI before a candidate-only guest trial. No runtime pin, gateway, ingress, registry or router change; no native proxy enabled. Actual CDN shapes and latency pending. C009/C010 untouched.
+
+## Prior checkpoint
+
 # C003–C008 product — Search migrated, Core client smoke passed
 
 Operator-provided live receipts for exact release `95de01254adf65e8285c2ae6495fe3278d3c7dc3`: Search 20/20 local checks and 14/14 TLS checks, Core 9/9 checks, `owui_client_ready`, generated native source SHA-256 `51440c7a8d1393671d662b2c57d3beaa1b5e51c134c25bedac169ca4999196c4`. Registry unchanged. Pre-restart CSE metrics confirm historical JSON error 429 for both engines, not current failure or quota attribution. See [live acceptance](docs/acceptance/C008Product.md). Later resource/HAR changes are not deployed. Remaining live gates unchanged; C009/C010 not advanced.
