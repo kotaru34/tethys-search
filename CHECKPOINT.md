@@ -1,3 +1,9 @@
+# C008 — native registered tool handoff
+
+2026-12-12: exact already-smoked native code is available in [artifact 16571849739](https://github.com/kotaru34/tethys-search/actions/runs/48883472864/artifacts/16571849739) from green release `95de01254adf65e8285c2ae6495fe3278d3c7dc3`, raw source SHA-256 `51440c7a8d1393671d662b2c57d3beaa1b5e51c134c25bedac169ca4999196c4`. Verified pinned upstream UI editor, normal update endpoint, cache refresh, and version history promotion. Use existing tool editor in place, not duplicate import. See [operator handoff](docs/c008-open-webui-native.md#active-handoff--existing-registered-tool-2026-12-12). Actual Save/chat/attachments pending; no registry mutation by agent, no new guest action. Thumbnail work deferred, C009/C010 untouched.
+
+## Prior checkpoint
+
 # C003 thumbnail proxy — deferred by product priority
 
 2026-12-12: operator follow-up at `4c3cec3593540e22c7771a298cbcbd9229e8d9ee` showed unchanged candidate coverage: 40/109 rows admitted, Google 40/40, Bing 69 unknown CDN/path with one merged Google row; no Bing acquisition attempted. Google raster succeeded again (2084 bytes, 1664 ms, TTL 60 s); all four invariants true, no engine failures or retained CSE 429. Operator proposed retaining existing thumbnails. Defer proxy activation and further CDN investigation; keep existing browser Standard behavior and candidate code for future review. Direct browser media requests can expose browser IP to third parties. No runtime change or rollback required, native proxy remains disabled. Resume C008 registered tool update and actual chat/attachment acceptance. Production remains `95de01254adf65e8285c2ae6495fe3278d3c7dc3`; C009/C010 untouched.
