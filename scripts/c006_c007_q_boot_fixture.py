@@ -13,7 +13,7 @@ from c006_c007_q_batch import Trial,out,call,require
 from tethys_quality.policy import trial_settings,production_settings,POOLS,ALL_ENGINES
 ROOT=Path(__file__).resolve().parents[1]
 
-def boot(image,settings,expected,production=False,extended=False,selected=False,family_visual=False):
+def boot(image,settings,expected,production=False,extended=False,selected=False,family_visual=False,replacement=None):
     with tempfile.TemporaryDirectory(prefix="q-boot-") as tmp:
         path=Path(tmp)
         path.chmod(0o755)
@@ -43,31 +43,54 @@ def boot(image,settings,expected,production=False,extended=False,selected=False,
                 raise RuntimeError("ci_docker_start_failed")
             t.id=started.stdout.decode().strip()
             t.python=out("docker","exec",t.name,"/bin/sh","-c","command -v python3 || command -v python")
-            for _ in range(45):
-                require(t.inspect()["State"]["Running"],"boot_container_exited")
-                try:
-                    code,mime,body=t.request("/",timeout=3)
-                    if code==200 and mime=="text/html" and expected.encode() in body:
-                        if family_visual:
-                            require(b'href="/reverse-image"' in body,"boot_family_visual_footer")
-                        code,mime,raw=t.request("/config",timeout=3)
-                        require(code==200 and mime=="application/json","boot_config")
-                        rows={e["name"]:e for e in json.loads(raw)["engines"]}
-                        require(set(ALL_ENGINES)<=set(rows),"boot_missing_engine")
-                        require(all(rows[e]["enabled"] for pool in POOLS.values() for e in pool),"boot_disabled_default")
-                        require(rows["qwant videos"]["enabled"]==(production and not selected),"boot_qwant_enabled")
-                        if selected:
-                            from tethys_quality.policy import EXTENDED_POOLS,extended_memberships
-                            require(extended_memberships(json.loads(raw))=={k:sorted(v) for k,v in EXTENDED_POOLS.items()},"boot_selected_categories")
-                        if extended:
-                            from tethys_quality.extended import memberships
-                            require(memberships(json.loads(raw))["parity"],"boot_extended_categories")
-                        print(json.dumps({"scope":"extended" if extended else "production" if production else "trial","status":"ready","engines":len(rows)}),flush=True)
-                        return
-                except (OSError,ValueError):
-                    pass
-                time.sleep(2)
-            raise RuntimeError("boot_not_ready")
+            def ready(has_footer):
+                for _ in range(45):
+                    require(t.inspect()["State"]["Running"],"boot_container_exited")
+                    try:
+                        code,mime,body=t.request("/",timeout=3)
+                        if code==200 and mime=="text/html" and expected.encode() in body:
+                            require((b'href="/reverse-image"' in body)==has_footer,"boot_family_visual_footer")
+                            code,mime,raw=t.request("/config",timeout=3)
+                            require(code==200 and mime=="application/json","boot_config")
+                            config=json.loads(raw)
+                            rows={e["name"]:e for e in config["engines"]}
+                            require(set(ALL_ENGINES)<=set(rows),"boot_missing_engine")
+                            require(all(rows[e]["enabled"] for pool in POOLS.values() for e in pool),"boot_disabled_default")
+                            require(rows["qwant videos"]["enabled"]==(production and not selected),"boot_qwant_enabled")
+                            if selected:
+                                from tethys_quality.policy import EXTENDED_POOLS,extended_memberships
+                                require(extended_memberships(config)=={k:sorted(v) for k,v in EXTENDED_POOLS.items()},"boot_selected_categories")
+                            if extended:
+                                from tethys_quality.extended import memberships
+                                require(memberships(config)["parity"],"boot_extended_categories")
+                            return {name:{"enabled":r["enabled"],"categories":sorted(r["categories"])} for name,r in rows.items()}
+                    except (OSError,ValueError):
+                        pass
+                    time.sleep(2)
+                raise RuntimeError("boot_not_ready")
+            initial=ready(family_visual)
+            print(json.dumps({"scope":"extended" if extended else "production" if production else "trial","status":"ready","engines":len(initial)}),flush=True)
+            if replacement is not None:
+                # The exact existing production mechanism atomically replaces
+                # a file in a directory bind mount, then restarts the same core.
+                from c006_c007_q_promote import atomic,canonical,read_regular
+                original=read_regular(f)
+                prior=t.inspect()
+                require(prior["Id"]==t.id and prior["HostConfig"]["NetworkMode"]=="none","product_boot_identity")
+                def switch(data,footer):
+                    atomic(f,data)
+                    call("docker","restart","-t","10",t.name,timeout=60)
+                    after=t.inspect()
+                    require(after["Id"]==prior["Id"] and after["Image"]==prior["Image"]
+                            and after["Mounts"]==prior["Mounts"] and after["Config"]["Env"]==prior["Config"]["Env"]
+                            and after["HostConfig"]["NetworkMode"]=="none","product_boot_runtime_drift")
+                    require(ready(footer)==initial,"product_boot_engine_drift")
+                    require(read_regular(f)==data,"product_boot_settings_drift")
+                switch(canonical(replacement),True)
+                switch(original,False)
+                print(json.dumps({"scope":"same pinned isolated SearXNG container","status":"passed",
+                                  "atomic_settings_apply":True,"footer_visible":True,"engine_membership_unchanged":True,
+                                  "rollback":True,"same_container":True,"no_network":True}),flush=True)
         except Exception:
             print(json.dumps(t.diagnostics()),flush=True)
             raise
@@ -84,9 +107,9 @@ def main():
     from tethys_quality.extended import settings as extended_settings
     boot(image,extended_settings(secrets.token_hex(32)),"Tethys Search Quality Trial",extended=True)
     from tethys_quality.policy import extended_production_settings
-    boot(image,extended_production_settings(["sepiasearch"]),"Tethys Search",production=True,selected=True)
     from tethys_quality.policy import family_visual_settings
-    boot(image,family_visual_settings(["sepiasearch"]),"Tethys Search",production=True,selected=True,family_visual=True)
+    boot(image,extended_production_settings(["sepiasearch"]),"Tethys Search",production=True,selected=True,
+         replacement=family_visual_settings(["sepiasearch"]))
 
 if __name__=="__main__":
     main()
