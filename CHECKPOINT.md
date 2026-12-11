@@ -1,3 +1,9 @@
+# C008 — first real native Yuki chat call observed
+
+2026-12-12: operator screenshot confirms native `quick_lookup` / wiki / FreeBSD, max_chars 4000, `ambiguous`, `fast_preview`, lookup 2011 ms, cache miss, 60s remaining TTL, Wikipedia only; Wikidata timeout (not suspended), search partial, two evidence excerpts sharing one URL. Yuki's visible answer cites the actual source and explicitly discloses the timeout and lack of independent confirmation. This is native chat quick-lookup acceptance with partial provider results, not full provider health or an independent installed-source hash verification. No extra fetch or retry visible. Next: harmless PDF in actual chat, then deliberate visual attachment and separate public HTTPS URL test. No server, registry or model mutation by agent. Production remains 95de012, thumbnail proxy deferred, C009/C010 untouched. See [live evidence](docs/acceptance/C008Product.md).
+
+## Prior checkpoint
+
 # C008 — native registered tool handoff
 
 2026-12-12: exact already-smoked native code is available in [artifact 16571849739](https://github.com/kotaru34/tethys-search/actions/runs/48883472864/artifacts/16571849739) from green release `95de01254adf65e8285c2ae6495fe3278d3c7dc3`, raw source SHA-256 `51440c7a8d1393671d662b2c57d3beaa1b5e51c134c25bedac169ca4999196c4`. Verified pinned upstream UI editor, normal update endpoint, cache refresh, and version history promotion. Use existing tool editor in place, not duplicate import. See [operator handoff](docs/c008-open-webui-native.md#active-handoff--existing-registered-tool-2026-12-12). Actual Save/chat/attachments pending; no registry mutation by agent, no new guest action. Thumbnail work deferred, C009/C010 untouched.
