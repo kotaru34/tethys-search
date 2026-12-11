@@ -314,7 +314,7 @@ def restore(c,revision,directory,report):
 def run(action,revision,report):
     stage="preflight"
     c=None
-    frozen=mutated=False
+    frozen=mutated=backed_up=False
     directory=state_dir(revision)
     try:
         m.revisions(revision)
@@ -343,6 +343,7 @@ def run(action,revision,report):
             transfer(revision)
             stage="backup"
             meta=save(directory,revision,before,after,inv,report["cse_before"])
+            backed_up=True
             stage="freeze"
             frozen=True
             freeze(c)
@@ -397,6 +398,16 @@ def run(action,revision,report):
                 report["rollback"]="no_mutation_sockets_resumed"
             except Exception:
                 report["rollback"]="review_required"
+        if backed_up:
+            # Keep the first failure receipt separate from successful apply
+            # and from the immutable before/after state bundle.
+            try:
+                failure=directory/"failure.json"
+                p.require(not os.path.lexists(failure),"failure_receipt_exists")
+                report["failure_receipt_written"]=True
+                p.atomic(failure,p.canonical(report),mode=0o600,uid=0,gid=0)
+            except Exception:
+                report["failure_receipt_written"]=False
 
 def main():
     parser=argparse.ArgumentParser()
