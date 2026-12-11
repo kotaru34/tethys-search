@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from PIL import Image,ImageDraw,ImageFont
+from PIL import Image,ImageDraw,ImageFont,PngImagePlugin
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -61,6 +61,21 @@ def main():
         result=run_worker(src,{"operation":"pdf_text","data_b64":base64.b64encode(pdf.getvalue()).decode()})
         assert result["status"]=="ok" and result["ocr_performed"] is True, {k:result.get(k) for k in ("status","error","ocr_status")}
         assert any("TETHYS DOCUMENT TEST" in page["text"].upper() for page in result["pages"])
-        print(json.dumps({"status":"passed","isolated_jobs":6,"scope":"real dynamic UID and loopback-only worker; no provider request"}))
+        # Exercise the new raster operation in the actual DynamicUser,
+        # loopback-only transient worker, not only in-process Pillow.
+        image=io.BytesIO()
+        metadata=PngImagePlugin.PngInfo()
+        metadata.add_text("comment","synthetic fixture metadata")
+        Image.new("RGBA",(1200,600),(255,100,50,128)).save(image,format="PNG",pnginfo=metadata)
+        result=run_worker(src,{"operation":"thumbnail_raster","data_b64":base64.b64encode(image.getvalue()).decode()})
+        assert result["status"]=="ok" and result["mime"]=="image/jpeg"
+        raw=base64.b64decode(result["data_b64"],validate=True)
+        assert 1<=len(raw)<=65536 and b"synthetic fixture metadata" not in raw
+        with Image.open(io.BytesIO(raw)) as im:
+            assert im.size==(320,160) and im.mode=="RGB" and not im.getexif()
+        bad=run_worker(src,{"operation":"thumbnail_raster","data_b64":base64.b64encode(b"not an image").decode()})
+        assert bad["status"]=="rejected"
+        print(json.dumps({"status":"passed","isolated_jobs":8,"thumbnail_raster":True,"thumbnail_invalid_denied":True,
+                          "scope":"real dynamic UID and loopback-only worker; no provider request"}))
 if __name__=="__main__":
     main()

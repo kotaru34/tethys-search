@@ -13,7 +13,7 @@ import sys
 import c006_c007_gateway_install as install
 
 SOURCE=Path(__file__).resolve().parents[1]
-FAKE_OPERATOR="""import json,sys
+FAKE_OPERATOR="""import base64,json,sys
 row=json.load(sys.stdin)
 op=row.get("operation")
 if op=="pdf_text":
@@ -24,6 +24,9 @@ elif op=="quick_lookup_live":
     result={"status":"ok","profile":"standard","evidence":[{"title":"fixture","url":"https://example.com/","excerpt":"fixture"}],"structured_sources":1}
 elif op=="visual_search":
     result={"status":"ok","profile":"standard","mode":row["mode"],"matches":[{"source_url":"https://example.org/fixture-source","title":"Synthetic fixture"}],"providers":[{"provider":"yandex_cbir","status":"ok"}]}
+elif op=="thumbnail_live":
+    data=b"\\xff\\xd8synthetic fixture\\xff\\xd9"
+    result={"status":"ok","mime":"image/jpeg","data_b64":base64.b64encode(data).decode(),"bytes":len(data),"cache_ttl_seconds":20}
 elif op=="fetch_live":
     result={"status":"ok","profile":"standard","markdown":"fixture"}
 else:
@@ -83,6 +86,23 @@ def main(before_rollback=None):
     cfg,manifest=install.load_install(rev)
     assert cfg["revision"]==rev
     assert all(install.prop(name,"UnitFileState")=="enabled" for name in install.SOCKETS)
+    # Real installed Unix broker with a synthetic operator. The existing
+    # gateway identity may call the internal thumbnail operation; the
+    # normal model and consent APIs must not expose it.
+    row={"operation":"thumbnail_live","profile":"standard","url":"https://example.org/fixture.png"}
+    code=("import sys,json; sys.path.insert(0,sys.argv[1]); "
+          "from tethys_evidence.gateway_wire import exchange; "
+          "print(json.dumps(exchange('/run/tethys-c008/backend.sock',json.load(sys.stdin),expected_uid=0,wait=10)))")
+    proc=sp.run(["/usr/sbin/runuser","-u","tethys-c008-gateway","--","/usr/bin/python3","-I","-B","-c",code,str(root/"src")],
+                input=json.dumps(row).encode(),capture_output=True,timeout=20)
+    assert proc.returncode==0
+    reply=json.loads(proc.stdout)
+    assert reply["status"]=="ok" and reply["mime"]=="image/jpeg" and reply["cache_ttl_seconds"]==20
+    assert install.client(install.MODEL,"execute",row,"thumbnail_fixture")["status"]=="invalid_request"
+    assert install.client(install.CONSENT,"thumbnail_live",row,"thumbnail_fixture")["status"]=="blocked"
+    assert not os.path.lexists(install.FAULT)
+    print(json.dumps({"thumbnail_broker":{"internal_gateway_peer":True,"model_denied":True,"consent_denied":True,"no_fault":True},
+                      "scope":"actual installed systemd socket broker; synthetic operator reply"}),flush=True)
     if before_rollback is not None:
         before_rollback()
     install.stop_local()
