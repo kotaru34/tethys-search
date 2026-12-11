@@ -1,0 +1,5 @@
+# C003–C008 coordinated transition candidate
+
+Accepted pins: Evidence Q20 79bc5297caf1f2a5d30fef01f11b875c846bd562; Transport 317d8e3afda30cc84d63066b1d4da2f4bd2940d7; unchanged C005 2033cf64f69c7539de44d2ae2ffe95d45263629e. The pure transition validates the existing generated Standard settings and old manifests, preserves all identities, unit/credential hashes and the original C003 rollback baseline, and derives new Evidence/Transport pins plus family-only ingress and footer settings. No C009/C010 involvement. Do not use the historical Q20 evidence-only migration for this package: it does not switch the transport renderer or the SearXNG settings.
+
+Rollback validation permits each state file to be byte-identical to one of the known before/after versions (including partial apply) but rejects arbitrary third-state edits. Container identity, TCP listeners, core secret and firewall must remain unchanged. The pure tests do not establish live deployment. Before any core restart, capture the existing CSE diagnostic because in-memory metrics may be lost.
