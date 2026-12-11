@@ -1,3 +1,9 @@
+# C003 thumbnail proxy — deferred by product priority
+
+2026-12-12: operator follow-up at `4c3cec3593540e22c7771a298cbcbd9229e8d9ee` showed unchanged candidate coverage: 40/109 rows admitted, Google 40/40, Bing 69 unknown CDN/path with one merged Google row; no Bing acquisition attempted. Google raster succeeded again (2084 bytes, 1664 ms, TTL 60 s); all four invariants true, no engine failures or retained CSE 429. Operator proposed retaining existing thumbnails. Defer proxy activation and further CDN investigation; keep existing browser Standard behavior and candidate code for future review. Direct browser media requests can expose browser IP to third parties. No runtime change or rollback required, native proxy remains disabled. Resume C008 registered tool update and actual chat/attachment acceptance. Production remains `95de01254adf65e8285c2ae6495fe3278d3c7dc3`; C009/C010 untouched.
+
+## Prior checkpoint
+
 # C003 — live Google CDN raster accepted, Bing path-ID candidate
 
 2026-12-12: [live CDN trial](docs/acceptance/C003CDNTrial.md) on candidate `1c8bc484b750385c995dde7629bb8f14b6312022` (3/3 CI) returned Google 40/40 syntax coverage and one successful raster, 2084 bytes in 1736 ms; Bing 69 unknown CDN/path, no Bing raster attempted. Zero engine failures and retained CSE 429, four runtime checks true. New candidate adds documented Bing OIP path-ID forms and explicit host variants. Exact-head CI pending; no runtime pin or registry change. Deployed product remains `95de01254adf65e8285c2ae6495fe3278d3c7dc3`; no HTTP thumbnail route yet. C009/C010 untouched.
