@@ -37,3 +37,13 @@ class PolicyTests(unittest.TestCase):
         report=audit_results({"results":[{"engine":"bing images","thumbnail_src":B},{"engine":"google cse images","thumbnail_src":G},{"thumbnail_src":"https://example.org/a?token=private"}]})
         self.assertEqual(report["coverage"]["all"]["effective_thumbnail"],{"query":3})
         self.assertEqual(report["candidate_thumbnail_classes"]["all"],{"bing_cdn":1,"google_cdn":1,"not_admitted":1})
+
+    def test_rejection_classes_do_not_export_unknown_fields_or_values(self):
+        import json
+        report=audit_results({"results":[{"thumbnail_src":B+"&private_fixture=secret"},
+                                         {"thumbnail_src":G+"&private_fixture=secret"},
+                                         {"thumbnail_src":"https://example.org/a?token=private"},
+                                         {"thumbnail_src":B+"&id=duplicate"}]})
+        self.assertEqual(report["candidate_rejection_classes"]["all"],{"bing_unknown_fields":1,"google_unknown_fields":1,"query_shape":1,"unknown_cdn_or_path":1})
+        self.assertNotIn("private_fixture",json.dumps(report))
+        self.assertNotIn("secret",json.dumps(report))

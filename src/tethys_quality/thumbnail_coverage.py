@@ -3,7 +3,7 @@ from collections import Counter
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 from tethys_evidence.gateway_contract import public_image_url,ContractError
-from tethys_evidence.thumbnail_policy import thumbnail_target
+from tethys_evidence.thumbnail_policy import thumbnail_target,ThumbnailPolicyError
 
 MAX_ROWS=200
 MAX_HTML=4*1024*1024
@@ -41,6 +41,7 @@ def audit_results(payload):
     rows=payload["results"]
     out={name:{k:Counter() for k in (*FIELDS,"effective_thumbnail")} for name in (*ENGINES,"other","all")}
     candidate={name:Counter() for name in out}
+    rejected={name:Counter() for name in out}
     count=0
     for row in rows[:MAX_ROWS]:
         if not isinstance(row,dict):
@@ -55,18 +56,26 @@ def audit_results(payload):
         fields={k:classify(row.get(k)) for k in FIELDS}
         selected=row.get("thumbnail_src") or row.get("img_src")
         fields["effective_thumbnail"]=classify(selected)
+        reason=None
         try:
             normalized="https:"+selected if isinstance(selected,str) and selected.startswith("//") else selected
             _,kind=thumbnail_target(normalized)
+        except ThumbnailPolicyError as exc:
+            kind="not_admitted"
+            reason=exc.reason
         except (ValueError,TypeError,UnicodeError):
             kind="not_admitted"
+            reason="url_or_query_invalid"
         for name in (*names,"all"):
             candidate[name][kind]+=1
+            if reason:
+                rejected[name][reason]+=1
             for k,v in fields.items():
                 out[name][k][v]+=1
         count+=1
     return {"scope":"syntactic_coverage_only_no_dns_or_fetch","rows_examined":min(len(rows),MAX_ROWS),
             "image_rows":count,"input_truncated":len(rows)>MAX_ROWS,
+            "candidate_rejection_classes":{name:dict(sorted(v.items())) for name,v in rejected.items()},
             "candidate_thumbnail_classes":{name:dict(sorted(v.items())) for name,v in candidate.items()},
             "coverage":{name:{k:dict(sorted(v.items())) for k,v in counts.items()} for name,counts in out.items()}}
 
