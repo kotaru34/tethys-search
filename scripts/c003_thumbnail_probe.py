@@ -22,7 +22,7 @@ from tethys_quality.thumbnail_coverage import audit_results,ENGINES
 from tethys_quality.resource_audit import ResourceSampler
 from tethys_quality.provider_health import failures
 import c006_c007_remote_install as remote
-from tethys_evidence.thumbnail import MAX_JPEG
+from tethys_evidence.thumbnail import MAX_JPEG,acquisition_detail
 
 FIXTURE="https://upload.wikimedia.org/wikipedia/commons/4/47/Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg"
 QUERIES=(("public_object","Nalgene wide mouth water bottle","en"),("public_landmark","Brandenburger Tor","de"))
@@ -85,6 +85,8 @@ def observe(request,operator,clock=time.monotonic):
             thumb["status"]=r["status"]
             if r.get("error") in ERRORS:
                 thumb["error"]=r["error"]
+            if r.get("error")=="thumbnail_acquisition":
+                thumb.update(acquisition_detail(r))
         if r.get("status")=="ok":
             data=r.get("data_b64")
             if isinstance(data,str) and 1<=len(data)<=4*((MAX_JPEG+2)//3):

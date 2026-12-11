@@ -158,13 +158,23 @@ def fetch_public_image(row,transport):
     # Explicit bounded raster input retrieval, separate from generic browser
     # subresource policy. Never retrieve a URL with credentials/query or a
     # local/IPv6 target. Redirects fail closed. No upload occurs here.
-    if not isinstance(row,dict) or set(row)!={"operation","url"} or row["operation"]!="fetch_public_image":
+    if not isinstance(row,dict) or set(row)!={"operation","url"} or row["operation"] not in ("fetch_public_image","fetch_thumbnail_image"):
         raise FetchError("invalid_request")
     if transport.profile!="standard":
         raise FetchError("provider_not_admitted")
     from urllib.parse import urlsplit
     t=target(row["url"],"standard",transport.extra)
-    if t.scheme!="https" or t.literal or t.onion or urlsplit(t.url).query or len(t.url)>2048:
+    if t.scheme!="https" or t.literal or t.onion or len(t.url)>2048:
+        raise FetchError("public_image_url_required")
+    if row["operation"]=="fetch_thumbnail_image":
+        from .thumbnail_policy import thumbnail_target
+        try:
+            canonical,kind=thumbnail_target(row["url"])
+            if canonical!=t.url or kind not in ("bing_cdn","google_cdn"):
+                raise ValueError("thumbnail_url")
+        except ValueError:
+            raise FetchError("thumbnail_url") from None
+    elif urlsplit(t.url).query:
         raise FetchError("public_image_url_required")
     reply=transport.get(t.url,follow=False,limit=2*1024*1024)
     if reply.status!=200:
@@ -194,7 +204,7 @@ def main():
         transport=Transport("standard",row["dns"],tuple(ipaddress.IPv4Network(x) for x in row["extra"]),
                             budget=Budget(35),domains=domains)
         request=row["request"]
-        if isinstance(request,dict) and request.get("operation")=="fetch_public_image":
+        if isinstance(request,dict) and request.get("operation") in ("fetch_public_image","fetch_thumbnail_image"):
             result=fetch_public_image(request,transport)
         elif isinstance(request,dict) and request.get("operation")=="visual_upload":
             try:

@@ -1,0 +1,39 @@
+import unittest
+from unittest.mock import Mock
+from tethys_evidence.thumbnail_policy import thumbnail_target
+from tethys_evidence.upload import fetch_public_image
+from tethys_search.fetch_policy import FetchError
+from tethys_search.fetch_transport import Reply
+from tethys_quality.thumbnail_coverage import audit_results
+from tethys_evidence.gateway_backend import validate_backend
+
+B="https://tse1.mm.bing.net/th?id=OIP.abcdefgh1234&pid=Api&w=200"
+G="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9Gcabcdefgh1234&usqp=CAU"
+
+class PolicyTests(unittest.TestCase):
+    def test_exact_cdn_shapes_and_old_policy_separate(self):
+        for url,kind in ((B,"bing_cdn"),(G,"google_cdn")):
+            self.assertEqual(thumbnail_target(url),(url,kind))
+            self.assertEqual(validate_backend({"operation":"thumbnail_live","profile":"standard","url":url})["url"],url)
+            transport=Mock(profile="standard",extra=())
+            transport.get.return_value=Reply(url,200,{"content-type":"image/jpeg"},b"fixture")
+            self.assertEqual(fetch_public_image({"operation":"fetch_thumbnail_image","url":url},transport)["status"],"ok")
+            transport.get.assert_called_once_with(url,follow=False,limit=2*1024*1024)
+            transport.get.reset_mock()
+            with self.assertRaises(FetchError):
+                fetch_public_image({"operation":"fetch_public_image","url":url},transport)
+            transport.get.assert_not_called()
+
+    def test_unknown_queries_and_authority_denied(self):
+        for url in (B+"&url=https://example.org",B+"&id=OIP.abcdefgh1234",B+"&token=abc",
+                    B.replace("bing.net","bing.net.example.org"),B.replace("/th?","/other?"),
+                    B.replace("https:","http:"),B.replace("tse1.mm.bing.net","127.0.0.1"),
+                    G.replace("tbn:","https://"),G+"&q=tbn:anotherimage",G+"#x",B.replace("200","9999"),
+                    G.replace("CAU","%0a"),"https://example.org/a?token=x"):
+            with self.subTest(url=url),self.assertRaises(ValueError):
+                thumbnail_target(url)
+
+    def test_aggregate_candidate_coverage_keeps_old_baseline(self):
+        report=audit_results({"results":[{"engine":"bing images","thumbnail_src":B},{"engine":"google cse images","thumbnail_src":G},{"thumbnail_src":"https://example.org/a?token=private"}]})
+        self.assertEqual(report["coverage"]["all"]["effective_thumbnail"],{"query":3})
+        self.assertEqual(report["candidate_thumbnail_classes"]["all"],{"bing_cdn":1,"google_cdn":1,"not_admitted":1})

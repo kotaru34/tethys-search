@@ -12,7 +12,7 @@ import io
 import re
 from urllib.parse import parse_qsl
 from .attachments import sanitize_image,AttachmentError
-from .gateway_contract import public_image_url
+from .thumbnail_policy import thumbnail_target
 
 MAX_QUERY=8192
 MAX_SOURCE=2*1024*1024
@@ -42,7 +42,7 @@ def signed_thumbnail_url(query,secret):
     expected=hmac.new(secret.encode("utf-8"),raw.encode("utf-8"),hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected,sig):
         raise ValueError("thumbnail_signature")
-    return public_image_url(raw)
+    return thumbnail_target(raw)[0]
 
 def thumbnail_raster(raw):
     # Decode and strip metadata using the existing offline image pipeline.
@@ -77,14 +77,15 @@ def render_thumbnail_url(url,network,offline):
     existing fault semantics; only malformed returned data is classified.
     """
     try:
-        if public_image_url(url)!=url:
+        canonical,kind=thumbnail_target(url)
+        if canonical!=url:
             raise ValueError("thumbnail_url")
     except (ValueError,TypeError,UnicodeError):
         return {"status":"blocked","error":"thumbnail_not_admitted"}
-    fetched=network({"operation":"fetch_public_image","url":url})
+    fetched=network({"operation":"fetch_public_image" if kind=="direct" else "fetch_thumbnail_image","url":url})
     try:
         if not isinstance(fetched,dict) or fetched.get("status")!="ok":
-            return {"status":"unavailable","error":"thumbnail_acquisition"}
+            return {"status":"unavailable","error":"thumbnail_acquisition"}|acquisition_detail(fetched)
         data=fetched.get("data_b64")
         if (fetched.get("mime") not in ("image/jpeg","image/png","image/webp")
                 or not isinstance(data,str) or not 1<=len(data)<=4*((MAX_SOURCE+2)//3)):
@@ -111,3 +112,21 @@ def render_thumbnail_url(url,network,offline):
                 "cache_ttl_seconds":min(60,max(0,ttl)) if type(ttl) is int else 0}
     except (ValueError,TypeError,KeyError,RecursionError):
         return {"status":"unavailable","error":"thumbnail_failed"}
+
+ACQUISITION_REASONS=frozenset(("image_http_status","image_content_type","public_image_url_required","thumbnail_url",
+    "dns_failed","dns_no_ipv4","destination_blocked","tls_failed","timeout","deadline","transport_failed",
+    "body_budget","byte_budget","header_budget","invalid_length","incomplete_body","unsupported_content_encoding",
+    "invalid_compression","ambiguous_framing","ambiguous_header","subresource_redirect_blocked","invalid_redirect",
+    "https_downgrade","tracker_domain","provider_failed","worker_failed"))
+
+def acquisition_detail(row):
+    if not isinstance(row,dict):
+        return {}
+    code=row.get("acquisition_reason",row.get("error"))
+    status=row.get("http_status")
+    out={}
+    if isinstance(code,str) and code in ACQUISITION_REASONS:
+        out["acquisition_reason"]=code
+    if type(status) is int and 100<=status<=599:
+        out["http_status"]=status
+    return out

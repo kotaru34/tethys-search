@@ -52,7 +52,7 @@ class ThumbnailTests(unittest.TestCase):
         network=Mock(return_value={"status":"unavailable","error":"image_http_status","http_status":302})
         offline=Mock()
         result=render_signed_thumbnail(query(),SECRET,network,offline)
-        self.assertEqual(result,{"status":"unavailable","error":"thumbnail_acquisition"})
+        self.assertEqual(result,{"status":"unavailable","error":"thumbnail_acquisition","acquisition_reason":"image_http_status","http_status":302})
         network.assert_called_once()
         offline.assert_not_called()
 

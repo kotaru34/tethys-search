@@ -3,6 +3,7 @@ from collections import Counter
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 from tethys_evidence.gateway_contract import public_image_url,ContractError
+from tethys_evidence.thumbnail_policy import thumbnail_target
 
 MAX_ROWS=200
 MAX_HTML=4*1024*1024
@@ -39,6 +40,7 @@ def audit_results(payload):
         raise ValueError("invalid_search_schema")
     rows=payload["results"]
     out={name:{k:Counter() for k in (*FIELDS,"effective_thumbnail")} for name in (*ENGINES,"other","all")}
+    candidate={name:Counter() for name in out}
     count=0
     for row in rows[:MAX_ROWS]:
         if not isinstance(row,dict):
@@ -51,13 +53,21 @@ def audit_results(payload):
         names=[e for e in ENGINES if e in engines or e==row.get("engine")]
         names=names or ["other"]
         fields={k:classify(row.get(k)) for k in FIELDS}
-        fields["effective_thumbnail"]=classify(row.get("thumbnail_src") or row.get("img_src"))
+        selected=row.get("thumbnail_src") or row.get("img_src")
+        fields["effective_thumbnail"]=classify(selected)
+        try:
+            normalized="https:"+selected if isinstance(selected,str) and selected.startswith("//") else selected
+            _,kind=thumbnail_target(normalized)
+        except (ValueError,TypeError,UnicodeError):
+            kind="not_admitted"
         for name in (*names,"all"):
+            candidate[name][kind]+=1
             for k,v in fields.items():
                 out[name][k][v]+=1
         count+=1
     return {"scope":"syntactic_coverage_only_no_dns_or_fetch","rows_examined":min(len(rows),MAX_ROWS),
             "image_rows":count,"input_truncated":len(rows)>MAX_ROWS,
+            "candidate_thumbnail_classes":{name:dict(sorted(v.items())) for name,v in candidate.items()},
             "coverage":{name:{k:dict(sorted(v.items())) for k,v in counts.items()} for name,counts in out.items()}}
 
 class MediaAudit(HTMLParser):
