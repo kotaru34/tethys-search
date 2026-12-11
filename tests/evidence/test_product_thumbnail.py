@@ -66,4 +66,6 @@ class ThumbnailTests(unittest.TestCase):
 
     def test_invalid_raster_is_not_returned_as_browser_content(self):
         network=Mock(return_value={"status":"ok","mime":"image/png","data_b64":base64.b64encode(b"not an image").decode()})
-        self.assertEqual(render_signed_thumbnail(query(),SECRET,network,handle)["error"],"thumbnail_failed")
+        # Production offline worker maps invalid raster to a rejected reply.
+        offline=Mock(return_value={"status":"rejected","error":"invalid_image"})
+        self.assertEqual(render_signed_thumbnail(query(),SECRET,network,offline)["error"],"thumbnail_normalization")

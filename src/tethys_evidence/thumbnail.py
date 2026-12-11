@@ -69,8 +69,20 @@ def render_signed_thumbnail(query,secret,network,offline):
         url=signed_thumbnail_url(query,secret)
     except (ValueError,TypeError,UnicodeError):
         return {"status":"blocked","error":"thumbnail_not_admitted"}
+    return render_thumbnail_url(url,network,offline)
+
+def render_thumbnail_url(url,network,offline):
+    """Trusted internal operator lane; URL validation remains mandatory.
+    Worker invocation errors propagate so the root broker can retain its
+    existing fault semantics; only malformed returned data is classified.
+    """
     try:
-        fetched=network({"operation":"fetch_public_image","url":url})
+        if public_image_url(url)!=url:
+            raise ValueError("thumbnail_url")
+    except (ValueError,TypeError,UnicodeError):
+        return {"status":"blocked","error":"thumbnail_not_admitted"}
+    fetched=network({"operation":"fetch_public_image","url":url})
+    try:
         if not isinstance(fetched,dict) or fetched.get("status")!="ok":
             return {"status":"unavailable","error":"thumbnail_acquisition"}
         data=fetched.get("data_b64")
@@ -80,7 +92,12 @@ def render_signed_thumbnail(query,secret,network,offline):
         raw=base64.b64decode(data,validate=True)
         if not 1<=len(raw)<=MAX_SOURCE:
             return {"status":"unavailable","error":"thumbnail_acquisition"}
-        result=offline({"operation":"thumbnail_raster","data_b64":data})
+    except (ValueError,TypeError,KeyError,RecursionError):
+        return {"status":"unavailable","error":"thumbnail_acquisition"}
+    # The offline callable is outside the returned-payload exception handler.
+    # A worker runtime error is never a successful cleanup or cached response.
+    result=offline({"operation":"thumbnail_raster","data_b64":data})
+    try:
         if not isinstance(result,dict) or result.get("status")!="ok" or result.get("mime")!="image/jpeg":
             return {"status":"unavailable","error":"thumbnail_normalization"}
         encoded=result.get("data_b64")
@@ -92,5 +109,5 @@ def render_signed_thumbnail(query,secret,network,offline):
         ttl=fetched.get("cache_ttl_seconds",0)
         return {"status":"ok","mime":"image/jpeg","data":jpeg,"bytes":len(jpeg),
                 "cache_ttl_seconds":min(60,max(0,ttl)) if type(ttl) is int else 0}
-    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+    except (ValueError,TypeError,KeyError,RecursionError):
         return {"status":"unavailable","error":"thumbnail_failed"}

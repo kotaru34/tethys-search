@@ -317,6 +317,17 @@ def tineye_public_probe(row):
     return searx_reverse_status(payload)
 
 
+def thumbnail_live(row):
+    # This operation is internal to the trusted broker, not a model API.
+    # Both transient workers run under the existing accepted C005 lock.
+    require(set(row)=={"operation","profile","url"} and row["profile"]=="standard","invalid_request")
+    from tethys_evidence.thumbnail import render_thumbnail_url
+    result=render_thumbnail_url(row["url"],network,offline)
+    if result.get("status")!="ok":
+        return result
+    jpeg=result.pop("data")
+    return result|{"data_b64":base64.b64encode(jpeg).decode("ascii")}
+
 def run_locked(row):
     # C005's exact pinned lock is nonblocking. Distinguish a refusal before
     # acquisition from any exception after entering the protected section.
@@ -330,6 +341,8 @@ def run_locked(row):
             op=row.get("operation")
             if op in ("sanitize_image","pdf_text","quick_lookup"):
                 result=offline(row)
+            elif op=="thumbnail_live":
+                result=thumbnail_live(row)
             elif op=="reverse_image":
                 result=reverse(row)
             elif op=="visual_search":

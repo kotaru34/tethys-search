@@ -45,6 +45,9 @@ def validate_backend(row):
         original={"search_live":"search","quick_lookup_live":"quick_lookup","fetch_live":"fetch"}[op]
         p=plan(dict(row,operation=original),Principal("local","local"),AttachmentVault(),internal_fetch=op=="fetch_live")
         require(backend_request(p)==row)
+    elif op=="thumbnail_live":
+        require(set(row)=={"operation","profile","url"} and row["profile"]=="standard"
+                and public_image_url(row["url"])==row["url"])
     elif op=="pdf_text":
         require(set(row)=={"operation","data_b64"})
         attachment_data(row["data_b64"])
