@@ -5,6 +5,7 @@ reservation for the existing C005 worker lane. Cache hits do not enter it.
 There is no cross-profile or cross-chat reuse and no retry on busy/failure.
 """
 from collections import OrderedDict,deque
+import base64
 import hashlib
 import threading
 import time
@@ -46,6 +47,30 @@ class ThumbnailBudget:
                 del self.users[user]
 
     def request(self,principal,query,secret,network,offline,reserve):
+        return self._request(principal,query,secret,lambda url:render_signed_thumbnail(query,secret,network,offline),reserve)
+
+    def request_backend(self,principal,query,secret,backend,reserve):
+        def render(url):
+            row=backend({"operation":"thumbnail_live","profile":"standard","url":url})
+            if not isinstance(row,dict):
+                return {"status":"unavailable","error":"thumbnail_backend_reply"}
+            if row.get("status")!="ok":
+                status=row.get("status")
+                error=row.get("error")
+                allowed={"thumbnail_not_admitted","thumbnail_acquisition","thumbnail_normalization","thumbnail_failed","c005_busy","operator_review_required","backend_revision_denied"}
+                return {"status":status if status in ("unavailable","rate_limited","blocked") else "unavailable",
+                        "error":error if isinstance(error,str) and error in allowed else "thumbnail_backend_refusal"}
+            encoded=row.get("data_b64")
+            if not isinstance(encoded,str) or not 1<=len(encoded)<=4*((MAX_JPEG+2)//3) or row.get("mime")!="image/jpeg":
+                return {"status":"unavailable","error":"thumbnail_backend_reply"}
+            data=base64.b64decode(encoded,validate=True)
+            if not 1<=len(data)<=MAX_JPEG or type(row.get("bytes")) is not int or row["bytes"]!=len(data) or not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
+                return {"status":"unavailable","error":"thumbnail_backend_reply"}
+            ttl=row.get("cache_ttl_seconds",0)
+            return {"status":"ok","mime":"image/jpeg","data":data,"bytes":len(data),"cache_ttl_seconds":min(60,max(0,ttl)) if type(ttl) is int else 0}
+        return self._request(principal,query,secret,render,reserve)
+
+    def _request(self,principal,query,secret,render,reserve):
         if not isinstance(principal,Principal) or "standard" not in principal.profiles:
             return {"status":"blocked","error":"thumbnail_not_admitted"}
         try:
@@ -78,7 +103,7 @@ class ThumbnailBudget:
                     self._prune(now)
                     self.calls.append(now)
                     self.users.setdefault(user,deque()).append(now)
-                result=render_signed_thumbnail(query,secret,network,offline)
+                result=render(url)
             if result.get("status")!="ok":
                 return result
             ttl=result.get("cache_ttl_seconds",0)

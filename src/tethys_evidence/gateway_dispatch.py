@@ -3,6 +3,7 @@ Caller MUST supply a Principal from trusted transport authentication, a vault,
 and a trusted backend callable. Never expose this directly as a model tool.
 """
 import base64
+import contextlib
 from collections import deque
 from datetime import datetime,timezone
 import json
@@ -13,6 +14,7 @@ import time
 from .gateway_contract import AttachmentVault,ContractError,Principal,plan,admitted_visual
 from tethys_quality.policy import fields as search_fields
 from .gateway_cache import ReadingCache,TTL,SNAPSHOT_CHARS,cache_key,cacheable,document_window
+from .thumbnail_budget import ThumbnailBudget
 
 MAX_RESPONSE=256*1024
 WINDOW=60
@@ -153,6 +155,23 @@ class Gateway:
         self.global_times=deque()
         self.principals={}
         self.cache=ReadingCache(clock)
+        self.thumbnail_budget=ThumbnailBudget(clock)
+
+    @contextlib.contextmanager
+    def _reserve_thumbnail(self):
+        # Share the same backend lane as normal model execution. Never
+        # wait, queue or release a lock owned by an existing AI request.
+        granted=self.active.acquire(blocking=False)
+        try:
+            yield granted
+        finally:
+            if granted:
+                self.active.release()
+
+    def render_thumbnail(self,principal,query,secret):
+        # Internal entry point for a future authenticated browser adapter.
+        # No model request field accepts a secret or thumbnail operation.
+        return self.thumbnail_budget.request_backend(principal,query,secret,self.backend,self._reserve_thumbnail)
 
     def _prune_budget(self,now):
         for q in [self.global_times,*self.principals.values()]:
