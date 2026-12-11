@@ -3,14 +3,14 @@
 Actual TLS/systemd authorization is covered separately by the ingress fixture.
 """
 import base64
-import io
+import struct
+import zlib
 import json
 from pathlib import Path
 import re
 import sys
 from urllib.parse import urlsplit
 
-from PIL import Image
 from playwright.sync_api import sync_playwright,expect
 ROOT=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(ROOT/"src"),str(ROOT/"scripts")]
@@ -29,9 +29,10 @@ def main():
     external=[]
     page_errors=[]
     deny_next=[False]
-    png=io.BytesIO()
-    Image.new("RGB",(64,48),"purple").save(png,format="PNG")
-    fixture=png.getvalue()
+    # Standard library-only RGB PNG fixture; no extra browser dependency.
+    def chunk(tag,payload):
+        return struct.pack(">I",len(payload))+tag+payload+struct.pack(">I",zlib.crc32(tag+payload)&0xffffffff)
+    fixture=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",64,48,8,2,0,0,0))+chunk(b"IDAT",zlib.compress((b"\x00"+b"\x80\x00\x80"*64)*48))+chunk(b"IEND",b"")
     def response(route,status,data):
         route.fulfill(status=status,content_type="application/json",body=json.dumps(data),
                       headers={"Cache-Control":"no-store"})
