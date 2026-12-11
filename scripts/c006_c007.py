@@ -317,15 +317,14 @@ def tineye_public_probe(row):
     return searx_reverse_status(payload)
 
 
-def main():
-    os.umask(0o077)
+def run_locked(row):
+    # C005's exact pinned lock is nonblocking. Distinguish a refusal before
+    # acquisition from any exception after entering the protected section.
+    # No extra lock, no unlock or fault-marker changes.
+    entered=False
     try:
-        preflight()
-        raw=sys.stdin.buffer.read(MAX_IN+1)
-        require(len(raw)<=MAX_IN,"request_budget")
-        row=json.loads(raw)
-        require(isinstance(row,dict),"invalid_request")
         with c.lock():
+            entered=True
             # Recheck the accepted runtime under the same lock used by C005.
             preflight()
             op=row.get("operation")
@@ -346,6 +345,21 @@ def main():
                 result=tineye_public_probe(row)
             else:
                 raise RuntimeError("invalid_operation")
+        return result
+    except c.base.GateError as exc:
+        if not entered and str(exc)=="C005 job already running":
+            return {"status":"rate_limited","error":"c005_busy"}
+        raise
+
+def main():
+    os.umask(0o077)
+    try:
+        preflight()
+        raw=sys.stdin.buffer.read(MAX_IN+1)
+        require(len(raw)<=MAX_IN,"request_budget")
+        row=json.loads(raw)
+        require(isinstance(row,dict),"invalid_request")
+        result=run_locked(row)
         print(json.dumps(result,ensure_ascii=True,separators=(",",":")),flush=True)
         return 0 if result.get("status") in ("ok","no_results","insufficient") else 1
     except Exception as exc:

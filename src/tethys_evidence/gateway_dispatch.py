@@ -119,6 +119,8 @@ def public_response(op,result,limit=None,*,snapshot=False):
         out["error"]="backend_"+status
     if result.get("error") in ("operator_review_required","backend_revision_denied","c005_object_missing","c005_checkout_revision","c005_base_changed","c005_receipt_not_accepted","checkout_dirty","untrusted_checkout","memory_headroom","worker_schema","backend_request_denied"):
         out["error"]=result["error"]
+    if status=="rate_limited" and result.get("error")=="c005_busy":
+        out["error"]="c005_busy"
     if result.get("fault_reason") in ("operator_failed","c005_object_missing","worker_runtime_failed","upload_process_remains_guard_retained","stale_guard_review","standard_core_changed","network_preflight"):
         out["fault_reason"]=result["fault_reason"]
     if op=="fetch_live" and result.get("error") in ("access_interstitial","no_extracted_text"):
