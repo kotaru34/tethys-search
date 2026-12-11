@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import subprocess
 import time
 import argparse
 
@@ -35,7 +36,7 @@ def diagnostic():
             result=json.loads(r.stdout)
             if isinstance(result,dict) and result.get("checkpoint")=="C003-cse-diagnostics":
                 return result
-    except (OSError,ValueError,TypeError,RuntimeError):
+    except (OSError,ValueError,TypeError,RuntimeError,subprocess.SubprocessError):
         pass
     return {"status":"unavailable","error":"diagnostic_protocol"}
 

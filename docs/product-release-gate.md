@@ -5,3 +5,7 @@ Each ordinary workflow has its own file triggers. That can leave a new HEAD with
 ## First run
 
 Requested after the combined internal thumbnail runtime and Gateway dispatcher, fixed-public trial, and updated native smoke. The native image proxy HTTP route is still disabled. Native registry updater integration, live Search migration, CSE/Lens observations, authenticated live browser, external router acceptance and full thumbnail transport remain pending. A green gate establishes CI evidence only.
+
+## Second run: migration recovery and Core readiness
+
+The first exact gate at `439dc8f48e365cf3edab6f3bee053ca5a2f91f7e` passed all six layers and result ([run 48879724597](https://github.com/kotaru34/tethys-search/actions/runs/48879724597)). Follow-up changes: interrupted-apply recovery and socket inventory, actual isolated raster worker and internal broker fixture, existing-client Core smoke without credential export or registry changes, per-engine thumbnail coverage and before/after CSE receipt. Evidence for the isolated worker/broker at `182f14a4` passed 392 Python tests, 8 isolated jobs, 4 thumbnail broker checks, 15 family TLS checks. Native at `c7edb0db` passed 22 tests and actual v0.13.4 schema conversion (one function, 18 fields). Intermediate Evidence failures at `a95e1cef` and `c7edb0db` were caused by importing the standalone diagnostic's test-path setup; corrected at `9c14d1e2`. Require this second exact gate before using the new package. No production mutation or live provider acceptance.

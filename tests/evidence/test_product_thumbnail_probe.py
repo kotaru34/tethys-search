@@ -59,3 +59,8 @@ class ProbeTests(unittest.TestCase):
             self.assertEqual(probe.diagnostic(),expected)
         with patch.object(probe.m,"command",return_value=SimpleNamespace(returncode=0,stdout=b'{"checkpoint":"unrelated"}')):
             self.assertEqual(probe.diagnostic(),{"status":"unavailable","error":"diagnostic_protocol"})
+
+    def test_diagnostic_deadline_does_not_discard_trial(self):
+        import subprocess
+        with patch.object(probe.m,"command",side_effect=subprocess.TimeoutExpired("fixture",25)):
+            self.assertEqual(probe.diagnostic(),{"status":"unavailable","error":"diagnostic_protocol"})

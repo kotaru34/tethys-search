@@ -21,3 +21,37 @@ The complete migration orchestration now has temporary-file state-machine tests 
 Lock review: the accepted C005 CLI wraps `verify` in its existing non-reentrant nonblocking operator flock. Product apply already holds that lock around its switch, so spawning the CLI there would necessarily refuse. The candidate now invokes the exact trusted accepted module's `verify()` function under the existing lock, checks its return code and receipt, and retains independent CLI verification outside the lock. The transaction fixture models a non-reentrant lock and rejects any nested CLI verification. No change to C005 source or lock policy. Explicit rollback after a separately interrupted apply with a non-running core can still require operator recovery because the initial trusted-candidate preflight expects the accepted runtime; the automatic rollback path retains its existing stopped-core identity checks.
 
 Interrupted-apply recovery: explicit rollback now validates the exact accepted C005 installation/receipt, absence of stale units/guards/fault, and known backup bytes and runtime identity before restoring a stopped core. It does not execute external requests or permit arbitrary configuration drift; full accepted C005 verification runs after the old core is ready and before admission reopens. Both local and remote socket inventories must be active and enabled on normal preflight and final verify. New temporary-file regressions cover explicit stopped-core recovery, active-worker refusal, and disabled socket detection. Live guest recovery has not been exercised.
+
+## Operator sequence after exact gate
+
+Select the exact commit whose six-layer release gate passed, not an arbitrary branch tip. Use the existing separate candidate checkouts. The following snippets intentionally use REV as a placeholder for that reviewed pin; do not execute the placeholder. The Search step is the only production migration; choose an idle maintenance window. No noninteractive sudo assumption, no password in chat.
+
+Search VM:
+
+```sh
+cd /opt/tethys-search-q &&
+REV=REVIEWED_RELEASE_SHA &&
+STATUS=$(sudo git status --porcelain --untracked-files=all) && test -z "$STATUS" &&
+sudo git fetch origin c003-c008-product-completion &&
+sudo git checkout --detach "$REV" &&
+test "$(sudo git rev-parse HEAD)" = "$REV" &&
+sudo /usr/bin/python3 -B scripts/c006_c007_product_migrate.py apply --revision "$REV"
+```
+
+Apply includes accepted baseline inspection, CSE receipt **before** restart, backups, exact pin transfer, migration and smoke. Only `product_runtime_ready_native_and_browser_review_pending` plus passing checks is accepted; return the sanitized JSON. On failure retain the receipt and do not retry an uncertain migration. Explicit recovery from known saved state is `sudo /usr/bin/python3 -B scripts/c006_c007_product_migrate.py rollback --revision "$REV"` from the exact reviewed candidate, with operator review for any retained fault or unrelated runtime drift. `verify` rechecks installed bytes, socket state and core/ingress gates without reapplying. Existing state bundles are not overwritten.
+
+Core VM after successful Search acceptance:
+
+```sh
+cd /opt/tethys-search-native-q19 &&
+REV=REVIEWED_RELEASE_SHA &&
+STATUS=$(sudo git status --porcelain --untracked-files=all) && test -z "$STATUS" &&
+sudo git fetch origin c003-c008-product-completion &&
+sudo git checkout --detach "$REV" &&
+test "$(sudo git rev-parse HEAD)" = "$REV" &&
+sudo /usr/bin/python3 -B scripts/c006_c007_owui_product_check.py --revision "$REV"
+```
+
+This second step only tests the new generated native client in the existing Open WebUI namespace. No registry update, secret transfer or restart. The exact native CI artifact is available for reviewed import/update separately. Real chat and actual attachment use are still pending. Do not mark the product as fully accepted from this smoke alone.
+
+Optional distinct thumbnail observation after the migration: `sudo /usr/bin/python3 -B scripts/c003_thumbnail_probe.py --revision "$REV"` from the same exact Search candidate. It performs two fixed public searches and one raster probe; absent engine samples or refusal are partial observations, not migration failures. No thumbnail HTTP route is enabled. C004 external router observation requires its own planned operator window. C009/C010 remain out of scope.
