@@ -81,9 +81,20 @@ def boot(image,settings,expected,production=False,extended=False,selected=False,
                     atomic(f,data)
                     call("docker","restart","-t","10",t.name,timeout=60)
                     after=t.inspect()
-                    require(after["Id"]==prior["Id"] and after["Image"]==prior["Image"]
-                            and after["Mounts"]==prior["Mounts"] and after["Config"]["Env"]==prior["Config"]["Env"]
-                            and after["HostConfig"]["NetworkMode"]=="none","product_boot_runtime_drift")
+                    # Docker returns mounts as an unordered inventory.
+                    # Compare all fields, but not their incidental order.
+                    def mounts(row):
+                        values=row["Mounts"]
+                        require(len({x["Destination"] for x in values})==len(values),"product_boot_mount_duplicate")
+                        return sorted(values,key=lambda x:x["Destination"])
+                    checks={"container_id":after["Id"]==prior["Id"],
+                            "image":after["Image"]==prior["Image"],
+                            "mounts":mounts(after)==mounts(prior),
+                            "environment":after["Config"]["Env"]==prior["Config"]["Env"],
+                            "network":after["HostConfig"]["NetworkMode"]==prior["HostConfig"]["NetworkMode"]=="none"}
+                    if not all(checks.values()):
+                        print(json.dumps({"product_boot_runtime_checks":checks},sort_keys=True),flush=True)
+                    require(all(checks.values()),"product_boot_runtime_drift")
                     require(ready(footer)==initial,"product_boot_engine_drift")
                     require(read_regular(f)==data,"product_boot_settings_drift")
                 switch(canonical(replacement),True)
