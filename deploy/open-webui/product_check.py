@@ -1,0 +1,97 @@
+"""Read-only existing-client check inside the actual Open WebUI namespace.
+
+Consumes reviewed generated tool and fixed public smoke code from stdin.
+No registry writes, export, config replacement, restart or image upload.
+"""
+import asyncio
+import contextlib
+import hashlib
+import importlib.metadata
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import types
+
+CONFIG=Path("/app/backend/data/tethys-search")
+LIMIT=512*1024
+NAMES={"client.json":8192,"ca.pem":65536,"model.secret":128,"consent.secret":128}
+STATUSES={"ok","partial","ambiguous","no_results","insufficient","invalid_request","blocked","rate_limited","unavailable","unsupported","rejected","conflicting"}
+CHECKS={"private_blocked","tor_blocked","native_tech","image","video","lookup","fetch","pdf_roundtrip","visual_url_denial"}
+LABELS={"private","tor","tech","image","video","lookup","fetch","pdf","visual_url_denial"}
+
+def need(ok,code):
+    if not ok:
+        raise ValueError(code)
+
+def check_config(path):
+    st=path.lstat()
+    need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and stat.S_IMODE(st.st_mode)==0o700,"existing_client_directory")
+    for name,limit in NAMES.items():
+        st=(path/name).lstat()
+        need(stat.S_ISREG(st.st_mode) and st.st_uid==os.geteuid() and stat.S_IMODE(st.st_mode)==0o600 and 1<=st.st_size<=limit,"existing_client_file")
+
+def parse(raw):
+    need(1<=len(raw)<=LIMIT,"bundle_size")
+    row=json.loads(raw)
+    need(isinstance(row,dict) and set(row)=={"code","smoke"},"bundle_schema")
+    for name in row:
+        need(isinstance(row[name],str) and 1<=len(row[name].encode())<=256*1024,"code_budget")
+        compile(row[name],"tethys_"+name,"exec")
+    return row
+
+def summary(result):
+    need(isinstance(result,dict) and isinstance(result.get("checks"),dict) and isinstance(result.get("probes"),dict),"smoke_schema")
+    checks=result["checks"]
+    need(set(checks)<=CHECKS and all(type(v) is bool for v in checks.values()),"smoke_schema")
+    probes={}
+    for label,row in result["probes"].items():
+        need(label in LABELS and isinstance(row,dict),"smoke_schema")
+        safe={}
+        if isinstance(row.get("status"),str) and row["status"] in STATUSES:
+            safe["status"]=row["status"]
+        for k in ("elapsed_ms","results","evidence","video_page_references","page_count","http_status"):
+            if type(row.get(k)) is int and 0<=row[k]<=1000000:
+                safe[k]=row[k]
+        probes[label]=safe
+    core=CHECKS-{"image","video"}
+    complete=core<=set(checks) and all(checks[k] for k in core)
+    status="owui_client_ready" if complete and set(checks)==CHECKS and all(checks.values()) else "owui_client_ready_media_review" if complete else "owui_smoke_failed"
+    return {"status":status,"checks":checks,"probes":probes}
+
+def run(row,path=CONFIG):
+    check_config(path)
+    mod=types.ModuleType("tethys_product_check")
+    sys.modules[mod.__name__]=mod
+    try:
+        # The reviewed generated source is tested, not arbitrary stored
+        # registry code. Silence incidental imports/diagnostics.
+        with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+            exec(compile(row["code"],"tethys_search.py","exec"),mod.__dict__)
+            mod.CONFIG_DIR=path
+            exec(compile(row["smoke"],"native_smoke.py","exec"),mod.__dict__)
+            result=asyncio.run(mod.native_smoke())
+        return summary(result)
+    finally:
+        sys.modules.pop(mod.__name__,None)
+
+def main():
+    report={"checkpoint":"C008ProductNativeCheck","status":"owui_smoke_failed",
+            "registry_mutated":False,"client_config_mutated":False}
+    try:
+        version=importlib.metadata.version("open-webui")
+        need(version=="0.13.4","unsupported_open_webui_version")
+        report["version_verified"]=True
+        row=parse(sys.stdin.buffer.read(LIMIT+1))
+        report["candidate_sha256"]=hashlib.sha256(row["code"].encode()).hexdigest()
+        report.update(run(row))
+    except Exception as exc:
+        report["error_type"]=type(exc).__name__
+        report["error"]="product_native_check_failed"
+    print("TETHYS_PRODUCT_NATIVE_CHECK "+json.dumps(report,sort_keys=True,separators=(",",":")),flush=True)
+    return 0 if report["status"] in ("owui_client_ready","owui_client_ready_media_review") else 1
+
+if __name__=="__main__":
+    sys.exit(main())
