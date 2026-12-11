@@ -19,6 +19,7 @@ import c006_c007_q_batch as batch
 import c006_c007_q14_migrate as m
 import c006_c007_q_promote as p
 from tethys_quality.thumbnail_coverage import audit_results,ENGINES
+from tethys_quality.resource_audit import ResourceSampler
 from tethys_quality.provider_health import failures
 import c006_c007_remote_install as remote
 from tethys_evidence.thumbnail import MAX_JPEG
@@ -119,7 +120,12 @@ def main():
         available_before=c.mem_available()
         # The two loopback queries and the single worker call share one
         # reviewed maintenance window, but never nest the operator flock.
-        report.update(observe(batch.baseline_request,batch.operator.run_locked))
+        sampler=ResourceSampler(interval=0.5,max_samples=800)
+        try:
+            with sampler:
+                report.update(observe(batch.baseline_request,batch.operator.run_locked))
+        finally:
+            report["sampled_resources"]=sampler.result
         p.idle(c)
         m.verified_c005(m.NEW_C005)
         p.require(m.invariants(c)==before,"runtime_invariant_drift")
