@@ -3,6 +3,7 @@ import re
 
 CSE_ENGINES=("google cse","google cse images")
 PINNED_DEFAULT_SUSPEND_SECONDS=180
+PINNED_DEFAULT_METRICS=True
 
 def classify_reason(message):
     if not isinstance(message,str):
@@ -49,7 +50,8 @@ def cse_context(row):
     messages=[x[:2048] for x in params[:8] if isinstance(x,str)] if isinstance(params,(list,tuple)) else []
     cls=row.get("exception_classname")
     cls=cls[:256] if isinstance(cls,str) else ""
-    reason,_=classify_reason(" ".join([cls]+messages))
+    log=row.get("log_message")
+    reason,_=classify_reason(" ".join([cls]+messages+([log[:2048]] if isinstance(log,str) else [])))
     known_429=cls.rsplit(".",1)[-1]=="SearxEngineTooManyRequestsException"
     if cse and fn=="_cse_token":
         stage="token_bootstrap"
@@ -68,7 +70,7 @@ def cse_context(row):
     result={"stage":stage,"mechanism":mechanism,"reason":reason}
     # Percentage is rounded in upstream metrics; not an event count.
     percentage=row.get("percentage")
-    if type(percentage) is int and 0<=percentage<=100:
+    if type(percentage) is int and 0<=percentage<=1000000 and percentage%5==0:
         result["rounded_percentage"]=percentage
     if type(row.get("secondary")) is bool:
         result["secondary"]=row["secondary"]
@@ -98,10 +100,32 @@ def cse_assessment(metrics):
         row=metrics[name]
         observations=row["observations"]
         mechanisms=sorted({x["mechanism"] for x in observations if x["reason"]=="rate_limited"})
-        known=sorted(set(mechanisms)&{"http_429","json_error_429"})
+        known=sorted({x["mechanism"] for x in observations if x["reason"]=="rate_limited" and x.get("secondary") is not True and x["mechanism"] in ("http_429","json_error_429")})
         phases=sorted({x["stage"] for x in observations if x["reason"]=="rate_limited"})
         out[name]={"rate_limit_observed":bool(mechanisms),
                    "observed_phases":phases,"confirmed_mechanisms":known,
                    "attribution":"confirmed_context" if known else "not_distinguished" if mechanisms else "no_retained_rate_limit_context",
                    "current_suspension":"unknown","quota_scope":"unknown"}
     return out
+
+def cse_settings_context(config):
+    """Describe configured policy, not hidden runtime suspension state."""
+    from .policy import installed_video_pool
+    if not isinstance(config,dict):
+        return {"configuration":"unavailable","metrics_enabled":"unknown","configured_suspend_seconds":None}
+    general=config.get("general",{})
+    search=config.get("search",{})
+    if not isinstance(general,dict) or not isinstance(search,dict):
+        return {"configuration":"unrecognized","metrics_enabled":"unknown","configured_suspend_seconds":None}
+    try:
+        installed_video_pool(config)
+        recognized=True
+    except (ValueError,TypeError,KeyError):
+        recognized=False
+    enabled=general.get("enable_metrics",PINNED_DEFAULT_METRICS if recognized else None)
+    suspended=search.get("suspended_times",{})
+    seconds=suspended.get("SearxEngineTooManyRequests",PINNED_DEFAULT_SUSPEND_SECONDS if recognized else None) if isinstance(suspended,dict) else None
+    return {"configuration":"recognized_generated_settings" if recognized else "unrecognized",
+            "metrics_enabled":enabled if type(enabled) is bool else "unknown",
+            "configured_suspend_seconds":seconds if type(seconds) is int and 0<=seconds<=86400 else None,
+            "scope":"configured_settings_not_runtime_cooldown"}
