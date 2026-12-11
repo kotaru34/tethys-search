@@ -169,3 +169,7 @@ before applying. No live container or native Yuki chat receipt yet.
 Q11 extra categories, Google Lens, browser reverse-image UI/thumbnail
 privacy and actual Private/Tor external acceptance remain separate
 work. No provider search implementation or accepted server changed.
+
+## Product branch native smoke
+
+The product build retains one native `search_web` function and 18 model-visible fields; explicit public image URL input uses its existing url field, never an arbitrary attachment path. The current native smoke now uses the earlier Q19 attributed-excerpt rule for ambiguous lookup results and adds a deliberately denied loopback image URL grant (no image fetch/upload). This distinguishes a working new consent route from an old transport. Native adapter regression verifies explicit URL selection does not access attachment storage, and rejects mixing an explicit URL with attachment_index. The existing native import package can be built in CI; registry-update transaction integration and actual Core smoke remain separate and unverified.

@@ -200,3 +200,26 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
                 r=json.loads(await self.tool.search_web("pdf",**args))
                 self.assertEqual(r["error"],"attachment_required")
                 chats.Chats.get_message_by_id_and_message_id.assert_not_awaited()
+
+    async def test_native_explicit_url_no_attachment_access_and_one_tool(self):
+        with patch.object(self.mod,"_attachment",new=AsyncMock()) as attachment:
+            r=await self.call("reverse_image",url="https://example.org/public.jpg",mode="artwork",__files__=[{"id":"other"}])
+            self.assertEqual(r["status"],"ok")
+            self.assertEqual(self.client.execute.call_args.args[0]["url"],"https://example.org/public.jpg")
+            self.assertIsNone(self.client.execute.call_args.kwargs["attachment"])
+            self.assertTrue(self.client.execute.call_args.kwargs["allow_upload"])
+            attachment.assert_not_awaited()
+        self.client.execute.reset_mock()
+        r=await self.call("reverse_image",url="https://example.org/public.jpg",attachment_index=1)
+        self.assertEqual(r["error"],"attachment_index")
+        self.client.execute.assert_not_called()
+
+    async def test_smoke_lookup_requires_attributed_passage(self):
+        from c006_c007_owui_setup import smoke_source
+        scope={}
+        exec(compile(smoke_source(),"native_smoke_fixture","exec"),scope)
+        accepted={"status":"ambiguous","evidence":[{"url":"https://example.org/ref","excerpt":"Attributed passage"}]}
+        self.assertTrue(scope["lookup_smoke_ok"](accepted))
+        for row in (accepted|{"evidence_quality":"leads_only"},accepted|{"evidence":[{"url":"https://example.org/ref"}]},
+                    accepted|{"evidence":[{"url":"file:///local","excerpt":"text"}]},accepted|{"status":"blocked"}):
+            self.assertFalse(scope["lookup_smoke_ok"](row))
