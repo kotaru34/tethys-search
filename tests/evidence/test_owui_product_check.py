@@ -44,3 +44,16 @@ class ProductCheckTests(unittest.TestCase):
     def test_unexpected_probe_rejected(self):
         with self.assertRaisesRegex(ValueError,"smoke_schema"):
             check.summary({"checks":{},"probes":{"arbitrary":{"status":"ok"}}})
+
+    def test_upstream_docker_source_mode_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package=Path(tmp)/"package.json"
+            package.write_text('{"version":"0.13.4"}')
+            with patch.object(check.importlib.metadata,"version",side_effect=AssertionError("not a wheel")):
+                self.assertEqual(check.installed_version(package),"0.13.4")
+            package.unlink()
+            with patch.object(check.importlib.metadata,"version",return_value="0.13.4"):
+                self.assertEqual(check.installed_version(package),"0.13.4")
+            package.write_text('{"name":"fixture"}')
+            with self.assertRaisesRegex(ValueError,"version_metadata"):
+                check.installed_version(package)

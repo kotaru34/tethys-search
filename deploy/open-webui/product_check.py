@@ -26,6 +26,20 @@ def need(ok,code):
     if not ok:
         raise ValueError(code)
 
+def installed_version(package=Path("/app/package.json")):
+    # v0.13.4 Dockerfile copies package.json + backend, not necessarily
+    # an installed open-webui distribution. Mirror its source-mode version
+    # metadata without importing the application or initializing its DB.
+    try:
+        with package.open("rb") as stream:
+            raw=stream.read(256*1024+1)
+        need(1<=len(raw)<=256*1024,"version_metadata")
+        row=json.loads(raw)
+        need(isinstance(row,dict) and isinstance(row.get("version"),str),"version_metadata")
+        return row["version"]
+    except FileNotFoundError:
+        return importlib.metadata.version("open-webui")
+
 def check_config(path):
     st=path.lstat()
     need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and stat.S_IMODE(st.st_mode)==0o700,"existing_client_directory")
@@ -81,7 +95,7 @@ def main():
     report={"checkpoint":"C008ProductNativeCheck","status":"owui_smoke_failed",
             "registry_mutated":False,"client_config_mutated":False}
     try:
-        version=importlib.metadata.version("open-webui")
+        version=installed_version()
         need(version=="0.13.4","unsupported_open_webui_version")
         report["version_verified"]=True
         row=parse(sys.stdin.buffer.read(LIMIT+1))
