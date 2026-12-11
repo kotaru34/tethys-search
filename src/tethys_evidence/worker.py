@@ -20,7 +20,7 @@ def handle(row):
     if not isinstance(row,dict):
         raise ValueError("invalid_request")
     op=row.get("operation")
-    if op in ("sanitize_image","pdf_text"):
+    if op in ("sanitize_image","pdf_text","thumbnail_raster"):
         allowed=({"operation","data_b64"},{"operation","data_b64","crop"}) if op=="sanitize_image" else ({"operation","data_b64"},)
         if set(row) not in allowed or not isinstance(row["data_b64"],str):
             raise ValueError("invalid_attachment_request")
@@ -32,6 +32,10 @@ def handle(row):
             raise ValueError("invalid_base64") from None
         if op=="pdf_text":
             return pdf_text(raw,ocr=True)
+        if op=="thumbnail_raster":
+            from .thumbnail import thumbnail_raster
+            data=thumbnail_raster(raw)
+            return {"status":"ok","mime":"image/jpeg","data_b64":base64.b64encode(data).decode("ascii")}
         image=sanitize_image(raw,row.get("crop"))
         return {"status":"ok","mime":image.mime,"width":image.width,"height":image.height,
                 "sha256":image.sha256,"dhash":image.dhash,
