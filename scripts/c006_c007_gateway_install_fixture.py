@@ -22,6 +22,8 @@ elif op=="search_live":
     result={"status":"ok","profile":"standard","results":[{"title":"fixture","url":"https://example.com/"}]}
 elif op=="quick_lookup_live":
     result={"status":"ok","profile":"standard","evidence":[{"title":"fixture","url":"https://example.com/","excerpt":"fixture"}],"structured_sources":1}
+elif op=="visual_search":
+    result={"status":"ok","profile":"standard","mode":row["mode"],"matches":[{"source_url":"https://example.org/fixture-source","title":"Synthetic fixture"}],"providers":[{"provider":"yandex_cbir","status":"ok"}]}
 elif op=="fetch_live":
     result={"status":"ok","profile":"standard","markdown":"fixture"}
 else:

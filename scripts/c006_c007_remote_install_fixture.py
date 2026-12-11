@@ -4,6 +4,9 @@ Actual systemd, nginx, TLS, users and Unix sockets. Only production preflight,
 C005 and firewall inventory are explicitly substituted, not the transaction.
 """
 import json
+import base64
+import http.client
+import ssl
 import os
 from pathlib import Path
 import pwd
@@ -24,6 +27,94 @@ VALUES=(IP,EDGE,"family.example.org",AI)
 
 def run(*args,data=None):
     return sp.check_output(args,input=data,stderr=sp.PIPE,timeout=45)
+
+def product_family_roundtrip(candidate,manifest,data):
+    """Actual role-separated systemd gateway + TLS reload, synthetic backend."""
+    from tethys_remote.ingress import family_visual_config
+    family=VALUES[2]
+    product=family_visual_config(candidate.decode(),candidate.decode(),family).encode()
+    assets=remote.ROOT/"deploy/family-visual"
+    shutil.copytree(SOURCE/"deploy/family-visual",assets)
+    before_pid=remote.prop(remote.SERVICE,"MainPID")
+    remote.atomic(remote.NGINX,product,manifest["mode"],manifest["gid"])
+    ctx=ssl.create_default_context(cafile=str(remote.STATE/"ca.pem"))
+    checks={}
+    last=[0.0]
+    def call(path,action=None,request=None,*,user="family1",session="a"*32,origin=None,extra=None):
+        delay=1.05-(time.monotonic()-last[0])
+        if delay>0:
+            time.sleep(delay)
+        last[0]=time.monotonic()
+        headers={"Host":family,"Authorization":"Basic "+base64.b64encode((user+":ci-fixture-only").encode()).decode(),"Connection":"close"}
+        body=None
+        if action is not None:
+            headers.update({"Content-Type":"application/json","Origin":origin if origin is not None else "https://"+family})
+            body=json.dumps({"action":action,"session":session,"request":request},separators=(",",":")).encode()
+        headers.update(extra or {})
+        conn=http.client.HTTPSConnection(IP,18443,timeout=25,context=ctx,source_address=("127.0.0.1",0))
+        try:
+            conn.request("GET" if action is None else "POST",path,body=body,headers=headers)
+            res=conn.getresponse()
+            raw=res.read(262145)
+            assert len(raw)<=262144
+            return res.status,raw,res.getheader("Content-Security-Policy","")
+        finally:
+            conn.close()
+    def request(action,row,**kw):
+        path="/reverse-image/search" if action=="execute" else "/reverse-image/consent"
+        code,raw,_=call(path,action,row,**kw)
+        assert code==200, "family_fixture_http_"+str(code)
+        return json.loads(raw)
+    try:
+        remote.reload_nginx()
+        for _ in range(10):
+            code,raw,csp=call("/reverse-image")
+            if code==200 and b"Reverse image search" in raw and "img-src 'none'" in csp:
+                break
+        else:
+            raise RuntimeError("family_product_reload")
+        checks["family_authenticated_page"]=True
+        checks["family_assets"]=all(call(path)[0]==200 for path in ("/reverse-image.js","/reverse-image.css"))
+        checks["family_native_proxy_denial"]=call("/image?url=fixture&h=fixture")[0]==404
+        visual={"profile":"standard","mode":"visual_similarity","providers":["yandex_cbir"]}
+        url=visual|{"url":"https://example.org/public-fixture.jpg","crop":[0,0,800,900]}
+        grant=request("url_grant",url)
+        assert grant["status"]=="ok"
+        payload=url|{"operation":"reverse_image","consent_id":grant["consent_id"]}
+        checks["url_cross_user_denied"]=request("execute",payload,user="family2")["status"]=="invalid_request"
+        checks["url_cross_chat_denied"]=request("execute",payload,session="b"*32)["status"]=="invalid_request"
+        checks["url_wrong_crop_denied"]=request("execute",payload|{"crop":[0,0,700,900]})["status"]=="invalid_request"
+        out=request("execute",payload)
+        checks["url_real_gateway_roundtrip"]=out["status"]=="ok" and out.get("result_kind")=="visual_references" and bool(out.get("matches")) and out.get("identity_verified") is False
+        checks["url_single_use"]=request("execute",payload)["status"]=="invalid_request"
+        # Maximum allowed binary attachment, synthetic bytes only. No
+        # image decoding/provider use is requested. Ownership and cleanup
+        # cross the real TLS, bridge and gateway boundaries.
+        from tethys_evidence.attachments import MAX_INPUT
+        upload={"profile":"standard","mime":"image/png","data_b64":base64.b64encode(bytes(MAX_INPUT)).decode()}
+        added=request("attachment_add",upload,session="c"*32)
+        assert added["status"]=="ok"
+        remove={"profile":"standard","attachment_id":added["attachment_id"]}
+        checks["max_attachment_transport"]=True
+        checks["attachment_cross_user_denied"]=request("attachment_remove",remove,user="family2",session="c"*32)["status"]=="invalid_request"
+        checks["attachment_removed"]=request("attachment_remove",remove,session="c"*32)["status"]=="ok"
+        checks["attachment_replay_denied"]=request("attachment_remove",remove,session="c"*32)["status"]=="invalid_request"
+        checks["no_temp_body_files"]=not any((data/"body").iterdir()) and not any((data/"proxy").iterdir())
+        checks["nginx_master_preserved"]=remote.prop(remote.SERVICE,"MainPID")==before_pid
+        checks["bridge_isolation_preserved"]=remote.services_ok()
+        assert all(checks.values()),str(checks)
+        print(json.dumps({"product_family_checks":checks,"scope":"real TLS nginx, systemd role bridges and gateway, synthetic operator; no provider traffic"},sort_keys=True),flush=True)
+    finally:
+        remote.atomic(remote.NGINX,candidate,manifest["mode"],manifest["gid"])
+        remote.reload_nginx()
+        assert remote.NGINX.read_bytes()==candidate
+        for _ in range(10):
+            code,_,csp=call("/reverse-image")
+            if code!=200 and "img-src 'none'" not in csp:
+                break
+        else:
+            raise RuntimeError("family_product_rollback_unconfirmed")
+    return checks
 
 def exercise():
     if os.geteuid()!=0 or os.environ.get("GITHUB_ACTIONS")!="true":
@@ -56,7 +147,10 @@ def exercise():
     shutil.copyfile(remote.STATE/"server.pem",remote.STATE/"ca.pem")
     for role,username in (("family","family1"),("ai","yuki")):
         path=auth_runtime/(role+".htpasswd")
-        path.write_bytes(run("htpasswd","-n","-i","-B","-C","5",username,data=b"ci-fixture-only\n"))
+        content=run("htpasswd","-n","-i","-B","-C","5",username,data=b"ci-fixture-only\n")
+        if role=="family":
+            content+=run("htpasswd","-n","-i","-B","-C","5","family2",data=b"ci-fixture-only\n")
+        path.write_bytes(content)
         os.chown(path,0,www.pw_gid)
         path.chmod(0o640)
     expected=c003_config.nginx_config(*VALUES).encode()
@@ -98,6 +192,8 @@ def exercise():
             assert all(result["checks"].values())
             m=remote.load_install(revision,expected,candidate)
             assert all(remote.prop(name,"UnitFileState")=="enabled" for name in remote.SOCKETS)
+            product_checks=product_family_roundtrip(candidate,m,data)
+            assert all(product_checks.values())
             remote.restore(expected,candidate,m["mode"],m["gid"],VALUES)
             remote.stop_bridges()
             for name in remote.UNITS:
