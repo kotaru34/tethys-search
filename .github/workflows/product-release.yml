@@ -1,0 +1,34 @@
+name: C003-C008 exact product release gate
+on:
+  push:
+    branches: [c003-c008-product-completion]
+    paths:
+      - 'docs/product-release-gate.md'
+      - '.github/workflows/product-release.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    uses: ./.github/workflows/offline.yml
+  evidence:
+    uses: ./.github/workflows/c006-c007-evidence.yml
+  quality:
+    uses: ./.github/workflows/q01-q08.yml
+  native:
+    uses: ./.github/workflows/owui-native.yml
+  browser:
+    uses: ./.github/workflows/family-browser.yml
+  toolkit:
+    uses: ./.github/workflows/yuki-client.yml
+  result:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    needs: [offline,evidence,quality,native,browser,toolkit]
+    steps:
+      - name: Record exact candidate
+        env:
+          REVISION: ${{ github.sha }}
+        run: |
+          echo "All six reusable product workflows passed for $REVISION"
+          echo "CI candidate only: no guest, provider, registry or router acceptance."

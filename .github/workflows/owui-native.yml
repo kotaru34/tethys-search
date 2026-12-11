@@ -10,6 +10,7 @@ on:
       - 'tests/evidence/test_owui_*.py'
       - '.github/workflows/owui-native.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

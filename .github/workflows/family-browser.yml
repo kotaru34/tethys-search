@@ -8,6 +8,7 @@ on:
       - 'src/tethys_remote/ingress.py'
       - '.github/workflows/family-browser.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

@@ -12,6 +12,7 @@ on:
       - 'deploy/searxng/compose.yml'
       - '.github/workflows/q01-q08.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

@@ -10,6 +10,7 @@ on:
       - 'tests/evidence/test_search_quality.py'
       - '.github/workflows/yuki-client.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
