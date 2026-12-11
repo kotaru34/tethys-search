@@ -1,0 +1,28 @@
+name: Family reverse-image browser candidate
+on:
+  push:
+    branches: [c003-c008-product-completion]
+    paths:
+      - 'deploy/family-visual/**'
+      - 'tests/browser/**'
+      - 'src/tethys_remote/ingress.py'
+      - '.github/workflows/family-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Existing pinned browser dependencies (CI only)
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r deploy/fetch/requirements.lock
+          python -m pip install --only-binary=:all: Pillow==12.2.0
+          python -m playwright install --with-deps chromium
+      - name: Real browser synthetic family flow
+        run: python -B tests/browser/family_visual_chromium.py
