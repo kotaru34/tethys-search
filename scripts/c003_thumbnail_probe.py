@@ -6,6 +6,7 @@ or export of URLs/HTML/image bytes. Transient workers use existing C005
 runtime and lock; run at an operator-selected idle maintenance window.
 """
 import base64
+from collections import Counter
 import json
 import os
 import re
@@ -16,12 +17,31 @@ import argparse
 import c006_c007_q_batch as batch
 import c006_c007_q14_migrate as m
 import c006_c007_q_promote as p
-from tethys_quality.thumbnail_coverage import audit_results
+from tethys_quality.thumbnail_coverage import audit_results,ENGINES
+from tethys_quality.provider_health import failures
+import c003_cse_diagnostics as cse
+import c006_c007_remote_install as remote
 from tethys_evidence.thumbnail import MAX_JPEG
 
 FIXTURE="https://upload.wikimedia.org/wikipedia/commons/4/47/Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg"
 QUERIES=(("public_object","Nalgene wide mouth water bottle","en"),("public_landmark","Brandenburger Tor","de"))
 ERRORS={"thumbnail_not_admitted","thumbnail_acquisition","thumbnail_normalization","thumbnail_failed","c005_busy"}
+
+def coverage_summary(searches):
+    result={}
+    for engine in (*ENGINES,"other","all"):
+        counts=Counter()
+        cases=0
+        for row in searches:
+            fields=row.get("audit",{}).get("coverage",{}).get(engine,{}).get("effective_thumbnail",{})
+            if fields:
+                counts.update(fields)
+                cases+=1
+        total=sum(counts.values())
+        result[engine]={"samples":total,"cases_with_samples":cases,"syntax_admitted":counts["syntax_admitted"],
+                        "syntax_admitted_percent":round(100*counts["syntax_admitted"]/total,1) if total else None,
+                        "classes":dict(sorted(counts.items()))}
+    return result
 
 def observe(request,operator,clock=time.monotonic):
     report={"searches":[],"thumbnail":{},"scope":"fixed_public_queries_and_one_raster_no_browser_HAR"}
@@ -37,6 +57,7 @@ def observe(request,operator,clock=time.monotonic):
             # Only aggregate counts, no upstream messages or raw engine data.
             errors=obj.get("unresponsive_engines")
             row["unresponsive_count"]=min(len(errors),200) if isinstance(errors,list) else None
+            row["image_engine_failures"]=failures(errors,ENGINES)
         except (OSError,ValueError,TypeError,RecursionError):
             pass
         row["elapsed_ms"]=round((clock()-start)*1000)
@@ -63,7 +84,10 @@ def observe(request,operator,clock=time.monotonic):
                 except ValueError:
                     pass
     report["thumbnail"]=thumb
-    report["syntactic_samples_present"]=any(x.get("audit",{}).get("image_rows",0)>0 for x in report["searches"])
+    report["coverage_summary"]=coverage_summary(report["searches"])
+    report["syntactic_samples_present"]=report["coverage_summary"]["all"]["samples"]>0
+    report["both_target_engines_observed"]=all(report["coverage_summary"][name]["samples"]>0 for name in ENGINES)
+    report["both_searches_observed"]=all(row["status"]=="observed" for row in report["searches"])
     return report
 
 def main():
@@ -77,6 +101,8 @@ def main():
         c=batch.trusted_candidate(args.revision)
         p.idle(c)
         before=m.invariants(c)
+        firewall_before=remote.firewall_snapshot()
+        report["cse_before"]=cse.collect()
         available_before=c.mem_available()
         # The two loopback queries and the single worker call share one
         # reviewed maintenance window, but never nest the operator flock.
@@ -84,9 +110,11 @@ def main():
         p.idle(c)
         m.verified_c005(m.NEW_C005)
         p.require(m.invariants(c)==before,"runtime_invariant_drift")
-        report["checks"]={"unchanged_runtime":True,"c005_verified":True,"idle_after":True}
+        p.require(remote.firewall_snapshot()==firewall_before,"firewall_drift")
+        report["cse_after"]=cse.collect()
+        report["checks"]={"unchanged_runtime":True,"unchanged_firewall":True,"c005_verified":True,"idle_after":True}
         report["available_ram_mib"]={"before":available_before,"after":c.mem_available()}
-        report["status"]="observed" if report["syntactic_samples_present"] and report["thumbnail"]["status"]=="ok" else "partial_observation"
+        report["status"]="observed" if report["both_searches_observed"] and report["both_target_engines_observed"] and report["thumbnail"]["status"]=="ok" else "partial_observation"
     except (Exception,KeyboardInterrupt) as exc:
         report["error_type"]=type(exc).__name__
         if isinstance(exc,(ValueError,RuntimeError)) and re.fullmatch(r"[a-z][a-z0-9_]{2,79}",str(exc)):

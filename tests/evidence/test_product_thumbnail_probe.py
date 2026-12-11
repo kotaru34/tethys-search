@@ -16,6 +16,9 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(search.call_count,2)
         op.assert_called_once_with({"operation":"thumbnail_live","profile":"standard","url":probe.FIXTURE})
         self.assertTrue(result["syntactic_samples_present"])
+        self.assertFalse(result["both_target_engines_observed"])
+        self.assertEqual(result["coverage_summary"]["bing images"]["syntax_admitted_percent"],0.0)
+        self.assertIsNone(result["coverage_summary"]["google cse images"]["syntax_admitted_percent"])
         self.assertEqual(result["thumbnail"]["status"],"ok")
         self.assertEqual(result["thumbnail"]["bytes"],len(raw))
         self.assertNotIn("private",json.dumps(result))
@@ -34,3 +37,17 @@ class ProbeTests(unittest.TestCase):
         search=Mock(return_value=(200,"application/json",b'{"results":[]}'))
         op=Mock(return_value={"status":"ok","data_b64":"bm90IGpwZWc=","bytes":8,"mime":"image/jpeg"})
         self.assertEqual(probe.observe(search,op)["thumbnail"]["status"],"unavailable")
+
+    def test_overlap_counted_once_in_all_and_per_engine(self):
+        rows={"results":[{"engines":["bing images","google cse images"],"thumbnail_src":"https://example.org/a.png"},
+                         {"engine":"google cse images","thumbnail_src":"https://example.org/a?x=1"}],
+              "unresponsive_engines":[["google cse images","Suspended: too many requests"],["bing images","private unknown"]]}
+        search=Mock(return_value=(200,"application/json",json.dumps(rows).encode()))
+        op=Mock(return_value={"status":"unavailable"})
+        report=probe.observe(search,op)
+        self.assertTrue(report["both_target_engines_observed"])
+        self.assertEqual(report["coverage_summary"]["all"]["samples"],4)
+        self.assertEqual(report["coverage_summary"]["bing images"]["syntax_admitted_percent"],100.0)
+        self.assertEqual(report["coverage_summary"]["google cse images"]["syntax_admitted_percent"],50.0)
+        self.assertIn({"engine":"google cse images","reason":"rate_limited","suspended":True},report["searches"][0]["image_engine_failures"])
+        self.assertNotIn("private unknown",json.dumps(report))
