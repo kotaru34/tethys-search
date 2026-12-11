@@ -60,7 +60,10 @@ class Host:
         self.heads={op.p.LOCAL:OLD_EVIDENCE,op.p.REMOTE:OLD_TRANSPORT,op.m.C005:C005}
         self.c=SimpleNamespace(base=SimpleNamespace(STATE=state,inspect_core=self.inspect_core,compose=self.compose),
                                lock=self.lock,guard_exists=lambda:False,
-                               verify=self.verify_locked,__file__=str(op.m.C005/"scripts/c005.py"))
+                               verify=self.verify_locked,__file__=str(op.m.C005/"scripts/c005.py"),
+                               installed=lambda:{"revision":C005},RECEIPT="fixture",
+                               read_json=lambda path:{"revision":C005,"acceptance_revision":C005,"status":"local_fetch_ready_external_gates_pending"},
+                               PROFILES=("standard","private","tor"),unit_names=lambda role:(role,),unit_active=lambda unit:False)
         self.gateway=LocalGateway(lambda row:{"status":"unavailable","error":"unexpected_backend"})
         atomic=op.p.atomic
         def atomic_fixture(path,data,**kw):
@@ -82,7 +85,8 @@ class Host:
         self.patch(op.remote.inspect,"read",op.p.read_regular)
         self.patch(op.m,"revisions",lambda revision:None)
         self.patch(op.m,"verified_c005",self.verify_external)
-        self.patch(op.batch,"trusted_candidate",lambda revision:self.c)
+        self.patch(op.batch,"trusted_candidate",self.trusted_candidate)
+        self.patch(op.m,"open_c005",lambda:self.c)
         self.patch(op.m,"git",self.git)
         self.patch(op.m,"command",lambda *a,**kw:SimpleNamespace(returncode=0,stdout=b""))
         self.patch(op.p,"clean_repo",self.clean_repo)
@@ -110,6 +114,9 @@ class Host:
         self.patch(op,"static_gate",self.static_gate)
         self.patch(op.m,"operator_gate",lambda report:report.update(operator_preflight_exit=0))
         self.patch(op.m,"live_probe",lambda revision,report:report["checks"].update(existing_acceptance=True))
+    def trusted_candidate(self,revision):
+        self.inspect_core()
+        return self.c
     @contextlib.contextmanager
     def lock(self):
         if self.lock_held:
@@ -232,3 +239,38 @@ class ProductTransactionTests(unittest.TestCase):
             self.assertEqual(report["rollback_error"],"rollback_listener_drift")
             self.assertEqual(host.current(),host.after)
             self.assertTrue(report["failure_receipt_written"])
+
+    def test_explicit_recovery_after_interruption_with_stopped_core(self):
+        with tempfile.TemporaryDirectory() as tmp,contextlib.ExitStack() as stack:
+            host=Host(tmp,stack)
+            inv=op.invariants(host.c)
+            directory=op.state_dir(REV)
+            op.save(directory,REV,host.before,host.after,inv,{"status":"fixture"})
+            for k,path in host.paths.items():
+                path.write_bytes(host.after[k])
+            host.heads[op.p.LOCAL]=REV
+            host.heads[op.p.REMOTE]=REV
+            host.running=False
+            result=host.run("rollback")
+            self.assertEqual(result["status"],"rolled_back",result)
+            self.assertTrue(host.running)
+            self.assertEqual(host.current(),host.before)
+            self.assertEqual(host.locked_verifications,1)
+
+    def test_recovery_refuses_active_c005_worker(self):
+        with tempfile.TemporaryDirectory() as tmp,contextlib.ExitStack() as stack:
+            host=Host(tmp,stack)
+            host.c.unit_active=lambda unit:True
+            report=host.run("rollback")
+            self.assertEqual(report["error"],"c005_stale_runtime")
+            self.assertEqual(host.current(),host.before)
+            self.assertEqual(host.events,[])
+
+    def test_verify_requires_enabled_socket_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp,contextlib.ExitStack() as stack:
+            host=Host(tmp,stack)
+            self.assertEqual(host.run("apply")["status"],"product_runtime_ready_native_and_browser_review_pending")
+            host.patch(op.remote,"prop",lambda unit,key:"active" if key=="ActiveState" else "disabled")
+            report=host.run("verify")
+            self.assertEqual(report["status"],"migration_failed")
+            self.assertEqual(report["error"],"socket_inventory")

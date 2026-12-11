@@ -78,6 +78,30 @@ def verify_c005_locked(c):
     p.require(isinstance(result,dict) and result.get("acceptance_revision")==C005
               and result.get("status")=="local_fetch_ready_external_gates_pending","c005_verification")
 
+def rollback_candidate(revision):
+    # m.revisions() has already verified the reviewed candidate checkout,
+    # C005 ancestry and unchanged source parity. Recovery must not require
+    # a running core before restoring its exact known settings.
+    p.clean_repo(m.C005,C005)
+    c=m.open_c005()
+    manifest=c.installed()
+    receipt=c.read_json(c.RECEIPT)
+    p.require(receipt.get("revision")==manifest["revision"] and
+              receipt.get("acceptance_revision")==C005 and
+              receipt.get("status")=="local_fetch_ready_external_gates_pending",
+              "c005_receipt_not_accepted")
+    p.require(all(not c.unit_active(u) for role in c.PROFILES for u in c.unit_names(role)),
+              "c005_stale_runtime")
+    p.idle(c)
+    # No worker or network call here. restore() checks exact before/after
+    # bytes, core identity and unchanged firewall/listeners before switching.
+    return c
+
+def sockets_gate():
+    for unit in (*p.SOCKETS,*remote.SOCKETS):
+        p.require(remote.prop(unit,"ActiveState")=="active" and
+                  remote.prop(unit,"UnitFileState")=="enabled","socket_inventory")
+
 def quiescent(c):
     p.idle(c)
     # Refuse established bridge/gateway connections; do not terminate
@@ -117,9 +141,7 @@ def preflight(c,revision):
     local.load_install(OLD_EVIDENCE)
     values,old_c003,old_remote=baseline()
     remote.load_install(OLD_TRANSPORT,old_c003,old_remote)
-    p.require(all(remote.prop(u,"ActiveState")=="active" and remote.prop(u,"UnitFileState")=="enabled" for u in remote.SOCKETS),
-              "remote_sockets_not_accepted")
-    p.require(all(remote.prop(u,"ActiveState")=="active" for u in p.SOCKETS),"local_sockets_inactive")
+    sockets_gate()
     quiescent(c)
     before=read_files(c)
     after=transition(before,revision,old_c003,values[2],values[0])
@@ -224,6 +246,7 @@ def verify_installed(c,revision,values,old_c003,data,meta,*,old=False):
     p.require(not invariant_changes(meta["invariants"],invariants(c),p.sha(data["settings"]),p.sha(data["ingress"])),"unrelated_runtime_changed")
     m.verified_c005(C005)
     p.idle(c)
+    sockets_gate()
     core_settings_gate(data,old=old)
 
 def local_visual_gate(report):
@@ -318,6 +341,9 @@ def restore(c,revision,directory,report):
         p.require(all(p.import_check(p.LOCAL).values()),"rollback_import_failed")
         import_remote()
         install_files(c,before,old=True)
+        # Full accepted C005 verification only after old core is ready,
+        # and before reopening admission, under the same operator lock.
+        verify_c005_locked(c)
     m.operator_gate({})
     resume(c)
     # Separate rollback checks from any failed candidate checks.
@@ -337,7 +363,7 @@ def run(action,revision,report):
     try:
         m.revisions(revision)
         p.require(not m.git(ROOT,"diff","--name-only",OLD_EVIDENCE,revision,"--","deploy/c008","deploy/c008-remote","deploy/fetch","deploy/searxng"),"unit_or_base_change")
-        c=batch.trusted_candidate(revision)
+        c=rollback_candidate(revision) if action=="rollback" else batch.trusted_candidate(revision)
         if action=="rollback":
             stage="rollback"
             restore(c,revision,directory,report)
