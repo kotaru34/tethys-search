@@ -10,6 +10,7 @@ on:
       - 'deploy/c008/**'
       - 'deploy/c008-remote/**'
       - 'deploy/family-visual/**'
+      - 'tests/browser/**'
       - 'src/tethys_quality/**'
       - '.github/workflows/c006-c007-evidence.yml'
   pull_request:
@@ -21,6 +22,7 @@ on:
       - 'deploy/c008/**'
       - 'deploy/c008-remote/**'
       - 'deploy/family-visual/**'
+      - 'tests/browser/**'
       - 'src/tethys_quality/**'
       - '.github/workflows/c006-c007-evidence.yml'
   workflow_dispatch:
@@ -40,6 +42,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-pil python3-pypdf poppler-utils tesseract-ocr fonts-dejavu-core
       - name: Run offline candidate tests
         run: PYTHONPATH=src /usr/bin/python3 -m unittest discover -s tests/evidence -p 'test_*.py' -v
+      - name: Browser visual client regression (no external traffic)
+        run: node --test tests/browser/test_family_visual.cjs
       - name: Real isolated systemd worker
         run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 scripts/c006_c007_fixture.py
       - name: Real Linux peer credential gateway fixture
