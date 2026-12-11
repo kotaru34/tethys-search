@@ -20,7 +20,7 @@ def assess_phase(phase,observations):
             "scope":"fixed_public_endpoint_observations_only"}
 
 def assess_sequence(rows):
-    if not isinstance(rows,list) or len(rows)>3 or [r.get("phase") for r in rows]!=list(PHASES[:len(rows)]):
+    if not isinstance(rows,list) or len(rows)>3 or any(not isinstance(r,dict) or not {"phase","observations"}<=set(r) for r in rows) or [r.get("phase") for r in rows]!=list(PHASES[:len(rows)]):
         raise ValueError("invalid_phase_sequence")
     for row in rows:
         if assess_phase(row["phase"],row["observations"])!=row:

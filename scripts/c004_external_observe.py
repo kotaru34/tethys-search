@@ -56,6 +56,8 @@ def container_observation(c,name,expected,role):
         if r.returncode or not 1<=len(r.stdout)<=512:
             return "probe_unavailable"
         row=json.loads(r.stdout)
+        if not isinstance(row,dict):
+            return "invalid_response"
         if row.get("state") in ("transport_failed","http_error_received","probe_unavailable"):
             return row["state"]
         if row.get("state")!="response":
@@ -123,15 +125,15 @@ def run(c,revision,phase,session):
     else:
         p.require(isinstance(session,str) and re.fullmatch(r"[a-f0-9]{32}",session),"invalid_session")
     path=STATE/("C004External-"+session+".json")
-    if phase=="baseline":
-        p.require(not os.path.lexists(path),"observation_state_exists")
-        row={"session":session,"revision":revision,"c005":C005_PIN,"phases":[],"created":int(time.time())}
-    else:
-        row=read_state(path,session,revision)
-        p.require(len(row["phases"])<3 and PHASES[len(row["phases"])]==phase,"observation_phase_order")
-        p.require(0<=time.time()-row["created"]<=3600,"observation_session_expired")
-        p.require(row["phases"][0]["passed"],"baseline_not_healthy")
     with c.lock():
+        if phase=="baseline":
+            p.require(not os.path.lexists(path),"observation_state_exists")
+            row={"session":session,"revision":revision,"c005":C005_PIN,"phases":[],"created":int(time.time())}
+        else:
+            row=read_state(path,session,revision)
+            p.require(len(row["phases"])<3 and PHASES[len(row["phases"])]==phase,"observation_phase_order")
+            p.require(0<=time.time()-row["created"]<=3600,"observation_session_expired")
+            p.require(row["phases"][0]["passed"],"baseline_not_healthy")
         local_binding,evidence=observation(c,phase)
         if phase=="baseline":
             row["binding"]=local_binding

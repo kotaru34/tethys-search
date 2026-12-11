@@ -27,3 +27,8 @@ class ProfileAcceptanceTests(unittest.TestCase):
         self.assertEqual(assess_sequence([row])["status"],"incomplete")
         with self.assertRaises(ValueError):
             assess_sequence([row|{"passed":False}])
+
+    def test_malformed_sequence_rejected(self):
+        for rows in ([None],[42],[{"phase":"baseline"}]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                assess_sequence(rows)

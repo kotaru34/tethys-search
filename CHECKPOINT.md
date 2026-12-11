@@ -1,3 +1,9 @@
+# C003–C008 product completion — coordinated migration and profile observation
+
+2026-12-11: exact product migration candidate `41c10744ebcc5ce0ad70db99aa020664dd016a46` passed Offline (48679068571), Quality (48679068602), Evidence (48679068531), including existing real isolated nginx/systemd/TLS fixtures. These fixtures do not execute the full new product migration. Follow-up adds browser crop/local preview and bounded response streaming, distinct scene provenance, and read-only phased external C004 observation. At `0825ea9e312f81e6b4f9ab7aeab109b0a746f9de`, Offline and Quality passed; Evidence pending at review. Further lock/schema hardening needs exact-head CI. Native `/image` remains denied; no safe thumbnail proxy, native registry updater integration, live CSE diagnosis, provider/browser verification, or external router acceptance claimed. Production untouched. C009/C010 not advanced. See [migration](docs/c006-product-migration.md), [family visual](docs/c006-family-visual.md), [C004 observation](docs/c004-external-observation.md).
+
+## Prior checkpoint
+
 # C003–C008 product completion candidate — URL and family browser visual search
 
 2026-12-10: CSE health/diagnostics, consent-bound public image URL input, native URL integration and authenticated same-origin family reverse-image page with native footer link variant. No live mutation. Exact CI and coordinated Evidence/transport/settings/native upgrade required. See docs/c003-cse-diagnostics.md, docs/c006-url-visual.md, docs/c006-family-visual.md. C009/C010 not advanced.
