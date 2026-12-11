@@ -123,6 +123,16 @@ def public_response(op,result,limit=None,*,snapshot=False):
         out["fault_reason"]=result["fault_reason"]
     if op=="fetch_live" and result.get("error") in ("access_interstitial","no_extracted_text"):
         out["error"]=result["error"]
+    if op in ("reverse_image","visual_search"):
+        # The acquisition/normalization code comes from our bounded worker,
+        # not provider prose. Keep actionable fixed error codes only.
+        if result.get("stage") in ("image_acquisition","image_normalization","visual_providers"):
+            out["stage"]=result["stage"]
+        if result.get("error") in ("public_image_url_required","image_http_status","image_content_type",
+                                   "visual_fixture_unavailable","provider_rate_limited","provider_blocked",
+                                   "visual_schema_changed","invalid_image","image_budget","image_too_large",
+                                   "provider_not_admitted","provider_challenge","provider_consent_required"):
+            out["error"]=result["error"]
     if op=="pdf_text" and result.get("status")=="insufficient" and result.get("text_layer")=="none":
         out["error"]="no_text_layer"
     if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>(2*1024*1024+256*1024 if snapshot else MAX_RESPONSE):

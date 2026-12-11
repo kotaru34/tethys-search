@@ -50,7 +50,7 @@ def cse_context(row):
     cls=row.get("exception_classname")
     cls=cls[:256] if isinstance(cls,str) else ""
     reason,_=classify_reason(" ".join([cls]+messages))
-    known_429="toomanyrequests" in cls.casefold()
+    known_429=cls.rsplit(".",1)[-1]=="SearxEngineTooManyRequestsException"
     if cse and fn=="_cse_token":
         stage="token_bootstrap"
         mechanism="http_429" if known_429 else "http_or_token_parse"
@@ -59,11 +59,20 @@ def cse_context(row):
         mechanism="json_error_429" if known_429 else "element_parse_or_api_error"
     elif parts[-4:]==["searx","search","processors","online.py"]:
         stage="element_http_or_processor"
-        mechanism="http_429" if known_429 else "transport_or_processor"
+        # An online processor frame by itself does not prove which HTTP
+        # request failed. Only the exact pinned request-send frame does.
+        mechanism="http_429" if known_429 and fn=="_send_http_request" else "transport_or_processor"
     else:
         stage="unknown"
         mechanism="not_distinguished"
-    return {"stage":stage,"mechanism":mechanism,"reason":reason}
+    result={"stage":stage,"mechanism":mechanism,"reason":reason}
+    # Percentage is rounded in upstream metrics; not an event count.
+    percentage=row.get("percentage")
+    if type(percentage) is int and 0<=percentage<=100:
+        result["rounded_percentage"]=percentage
+    if type(row.get("secondary")) is bool:
+        result["secondary"]=row["secondary"]
+    return result
 
 def cse_metrics(payload):
     if not isinstance(payload,dict):
@@ -77,7 +86,22 @@ def cse_metrics(payload):
         for row in rows[:100]:
             item=cse_context(row)
             if item is not None:
-                key=(item["stage"],item["mechanism"],item["reason"])
+                key=(item["stage"],item["mechanism"],item["reason"],item.get("secondary",False),item.get("rounded_percentage",-1))
                 unique[key]=item
         out[name]={"retained_contexts":len(rows),"observations":[unique[k] for k in sorted(unique)]}
+    return out
+
+def cse_assessment(metrics):
+    """Report observed mechanisms, never infer an upstream quota or current ban."""
+    out={}
+    for name in CSE_ENGINES:
+        row=metrics[name]
+        observations=row["observations"]
+        mechanisms=sorted({x["mechanism"] for x in observations if x["reason"]=="rate_limited"})
+        known=sorted(set(mechanisms)&{"http_429","json_error_429"})
+        phases=sorted({x["stage"] for x in observations if x["reason"]=="rate_limited"})
+        out[name]={"rate_limit_observed":bool(mechanisms),
+                   "observed_phases":phases,"confirmed_mechanisms":known,
+                   "attribution":"confirmed_context" if known else "not_distinguished" if mechanisms else "no_retained_rate_limit_context",
+                   "current_suspension":"unknown","quota_scope":"unknown"}
     return out

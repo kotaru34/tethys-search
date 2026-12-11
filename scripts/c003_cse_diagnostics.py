@@ -6,7 +6,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/"src"),str(ROOT/"tests")]
 from smoke_searxng import request
-from tethys_quality.provider_health import cse_metrics,PINNED_DEFAULT_SUSPEND_SECONDS,CSE_ENGINES
+from tethys_quality.provider_health import cse_metrics,cse_assessment,PINNED_DEFAULT_SUSPEND_SECONDS,CSE_ENGINES
 
 def main():
     report={"checkpoint":"C003-cse-diagnostics","new_upstream_searches":0,
@@ -17,6 +17,7 @@ def main():
         if code!=200 or mime!="application/json":
             raise ValueError("metrics_response")
         report["engines"]=cse_metrics(json.loads(raw))
+        report["assessment"]=cse_assessment(report["engines"])
         code,mime,raw=request("/config",timeout=8)
         if code!=200 or mime!="application/json":
             raise ValueError("config_response")
