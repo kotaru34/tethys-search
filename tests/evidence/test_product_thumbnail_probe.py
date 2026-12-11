@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import Mock,patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
 import c003_thumbnail_probe as probe
 
@@ -51,3 +52,10 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(report["coverage_summary"]["google cse images"]["syntax_admitted_percent"],50.0)
         self.assertIn({"engine":"google cse images","reason":"rate_limited","suspended":True},report["searches"][0]["image_engine_failures"])
         self.assertNotIn("private unknown",json.dumps(report))
+
+    def test_diagnostic_cli_partial_retained_and_bad_protocol_refused(self):
+        expected={"checkpoint":"C003-cse-diagnostics","status":"partial","checks":{"metrics_endpoint":True}}
+        with patch.object(probe.m,"command",return_value=SimpleNamespace(returncode=1,stdout=json.dumps(expected).encode())):
+            self.assertEqual(probe.diagnostic(),expected)
+        with patch.object(probe.m,"command",return_value=SimpleNamespace(returncode=0,stdout=b'{"checkpoint":"unrelated"}')):
+            self.assertEqual(probe.diagnostic(),{"status":"unavailable","error":"diagnostic_protocol"})
