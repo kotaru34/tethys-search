@@ -1,0 +1,15 @@
+# C008Product — live Search migration and existing Core client
+
+Operator-provided live receipts, 2026-12-11. Reviewed release pin: `95de01254adf65e8285c2ae6495fe3278d3c7dc3`; [six-layer CI](https://github.com/kotaru34/tethys-search/actions/runs/48883472864).
+
+## Search
+
+Status: product_runtime_ready_native_and_browser_review_pending. All 20 local checks and 14 TLS checks true. No guard or backend fault. Core loaded product settings, legacy and family authentication preserved, URL grants and cross-chat denial verified, private/Tor denied, one-page scanned PDF OCR complete. Quick lookup 1498 ms (three evidence items, no blocked engines), TLS search 2151 ms (three results), TLS PDF 1097 ms. Fetch 45840 characters, not truncated, no continuation because origin freshness/cache budget.
+
+The pre-restart local CSE diagnostic made zero upstream searches. Both Google CSE and Google CSE Images have retained primary element_response_parser contexts with JSON error code 429. Rounded metrics ratios 80 and 100 respectively, not exact event counts or measured current failure probability. Metrics enabled, configured suspension 180 seconds, active suspension and provider quota scope unknown. This is historical in-process evidence, not a new provider failure observation. The successful lookup uses the fast pool and does not establish CSE availability.
+
+## Core
+
+Status: owui_client_ready. Version verified. Candidate source SHA-256 `51440c7a8d1393671d662b2c57d3beaa1b5e51c134c25bedac169ca4999196c4`. All nine checks passed using existing client configuration. No registry or client configuration mutation. Tech: 5 results/2978 ms; image: 3/1428 ms; video: 3/2297 ms; lookup: ambiguous with 2 attributed evidence items/6432 ms; fetch: HTTP 200/5009 ms; synthetic PDF: 1 page; private/Tor blocked immediately; unsafe image URL denied/5115 ms. The summary does not attribute image results to engines.
+
+Remaining: existing registry tool update at exact reviewed source, actual chat and attachment acceptance, authenticated family browser review, fresh fixed public CSE/thumbnail observations, live Lens and external profile gates. HTTP thumbnail route remains off; no C009/C010 advancement. No secrets, raw provider responses or user queries retained here.
