@@ -33,6 +33,8 @@ class Host:
         self.running=True
         self.extra_listener=False
         self.events=[]
+        self.lock_held=False
+        self.locked_verifications=0
         self.acceptance=self.root/"acceptance"
         self.acceptance.mkdir()
         state=self.root/"standard"
@@ -57,7 +59,8 @@ class Host:
         receipt.write_bytes(op.p.canonical({"revision":OLD_EVIDENCE,"status":"lookup_runtime_ready_native_update_pending","checks":{"local":True},"tls_checks":{"tls":True}}))
         self.heads={op.p.LOCAL:OLD_EVIDENCE,op.p.REMOTE:OLD_TRANSPORT,op.m.C005:C005}
         self.c=SimpleNamespace(base=SimpleNamespace(STATE=state,inspect_core=self.inspect_core,compose=self.compose),
-                               lock=contextlib.nullcontext,guard_exists=lambda:False)
+                               lock=self.lock,guard_exists=lambda:False,
+                               verify=self.verify_locked,__file__=str(op.m.C005/"scripts/c005.py"))
         self.gateway=LocalGateway(lambda row:{"status":"unavailable","error":"unexpected_backend"})
         atomic=op.p.atomic
         def atomic_fixture(path,data,**kw):
@@ -78,7 +81,7 @@ class Host:
         self.patch(op.batch.operator,"trusted",trusted)
         self.patch(op.remote.inspect,"read",op.p.read_regular)
         self.patch(op.m,"revisions",lambda revision:None)
-        self.patch(op.m,"verified_c005",lambda revision:None)
+        self.patch(op.m,"verified_c005",self.verify_external)
         self.patch(op.batch,"trusted_candidate",lambda revision:self.c)
         self.patch(op.m,"git",self.git)
         self.patch(op.m,"command",lambda *a,**kw:SimpleNamespace(returncode=0,stdout=b""))
@@ -107,6 +110,26 @@ class Host:
         self.patch(op,"static_gate",self.static_gate)
         self.patch(op.m,"operator_gate",lambda report:report.update(operator_preflight_exit=0))
         self.patch(op.m,"live_probe",lambda revision,report:report["checks"].update(existing_acceptance=True))
+    @contextlib.contextmanager
+    def lock(self):
+        if self.lock_held:
+            raise RuntimeError("fixture_nested_operator_lock")
+        self.lock_held=True
+        try:
+            yield
+        finally:
+            self.lock_held=False
+    def verify_locked(self):
+        if not self.lock_held:
+            raise RuntimeError("fixture_lock_required")
+        self.locked_verifications+=1
+        print(json.dumps({"acceptance_revision":C005,"status":"local_fetch_ready_external_gates_pending"}))
+        return 0
+    def verify_external(self,revision):
+        if self.lock_held:
+            raise RuntimeError("fixture_nested_operator_lock")
+        if revision!=C005:
+            raise RuntimeError("fixture_c005_revision")
     def patch(self,obj,name,value):
         self.stack.enter_context(patch.object(obj,name,value))
     def git(self,path,*args):
@@ -175,6 +198,7 @@ class ProductTransactionTests(unittest.TestCase):
             report=host.run("apply")
             self.assertEqual(report["status"],"product_runtime_ready_native_and_browser_review_pending",report)
             self.assertEqual(host.current(),host.after)
+            self.assertEqual(host.locked_verifications,1)
             self.assertTrue(all(report["checks"].values()))
             directory=op.state_dir(REV)
             self.assertTrue((directory/"result.json").is_file())

@@ -6,6 +6,8 @@ Quiesce normal users during the maintenance window. No credentials in
 receipts, no automatic provider uploads, no automatic clearing of faults.
 """
 import argparse
+import contextlib
+import io
 import fcntl
 import json
 import os
@@ -57,8 +59,24 @@ def invariants(c):
 def verify_fixed(c,expected):
     p.require(not invariant_changes(expected,invariants(c),expected["settings"],expected["ingress"]),"runtime_invariant_drift")
     p.clean_repo(m.C005,C005)
-    m.verified_c005(C005)
+    verify_c005_locked(c)
     p.idle(c)
+
+def verify_c005_locked(c):
+    # The caller already holds the exact accepted C005 operator lock.
+    # c005.py's CLI also acquires that non-reentrant flock, so spawning
+    # its verify action here would always fail before reaching verify().
+    # Run the identical trusted verification function in this process;
+    # outside the lock we still use the existing independent CLI check.
+    p.require(Path(c.__file__).resolve()==m.C005/"scripts/c005.py","c005_module_path")
+    output=io.StringIO()
+    with contextlib.redirect_stdout(output):
+        code=c.verify()
+    raw=output.getvalue()
+    p.require(code==0 and 1<=len(raw)<=65536,"c005_verification")
+    result=json.loads(raw)
+    p.require(isinstance(result,dict) and result.get("acceptance_revision")==C005
+              and result.get("status")=="local_fetch_ready_external_gates_pending","c005_verification")
 
 def quiescent(c):
     p.idle(c)
