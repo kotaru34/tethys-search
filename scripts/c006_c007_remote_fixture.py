@@ -151,6 +151,7 @@ def main():
             code,body,csp,cache=family_call("/reverse-image")
             checks["family_visual_page"]=code==200 and b"Reverse image search" in body and "img-src 'none'" in csp and cache=="no-store"
             checks["family_visual_assets"]=all(family_call(p)[0]==200 for p in ("/reverse-image.js","/reverse-image.css"))
+            checks["native_proxy_paths_denied"]=all(family_call(p)[0]==404 for p in ("/image","/image?url=fixture&h=fixture","/image_proxy","/favicon_proxy","/stats/errors","/metrics"))
             visual={"action":"url_grant","session":"a"*32,"request":{"profile":"standard","mode":"visual_similarity","providers":["yandex_cbir"],"url":"https://example.org/image.jpg"}}
             checks["family_cross_origin_denied"]=family_call("/reverse-image/consent",row=visual,origin="https://evil.example.org")[0]==403
             checks["family_missing_origin_denied"]=family_call("/reverse-image/consent",row=visual,origin=None)[0]==403

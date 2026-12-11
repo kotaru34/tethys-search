@@ -60,12 +60,14 @@ def extend_config(current,expected,host):
 # Optional product extension: never changes the existing AI renderer.
 FAMILY_ROOT="/opt/tethys-search-transport/deploy/family-visual"
 FAMILY_ANCHOR="        location / {\n            proxy_pass http://127.0.0.1:8080;\n        }\n"
+OLD_PROXY_DENIAL="location ~ ^/(image_proxy|favicon_proxy|stats|metrics)(/|$)"
+PROXY_DENIAL="location ~ ^/(image|image_proxy|favicon_proxy|stats|metrics)(/|$)"
 
 def family_visual_config(current,expected,family):
     """Extend only the exact accepted ingress bytes; preserve AI and ACLs."""
     import re
     from .family_visual import FAMILY_PATHS
-    if not isinstance(current,str) or current!=expected or current.count(FAMILY_ANCHOR)!=1 or "location = /reverse-image" in current:
+    if not isinstance(current,str) or current!=expected or current.count(FAMILY_ANCHOR)!=1 or current.count(OLD_PROXY_DENIAL)!=1 or "location = /reverse-image" in current:
         raise ValueError("family_config_drift")
     if not isinstance(family,str) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?",family) or "." not in family or f"server_name {family};" not in current:
         raise ValueError("family_hostname")
@@ -115,4 +117,4 @@ def family_visual_config(current,expected,family):
             proxy_pass http://unix:{RUN}/{role}.sock:;
 {headers}        }}
 """)
-    return current.replace(FAMILY_ANCHOR,"".join(blocks)+FAMILY_ANCHOR,1)
+    return current.replace(OLD_PROXY_DENIAL,PROXY_DENIAL,1).replace(FAMILY_ANCHOR,"".join(blocks)+FAMILY_ANCHOR,1)

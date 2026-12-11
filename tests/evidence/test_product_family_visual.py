@@ -29,6 +29,7 @@ class BrowserVisualTests(unittest.TestCase):
         self.assertTrue(candidate.endswith(accepted.split(FAMILY_ANCHOR,1)[1]))
         self.assertIn('if ($http_origin != "https://family.example.org")',candidate)
         self.assertIn("proxy_set_header X-Tethys-Family-User $remote_user;",candidate)
+        self.assertIn("location ~ ^/(image|image_proxy|favicon_proxy|stats|metrics)(/|$)",candidate)
         self.assertEqual(candidate.count("listen "),accepted.count("listen "))
         self.assertEqual(candidate.count("auth_basic_user_file "),accepted.count("auth_basic_user_file "))
         with self.assertRaises(ValueError):
