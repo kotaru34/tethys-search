@@ -8,7 +8,7 @@ RESOURCE_TYPES=frozenset(("document","stylesheet","image","media","font","script
 PROXY_PATHS=frozenset(("/image","/image_proxy","/favicon_proxy"))
 
 def origin(value):
-    if not isinstance(value,str) or len(value)>2048:
+    if not isinstance(value,str) or len(value)>16384:
         raise ValueError("invalid_origin")
     p=urlsplit(value)
     if p.scheme not in ("http","https") or not p.hostname or p.username is not None or p.password is not None:
@@ -31,6 +31,8 @@ def classify_url(value,base):
         return "invalid"
 
 def audit_har(payload,expected_origin):
+    if not isinstance(expected_origin,str) or len(expected_origin)>2048:
+        raise ValueError("invalid_origin")
     base=origin(expected_origin)
     p=urlsplit(expected_origin)
     if p.path not in ("","/") or p.query or p.fragment:

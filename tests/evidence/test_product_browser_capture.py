@@ -55,3 +55,9 @@ class BrowserCaptureTests(unittest.TestCase):
         self.assertEqual(report["entries_examined"],0)
         self.assertEqual(report["same_origin_entries_observed"],0)
         self.assertNotIn("passed",report)
+
+    def test_long_query_does_not_change_origin_classification(self):
+        row=entry("https://family.example.org/image?url="+"a"*4000)
+        report=audit_har({"log":{"entries":[row]}},"https://family.example.org")
+        self.assertEqual(report["counts"],{"same_origin":1})
+        self.assertEqual(report["native_proxy_statuses"],{"success":1})

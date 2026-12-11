@@ -6,6 +6,7 @@ on:
       - 'deploy/family-visual/**'
       - 'tests/browser/**'
       - 'src/tethys_remote/ingress.py'
+      - 'src/tethys_quality/browser_capture.py'
       - '.github/workflows/family-browser.yml'
   workflow_dispatch:
   workflow_call:

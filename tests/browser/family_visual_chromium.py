@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright,expect
@@ -16,6 +17,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(ROOT/"src"),str(ROOT/"scripts")]
 import c003_config
 from tethys_remote.ingress import extend_config,family_visual_config
+from tethys_quality.browser_capture import audit_har,MAX_HAR
 
 ORIGIN="https://family.example.test"
 ASSETS=ROOT/"deploy/family-visual"
@@ -80,9 +82,11 @@ def main():
         else:
             response(route,400,{"status":"invalid_request"})
     checks={}
-    with sync_playwright() as pw:
+    with tempfile.TemporaryDirectory(prefix="family-har-") as tmp,sync_playwright() as pw:
+        har=Path(tmp)/"synthetic.har"
         browser=pw.chromium.launch(headless=True)
-        context=browser.new_context(service_workers="block",viewport={"width":1000,"height":800})
+        context=browser.new_context(service_workers="block",viewport={"width":1000,"height":800},
+                                    record_har_path=str(har),record_har_content="omit")
         context.route("**/*",intercept)
         page=context.new_page()
         page.on("pageerror",lambda e:page_errors.append(str(e)))
@@ -142,6 +146,14 @@ def main():
         finally:
             context.close()
             browser.close()
+        assert 1<=har.stat().st_size<=MAX_HAR
+        audit=audit_har(json.loads(har.read_bytes()),ORIGIN)
+        assert audit["complete_within_entry_budget"]
+        assert audit["same_origin_entries_observed"]>=10,audit
+        assert audit["external_or_non_http_entries_observed"]==0,audit
+        assert audit["http_status_classes"].get("http_error",0)>=1,audit
+        checks["actual_har_aggregate"]=True
+        print(json.dumps({"synthetic_browser_capture":audit},sort_keys=True),flush=True)
     print(json.dumps({"status":"passed","checks":checks,"scope":"real Chromium with synthetic intercepted origin; no provider traffic or live browser claim"},sort_keys=True),flush=True)
 
 if __name__=="__main__":
