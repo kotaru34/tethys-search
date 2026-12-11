@@ -41,7 +41,11 @@ def paths(c):
             "local_manifest":p.MANIFEST,"ingress":remote.NGINX,"remote_manifest":remote.MANIFEST}
 
 def read_files(c):
-    return {k:remote.inspect.read(v,65536) for k,v in paths(c).items()}
+    # The pinned SearXNG entrypoint can change the owner of its mounted
+    # settings. Reuse the accepted Q17 settings reader; other files must
+    # still pass the root-owned manifest reader. No ownership changes.
+    return {k:(p.read_regular(v,65536) if k=="settings" else remote.inspect.read(v,65536))
+            for k,v in paths(c).items()}
 
 def baseline():
     values,old_c003,old_remote=remote.baseline()
@@ -166,10 +170,28 @@ def asset_access():
         p.require(asset.stat().st_size<=65536,"family_asset_budget")
         p.require(m.command("/usr/sbin/runuser","-u","www-data","--","/usr/bin/test","-r",str(asset),timeout=10,check=False).returncode==0,"family_asset_unreadable")
 
-def install_files(c,data):
+def core_settings_gate(data,*,old=False):
+    # The core bind-mount is a directory. Verify the *running* container
+    # loaded the new settings, not merely that the host file was replaced.
+    from tethys_quality.policy import extended_memberships,EXTENDED_POOLS
+    status,mime,body=batch.baseline_request("/",timeout=10)
+    p.require(status==200 and mime=="text/html" and b"Tethys Search" in body,"core_html_gate")
+    p.require((b'href="/reverse-image"' in body)!=old,"core_footer_gate")
+    status,mime,raw=batch.baseline_request("/config",timeout=10)
+    p.require(status==200 and mime=="application/json","core_config_gate")
+    config=json.loads(raw)
+    p.require(extended_memberships(config)=={k:sorted(v) for k,v in EXTENDED_POOLS.items()},"core_category_gate")
+    from tethys_quality.policy import installed_video_pool
+    expected=set(installed_video_pool(json.loads(data["settings"])))
+    rows=config.get("engines",[])
+    active={row.get("name") for row in rows if isinstance(row,dict) and row.get("enabled") is True}
+    p.require(expected<=active,"core_video_gate")
+
+def install_files(c,data,*,old=False):
     for k,path in paths(c).items():
         p.atomic(path,data[k])
     p.restart_core(c)
+    core_settings_gate(data,old=old)
     remote.reload_nginx()
 
 def verify_installed(c,revision,values,old_c003,data,meta,*,old=False):
@@ -184,6 +206,7 @@ def verify_installed(c,revision,values,old_c003,data,meta,*,old=False):
     p.require(not invariant_changes(meta["invariants"],invariants(c),p.sha(data["settings"]),p.sha(data["ingress"])),"unrelated_runtime_changed")
     m.verified_c005(C005)
     p.idle(c)
+    core_settings_gate(data,old=old)
 
 def local_visual_gate(report):
     # No image or provider request. Check actual grant admission and ownership
@@ -249,8 +272,24 @@ def restore(c,revision,directory,report):
         p.require(head in (prior,revision),"unrelated_revision")
         p.clean_repo(path,head)
     validate_known_state(read_files(c),before,after)
-    now=invariants(c)
-    p.require(not invariant_changes(meta["invariants"],now,now["settings"],now["ingress"]),"unrelated_runtime_changed")
+    # A bad new setting may prevent the core from becoming ready. Check
+    # the exact retained container identity even when stopped, and permit
+    # only loss of its existing loopback listener. No unrelated drift.
+    expected=meta["invariants"]
+    ids=c.base.compose("ps","-a","-q","core").splitlines()
+    p.require(ids==[expected["core"]],"rollback_core_identity_changed")
+    now={"settings":p.sha(p.read_regular(paths(c)["settings"])),
+         "secret":p.sha(p.read_regular(c.base.STATE/"secret.env")),
+         "ingress":p.sha(p.read_regular(remote.NGINX)),
+         "core":ids[0],"tcp":batch.listeners(),"firewall":p.sha(remote.firewall_snapshot())}
+    want=expected|{"settings":now["settings"],"ingress":now["ingress"]}
+    if now["tcp"]!=want["tcp"]:
+        from collections import Counter
+        missing=Counter(want["tcp"])-Counter(now["tcp"])
+        added=Counter(now["tcp"])-Counter(want["tcp"])
+        p.require(not added and missing==Counter({"127.0.0.1:8080":1}),"rollback_listener_drift")
+        want["tcp"]=now["tcp"]
+    p.require(now==want,"unrelated_runtime_changed")
     p.clean_repo(m.C005,C005)
     freeze(c)
     with c.lock():
@@ -260,7 +299,7 @@ def restore(c,revision,directory,report):
         p.checkout(p.REMOTE,OLD_TRANSPORT)
         p.require(all(p.import_check(p.LOCAL).values()),"rollback_import_failed")
         import_remote()
-        install_files(c,before)
+        install_files(c,before,old=True)
     m.operator_gate({})
     resume(c)
     # Separate rollback checks from any failed candidate checks.
@@ -289,6 +328,7 @@ def run(action,revision,report):
             values,old_c003,_=baseline()
             meta,before,after=load(directory,revision,values,old_c003)
             verify_installed(c,revision,values,old_c003,after,meta)
+            core_settings_gate(after)
             static_gate(values,report)
             report["status"]="verified"
         else:
@@ -331,6 +371,7 @@ def run(action,revision,report):
             m.live_probe(revision,report)
             stage="postflight"
             report["checks"]["remote_isolation"]=remote.services_ok()
+            report["checks"]["core_loaded_product_settings"]=True
             report["checks"]["no_guard_fault"]=not c.guard_exists() and not os.path.lexists(p.FAULT)
             p.require(all(report["checks"].values()),"product_acceptance_failed")
             verify_installed(c,revision,values,old_c003,after,meta)

@@ -38,3 +38,27 @@ class ProductOperatorTests(unittest.TestCase):
             op.resume(c)
         local.assert_called_once_with()
         system.assert_called_once_with("start",*op.remote.SOCKETS)
+
+    def test_running_core_footer_is_verified_not_just_host_settings(self):
+        from tethys_quality.policy import family_visual_settings,EXTENDED_POOLS,installed_video_pool
+        cfg=family_visual_settings(["sepiasearch"])
+        data={"settings":op.p.canonical(cfg)}
+        active=set(installed_video_pool(cfg))
+        rows=[{"name":name,"enabled":True} for name in active]
+        responses=[(200,"text/html",b'Tethys Search <a href="/reverse-image">Visual</a>'),
+                   (200,"application/json",json.dumps({"engines":rows}).encode())]
+        with patch.object(op.batch,"baseline_request",side_effect=responses),patch("tethys_quality.policy.extended_memberships",return_value={k:sorted(v) for k,v in EXTENDED_POOLS.items()}):
+            op.core_settings_gate(data)
+        with patch.object(op.batch,"baseline_request",return_value=(200,"text/html",b"Tethys Search")):
+            with self.assertRaisesRegex(RuntimeError,"core_footer_gate"):
+                op.core_settings_gate(data)
+
+    def test_install_checks_live_core_before_nginx_reload(self):
+        c=Mock()
+        from unittest.mock import call
+        with patch.object(op,"paths",return_value={"settings":Path("/fixture/settings")}),patch.object(op.p,"atomic"),patch.object(op.p,"restart_core") as restart,patch.object(op,"core_settings_gate",side_effect=RuntimeError("core_footer_gate")) as gate,patch.object(op.remote,"reload_nginx") as reload:
+            with self.assertRaisesRegex(RuntimeError,"core_footer_gate"):
+                op.install_files(c,{"settings":b"fixture"})
+            restart.assert_called_once_with(c)
+            gate.assert_called_once_with({"settings":b"fixture"},old=False)
+            reload.assert_not_called()
