@@ -50,7 +50,7 @@ def thumbnail_target(raw):
                     if not re.fullmatch(r"[1-4](?:\.[0-9]{1,2})?",v):
                         deny("bing_display_value")
                 elif not re.fullmatch(r"[0-9]{1,4}",v) or int(v)>4096:
-                    raise ValueError("thumbnail_url")
+                    deny("bing_display_value")
             return t.url,"bing_cdn"
         if GOOGLE.fullmatch(t.host) and p.path=="/images":
             if not set(fields)<={"q","usqp"}:

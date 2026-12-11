@@ -108,7 +108,7 @@ def raster_probe(operator,url,clock):
             if isinstance(data,str) and 1<=len(data)<=4*((MAX_JPEG+2)//3):
                 try:
                     raw=base64.b64decode(data,validate=True)
-                    if 1<=len(raw)<=MAX_JPEG and r.get("bytes")==len(raw) and r.get("mime")=="image/jpeg" and raw.startswith(b"\\xff\\xd8") and raw.endswith(b"\\xff\\xd9"):
+                    if 1<=len(raw)<=MAX_JPEG and r.get("bytes")==len(raw) and r.get("mime")=="image/jpeg" and raw.startswith(b"\xff\xd8") and raw.endswith(b"\xff\xd9"):
                         thumb.update(status="ok",bytes=len(raw),mime="image/jpeg")
                         ttl=r.get("cache_ttl_seconds")
                         if type(ttl) is int and 0<=ttl<=60:
