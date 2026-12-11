@@ -89,6 +89,8 @@ def render_signed_thumbnail(query,secret,network,offline):
         jpeg=base64.b64decode(encoded,validate=True)
         if not 1<=len(jpeg)<=MAX_JPEG or not jpeg.startswith(b"\xff\xd8") or not jpeg.endswith(b"\xff\xd9"):
             return {"status":"unavailable","error":"thumbnail_normalization"}
-        return {"status":"ok","mime":"image/jpeg","data":jpeg,"bytes":len(jpeg)}
+        ttl=fetched.get("cache_ttl_seconds",0)
+        return {"status":"ok","mime":"image/jpeg","data":jpeg,"bytes":len(jpeg),
+                "cache_ttl_seconds":min(60,max(0,ttl)) if type(ttl) is int else 0}
     except (OSError,ValueError,TypeError,KeyError,RecursionError):
         return {"status":"unavailable","error":"thumbnail_failed"}

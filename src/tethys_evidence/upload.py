@@ -173,7 +173,8 @@ def fetch_public_image(row,transport):
     if mime not in ("image/jpeg","image/png","image/webp"):
         return {"status":"unavailable","error":"image_content_type","http_status":reply.status}
     return {"status":"ok","data_b64":base64.b64encode(reply.body).decode("ascii"),
-            "mime":mime,"bytes":len(reply.body),"http_status":reply.status}
+            "mime":mime,"bytes":len(reply.body),"http_status":reply.status,
+            "cache_ttl_seconds":min(120,max(0,reply.cache_ttl)) if type(getattr(reply,"cache_ttl",None)) is int else 0}
 
 def main():
     # Trusted operator supplies only C005-derived network configuration.
