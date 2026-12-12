@@ -39,3 +39,12 @@ class LensSchemaTest(unittest.TestCase):
         p=parse_page(b'<div class="vEWxFf RCxtQc my5z3d"><div class="vEWxFf RCxtQc my5z3d"></div><a class="LBcIee" href="https://example.com/inside"><span class="Yt787">Inside</span></a></div><a class="LBcIee" href="https://example.com/outside"><span class="Yt787">Outside</span></a>',diag)
         self.assertEqual(len(p.rows),1)
         self.assertEqual(diag["outside_cards"],1)
+
+    def test_void_element_cannot_open_result_card_scope(self):
+        from tethys_evidence.lens import normalize
+        from tethys_search.fetch_policy import FetchError
+        raw=b'<img class="vEWxFf RCxtQc my5z3d YxbOwd"><a class="LBcIee" href="https://example.com/stray"><span class="Yt787">Not a result</span></a><a class="ngTNl" href="https://example.com/stray2"><span class="ZhosBf">Stray</span></a>'
+        p=parse_page(raw)
+        self.assertFalse(p.rows)
+        with self.assertRaises(FetchError):
+            normalize(p,"visual_similarity",True)

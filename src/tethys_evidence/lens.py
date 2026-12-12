@@ -83,7 +83,7 @@ class LensParser(HTMLParser):
         cls=set((attrs.get("class") or "").split())
         if len(self.stack)>256:
             raise FetchError("visual_schema_changed")
-        if {"vEWxFf","RCxtQc","my5z3d"}<=cls:
+        if tag not in VOID and {"vEWxFf","RCxtQc","my5z3d"}<=cls:
             self.visual_containers+=1
             self.visual_depths.append(len(self.stack))
         if tag=="a" and "Kg0xqe" in cls:
@@ -98,7 +98,7 @@ class LensParser(HTMLParser):
                 self.flags.add("consent")
             if "accounts.google" in action:
                 self.flags.add("login")
-        if "YxbOwd" in cls and self.exact_card is None:
+        if tag not in VOID and "YxbOwd" in cls and self.exact_card is None:
             self.exact_card={"depth":len(self.stack),"href":None,"title":[]}
         if self.exact_card is not None and "ZhosBf" in cls:
             self.exact_title_depth=len(self.stack)
@@ -113,7 +113,7 @@ class LensParser(HTMLParser):
                             self.tabs.setdefault(tab[0],href)
                 except ValueError:
                     pass
-            if "ngTNl" in cls and self.exact_card is not None:
+            if "ngTNl" in cls and "Kg0xqe" not in cls and self.exact_card is not None:
                 self.known_cards+=1
                 if self.exact_card["href"] is None:
                     self.exact_card["href"]=href

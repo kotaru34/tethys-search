@@ -563,12 +563,19 @@ def merge_visual(results,mode,hint="",max_results=10):
         obj["evidence"]=[{"provider":p,**e} for p,e in sorted(obj["evidence"].items())]
     # Do not let a text match outrank a provider-linked visual page even
     # if the text match has a much better provider rank or exact hint.
-    ranked=sorted(candidates.values(),key=lambda x:(x["association_quality"]=="title_only_association",-x["rank_score"],x["source_url"]))[:max_results]
-    weak_only=bool(ranked) and all(x["association_quality"]=="title_only_association" for x in ranked)
+    ordered=sorted(candidates.values(),key=lambda x:(x["association_quality"]=="title_only_association",-x["rank_score"],x["source_url"]))
+    strong=[x for x in ordered if x["association_quality"]!="title_only_association"]
+    weak=[x for x in ordered if x["association_quality"]=="title_only_association"]
+    # Keep contextual leads out of the rerankable primary result list when
+    # stronger references exist; the existing native client preserves
+    # unknown top-level fields. The combined result budget is unchanged.
+    ranked=(strong or weak)[:max_results]
+    contextual=weak[:max(0,min(3,max_results-len(ranked)))] if strong else []
+    weak_only=bool(ranked) and not strong
     failed=any(x.get("status") not in ("ok","no_results") for x in statuses)
     source_rows=sorted(sources.values(),key=lambda x:(x["provider_rank"],x["source_url"]))[:max_results]
     hint_rows=sorted(hints.values(),key=lambda x:(x["provider_rank"],x["provider"],x["title"]))[:max_results]
     status=("partial" if failed or weak_only else "ok") if ranked else ("partial" if source_rows or hint_rows else ("unavailable" if failed or not statuses else "no_results"))
     return {"status":status,"mode":mode,"matches":ranked,"source_evidence":source_rows,"image_hints":hint_rows,
             "providers":statuses,"identity_verified":False,"score_semantics":"rank_heuristic_not_probability",
-            "title_only_association_count":sum(x["association_quality"]=="title_only_association" for x in ranked)}
+            "title_only_association_count":sum(x["association_quality"]=="title_only_association" for x in ranked)+len(contextual)}|({"contextual_leads":contextual} if contextual else {})

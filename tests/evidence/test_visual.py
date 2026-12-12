@@ -368,7 +368,8 @@ class AssociationQualityTests(unittest.TestCase):
         result=merge_visual([raw],"visual_similarity",title,2)
         self.assertEqual(result["matches"][0]["source_url"],"https://source.example.com/image-page")
         self.assertEqual(result["matches"][0]["association_quality"],"provider_page_reference")
-        self.assertEqual(result["matches"][1]["association_quality"],"title_only_association")
+        self.assertEqual(len(result["matches"]),1)
+        self.assertEqual(result["contextual_leads"][0]["association_quality"],"title_only_association")
         self.assertEqual(result["title_only_association_count"],1)
         self.assertFalse(any(x["identity_verified"] for x in result["matches"]))
 
@@ -403,3 +404,13 @@ class AssociationQualityTests(unittest.TestCase):
     def test_yandex_market_source_not_rejected_as_wrapper(self):
         raw=yandex_results(page({"cbirMarketProducts":{"products":[{"url":"https://market.yandex.ru/product--fixture/123","title":"Fixture"}]}}),"product")
         self.assertEqual(raw["matches"][0]["source_url"],"https://market.yandex.ru/product--fixture/123")
+
+    def test_existing_native_compactor_does_not_promote_contextual_lead(self):
+        from tethys_remote.quality import compact
+        title="Python programming language tutorial"
+        raw=yandex_results(page({"cbirSimilar":{"thumbs":[{"title":title},{"title":"Another image","pageUrl":"https://source.example.com/image"}]},
+                                  "cbirSites":{"sites":[{"url":"https://source.example.com/tutorial","title":title}]}}),"visual_similarity")
+        result=merge_visual([raw],"visual_similarity",title,3)|{"result_kind":"visual_references"}
+        out=compact(result,{"operation":"reverse_image","mode":"visual_similarity","hint":title},3)
+        self.assertEqual(out["contextual_leads"][0]["source_url"],"https://source.example.com/tutorial")
+        self.assertNotIn("https://source.example.com/tutorial",[x["source_url"] for x in out["matches"]])
