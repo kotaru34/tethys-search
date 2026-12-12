@@ -25,3 +25,5 @@ Extended C009 workload/recovery candidate requires fresh exact gate; pure tests 
 C004 current profile review candidate: pure route, scoped nft inventory/counter normalization, search/onion evidence and phase classifier tests. Exact acceptance CI required; no live profile, external router or packet acceptance in CI.
 
 C004 diagnostic follow-up: exact gate covers closed reason classification, subprocess failure vs network failure, IP validation, SOCKS/TLS distinction and RFC control semantics. No live evidence until operator runs it.
+
+Versioned Python path matching corrected to use a literal dot; require the full gate on the corrected commit.

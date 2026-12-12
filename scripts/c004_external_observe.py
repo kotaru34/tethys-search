@@ -88,7 +88,7 @@ def container_diagnostic(c,name,expected,role,*,control=False):
         if not 1<=len(probe.stdout)<=256:
             return finish("probe_unavailable","interpreter_output")
         interpreter=probe.stdout.decode("ascii").strip()
-        if not re.fullmatch(r"/(?:[A-Za-z0-9_.-]+/)*python(?:3(?:\\.[0-9]+)?)?",interpreter) or ".." in interpreter.split("/"):
+        if not re.fullmatch(r"/(?:[A-Za-z0-9_.-]+/)*python(?:3(?:\.[0-9]+)?)?",interpreter) or ".." in interpreter.split("/"):
             return finish("probe_unavailable","interpreter_path_rejected")
         stage="container_exec"
         r=rt.call("docker","exec",name,interpreter,"-B","-c",RFC_PROBE if control else EXIT_PROBE,timeout=20,check=False)
