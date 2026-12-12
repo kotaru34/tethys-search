@@ -11,7 +11,7 @@ from .policy import language,query_text,repo_name
 from .measure import normalize
 from .rank import compact_rows
 from .profile_relevance import screen
-from .profile_engines import EXTRA_POOLS, EXTRA_ENGINES, configured_engines
+from .profile_engines import EXTRA_POOLS, EXTRA_ENGINES, IMAGE_POOL, configured_engines
 from tethys_remote.profile_catalog import profile_category_allowed
 
 PROFILES=("private","tor")
@@ -23,7 +23,7 @@ POOLS={
     "science":("arxiv",),
     "news":("bing news",),
     "community":("hackernews",),
-    "image":("bing images",),
+    "image":IMAGE_POOL,
     "onion":("ahmia",),
 }|EXTRA_POOLS
 VIDEO_SCOPES={"all":POOLS["video"],"youtube":("youtube",),"federated":("sepiasearch",)}

@@ -36,6 +36,18 @@ class MediaTests(unittest.TestCase):
             self.assertEqual(out["results"][0]["image_url"],"https://example.org/i.png")
             self.assertEqual(out["results"][0]["profile"],role)
             request.assert_called_once()
+    def test_independent_image_provider_partial_results(self):
+        for role in ("private","tor"):
+            data={"results":[hit("wikicommons.images","https://commons.wikimedia.org/wiki/File:Mountain.jpg",
+                                 img_src="https://upload.wikimedia.org/wikipedia/commons/a/a1/Mountain.jpg")],
+                  "unresponsive_engines":[["bing images","access denied"]]}
+            request=Mock(return_value=(200,"application/json",json.dumps(data).encode()))
+            out=execute(row(profile=role),request,admitted=(role,))
+            self.assertEqual(out["status"],"partial")
+            self.assertEqual(out["results"][0]["engines"],["wikicommons.images"])
+            self.assertEqual(out["results"][0]["profile"],role)
+            self.assertEqual(request.call_args.args[1]["engines"],"bing images,wikicommons.images")
+            request.assert_called_once()
     def test_video_scope_and_provenance(self):
         for role in ("private","tor"):
             req=Mock(return_value=reply(hit("sepiasearch","https://example.org/watch/a",length="03:10"),

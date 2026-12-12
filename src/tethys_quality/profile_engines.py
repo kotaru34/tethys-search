@@ -6,7 +6,8 @@ an operator-controlled worker lifecycle.
 """
 EXTRA_POOLS={"video":("bing videos","youtube","sepiasearch"),
              "packages":("npm","crates.io","docker hub","packagist")}
-EXTRA_ENGINES=tuple(e for pool in EXTRA_POOLS.values() for e in pool)
+IMAGE_POOL=("bing images","wikicommons.images")
+EXTRA_ENGINES=tuple(e for pool in EXTRA_POOLS.values() for e in pool)+("wikicommons.images",)
 LEGACY=("bing","brave","duckduckgo","wikipedia","wikidata","github","arxiv",
         "bing images","bing news","hackernews")
 

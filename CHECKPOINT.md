@@ -1,3 +1,9 @@
+# C004 — expanded worker lifecycle candidate
+
+Operator accepted native 0.7.0 formatting: registry 9d06e23 reported valid syntax, same AST, active tool, matching version and stored spec. No further registry work requested. Current Search db0ed9f. Candidate expands both C004 worker settings with the seven previously reviewed video/package engines plus wikicommons.images; image pool Bing + Commons. Wikimedia upstream source uses unauthenticated MediaWiki API; Openverse upstream notes poor availability and is deferred. New operator migration verifies accepted fetch receipt, preserves settings outside both C004 workers, stops/restarts the existing C004 supervisor locally, compares scoped nft/routes/address semantics and runtime hashes, verifies exits and actual /config membership, then rebinds the gateway seal with unchanged C005 pin. Six bounded provider probes are reported independently of provider availability; exact release CI and live worker migration pending. Rollback restores old settings and source with a fresh seal, since worker identities change. No further Core import needed for this server-only package.
+
+## Prior checkpoint
+
 # C009 — registered 0.7.0 version confirmed; source comparison pending
 
 Operator follow-up registry receipt: active and stored spec true, version_0_7_0 now true, exact and normalized source still false. The specific difference is unknown. Added optional read-only --diagnose comparison with expected generated source inside Core; bounded output gives hashes, counts, line coordinates, whitespace and AST comparison flags. AST equivalence is diagnostic only; existing exact-source acceptance unchanged. Generated tool source remains the accepted 0.7.0 artifact. Search runtime unchanged.

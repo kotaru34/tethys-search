@@ -59,3 +59,5 @@ C005 fetch migration candidate: prior five layers passed, evidence contract corr
 C005 revised onion acceptance: prior exact CI passed and live RFC retrieval succeeded in both profiles, root onion HTTP 200 but no text. Distinguish origin/HTTP observation from content evidence; require actual content from Tor home auto or official Debian page. Tests cover empty HTTP 200, wrong origin/profile/marker and access interstitial. Exact release gate before retry.
 
 Core smoke revision records accepted live db0ed9f fetch/Ahmia receipt, replaces failed Debian fixture with successful Tor Project auto extraction, requires Ahmia v3 result provenance, and distinguishes media-provider review. Generated native source unchanged. Exact release gate required for this test revision.
+
+C004 expanded worker lifecycle candidate adds Commons to both image pools, existing seven video/package engines, private isolated pinned-image boot and both upstream merge fixtures, pure rebind/rollback and stable network comparisons. Guest service restart and provider observation remain necessary.

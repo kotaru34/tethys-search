@@ -1,6 +1,6 @@
 # Tethys Search
 
-**Current focus:** [Profile fetch](docs/c005-profile-fetch.md) and [profile parity](docs/c004-profile-parity.md). Live Search db0ed9f accepted for Private/Tor fetch and Ahmia; native 0.7.0 Core smoke passed with Tor image review; stored registry source still mismatched. See CHECKPOINT.md for exact evidence.
+**Current focus:** [Profile fetch](docs/c005-profile-fetch.md) and [profile parity](docs/c004-profile-parity.md). Live Search db0ed9f accepted for Private/Tor fetch and Ahmia; native 0.7.0 Core smoke passed with Tor image review; registered 0.7.0 has equivalent Python AST after editor formatting; C004 engine expansion candidate. See CHECKPOINT.md for exact evidence.
 
 **Isolated C006/C007 quality candidate:** [quality batch](docs/c006-c007-quality-batch.md), [live C008 evidence](docs/acceptance/C008Product.md). Based directly on the deployed product pin 95de012; no later thumbnail changes. Native URL chat works after the 0.1.0→0.5.0 correction. Quality code deployed at ef8e35e per the operator receipt; see CHECKPOINT.md.
 
