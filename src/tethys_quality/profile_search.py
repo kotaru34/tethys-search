@@ -129,6 +129,10 @@ def execute_lookup(row,request,*,admitted=(),fetch_document=None):
     fetch_top=row.get("fetch_top",0)
     if fetch_top and fetch_document is None:
         return error(profile,"unsupported","profile_lookup_fetch_unavailable")
+    if fetch_top:
+        from tethys_evidence.lookup import tokens
+        if not tokens(q):
+            return error(profile,"invalid_request","empty_query_terms")
     from .quick import summarize
     start=time.monotonic()
     raw=execute(search,request,admitted=admitted)

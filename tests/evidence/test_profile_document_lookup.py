@@ -49,6 +49,22 @@ class DocumentLookupTests(unittest.TestCase):
         self.assertEqual(r["fetch_attempted"],1)
         self.assertIn("lookup_time_budget",r["fetch_errors"])
         self.assertEqual(r["status"],"partial")
+    def test_unusable_url_and_empty_terms_are_bounded(self):
+        import json
+        req=Mock(return_value=response())
+        doc=Mock()
+        r=execute_lookup(row(query="the",fetch_top=1),req,admitted=("tor",),fetch_document=doc)
+        self.assertEqual(r["status"],"invalid_request")
+        req.assert_not_called()
+        doc.assert_not_called()
+        code,mime,raw=response()
+        payload=json.loads(raw)
+        payload["results"][0]["url"]+="?"+"&".join("k"+str(i)+"=1" for i in range(101))
+        req.return_value=(code,mime,json.dumps(payload).encode())
+        r=execute_lookup(row(fetch_top=1),req,admitted=("tor",),fetch_document=doc)
+        self.assertEqual(r["fetched_documents"],0)
+        self.assertIn("source_url_invalid",r["fetch_errors"])
+        doc.assert_not_called()
     def test_gateway_and_broker_admission(self):
         backend=Mock(return_value={"status":"ok","profile":"tor","evidence":[],"fetched_documents":1})
         for enabled in (False,True):

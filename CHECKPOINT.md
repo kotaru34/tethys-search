@@ -1,3 +1,9 @@
+# C007 — document lookup input hardening
+
+Document-enrichment candidate skips references that cannot be safely canonicalized and rejects empty extractive query terms before issuing a search. Added regressions for both. Exact release gate applies to this revision.
+
+## Prior checkpoint
+
 # C007 — profile document lookup migration candidate
 
 C007 document lookup 0.7.1 candidate: exact accepted C004 9a1c4305 worker receipt/journal reconstruct gateway baseline; verify worker settings, fixed installed runtime, scoped network, C005 pin and existing seal. Revision-only activation and exact rollback; two actual same-profile FreeBSD document lookup probes (local Private / TLS Tor), require real document excerpts and provenance. Core smoke adds document lookup; native registry version metadata follows 0.7.1, no extra registry work requested. Exact release gate pending. Reverse image profile support not yet implemented.

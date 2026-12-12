@@ -1,7 +1,7 @@
 """Bounded same-profile document enrichment for an already admitted search."""
 import time
 from tethys_evidence.lookup import lookup,canonical
-from tethys_search.fetch_policy import FetchError,target
+from tethys_search.fetch_policy import FetchError
 from .measure import public_reference
 
 def document_lookup(raw,profile,category,query,limit,budget,fetch_top,fetch_document,start):
@@ -9,10 +9,15 @@ def document_lookup(raw,profile,category,query,limit,budget,fetch_top,fetch_docu
     sources=[]
     provenance={}
     targets=[]
+    failures=[]
     for row in rows[:12]:
         if row.get("profile")!=profile:
             return {"status":"unavailable","profile":profile,"error":"backend_profile_mismatch"}
-        key=canonical(row["url"],profile)
+        try:
+            key=canonical(row["url"],profile)
+        except (ValueError,TypeError,FetchError):
+            failures.append("source_url_invalid")
+            continue
         if key in provenance:
             continue
         provenance[key]=row["engines"]
@@ -21,7 +26,6 @@ def document_lookup(raw,profile,category,query,limit,budget,fetch_top,fetch_docu
             sources.append({"profile":profile,"url":key,"title":row["title"][:500],
                             "kind":"snippet","text":row["snippet"]})
     attempted=fetched=0
-    failures=[]
     for row in targets[:fetch_top]:
         # Allow enough time for a complete second C005 transaction within
         # the existing 330s outer deadline, including worker cleanup.
@@ -41,7 +45,11 @@ def document_lookup(raw,profile,category,query,limit,budget,fetch_top,fetch_docu
             or "access_interstitial" in (doc.get("warnings") or [])):
             failures.append("document_unavailable")
             continue
-        key=canonical(final,profile)
+        try:
+            key=canonical(final,profile)
+        except (ValueError,TypeError,FetchError):
+            failures.append("document_url_invalid")
+            continue
         # Provenance describes the discovered URL, including its validated
         # redirect destination. Never attribute a different profile.
         provenance[key]=sorted(set(provenance.get(key,[]))|set(row["engines"]))
