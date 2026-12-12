@@ -1,0 +1,35 @@
+name: C011 simple native interface
+on:
+  push:
+    branches: [c011-simple-model-interface]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run generated interface regressions
+        run: PYTHONPATH=src python3 -m unittest discover -s tests/evidence -p test_simple_native.py -v
+      - name: Build native artifact and original rollback artifact
+        run: |
+          python3 scripts/build_owui_simple_tool.py --out dist/simple
+          python3 scripts/build_owui_tool.py --out dist/legacy
+          python3 -m py_compile dist/simple/tethys_search.py dist/legacy/tethys_search.py
+          sha256sum dist/simple/tethys_search.py dist/legacy/tethys_search.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tethys-search-native-0.9.0
+          path: |
+            dist/simple/tethys_search.py
+            dist/simple/tethys_search.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tethys-search-native-0.8.0-rollback
+          path: |
+            dist/legacy/tethys_search.py
+            dist/legacy/tethys_search.json
+          if-no-files-found: error
