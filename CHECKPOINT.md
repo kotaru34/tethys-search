@@ -1,3 +1,9 @@
+# C004 — combined profile quality and lookup migration candidate
+
+The 0.6.1 native/lookup candidate is prepared together with a revision-only Search migration preserving the current C004 seal, a single same-response Bing quality observation, exact rollback and extended Core smoke. Current deployed Search remains 1239113d. [Combined migration](docs/c004-profile-lookup.md). C005 fetch requires independent source-pin transition.
+
+## Prior checkpoint
+
 # C004 — profile lookup candidate and requested-profile error fix
 
 Operator observed Tor fetch blocked and science lookup rejected with wrong profile label. Prepared snippet-only private/Tor lookup with same profile search transport, explicit excerpt provenance, native 0.6.1 and gateway/client regressions. C005 fetch admission remains separate. [Lookup review](docs/c004-profile-lookup.md). Bing quality candidate 115dab5 exact release and offline CI passed; no new runtime deployment yet.

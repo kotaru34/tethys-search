@@ -24,3 +24,7 @@ Current Search production is 1239113d and native 0.6.0.
 Bing quality candidate 115dab5 exact offline and product gate passed
 (48916168755 and 48916168848). This lookup candidate still needs its own
 exact product CI, combined migration and actual guest acceptance.
+
+## Combined revision migration
+
+Use the existing separate Search candidate checkout and exact reviewed pin with `sudo python3 -B scripts/c004_profile_quality_migrate.py apply --revision <SHA>`. It verifies the recorded 17-check live profile gateway receipt, preserves the existing runtime seal, samples one public Bing response, advances only existing checkouts and revision manifests, and validates Private wiki + Tor science lookup, Standard lookup, denied fetch scope and service isolation. Rollback restores exact 1239113d bytes and source if possible. New Core `--profiles` smoke additionally checks science lookup and the requested-profile error. Update native import to 0.6.1 only after Search acceptance. This does not claim that Bing is repaired upstream or that C005 arbitrary Tor fetch is ready.

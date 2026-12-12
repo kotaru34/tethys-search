@@ -43,3 +43,5 @@ Core profile smoke mode adds dedicated profile checks to the existing native pro
 C004 quality candidate: first-word noise guard, English/German/Ukrainian regressions and diagnostic-only Bing selection. Exact release gate required before live quality comparison.
 
 C004 lookup candidate: native 0.6.1, profile-safe validation errors, profile lookup broker/gateway/client and science snippet regressions. Exact gate required; C005 source pin unchanged.
+
+Combined profile quality migration: exact source/manifest transition preserves prior seal and C005, one benign Bing comparison, Private/Tor lookup guest checks and native 0.6.1 profile smoke; require this exact release gate before apply.

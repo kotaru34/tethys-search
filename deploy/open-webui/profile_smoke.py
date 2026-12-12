@@ -28,4 +28,14 @@ async def native_smoke():
         label=role+"_media_denied"
         r=await probe(label,"search",profile=role,category="image",query="fixture")
         checks[label]=r.get("status")=="unsupported" and r.get("profile")==role
+    label="tor_science_lookup"
+    r=await probe(label,"quick_lookup",profile="tor",category="science",query="distributed storage systems",language="en",max_results=5,fetch_top=0)
+    evidence=r.get("evidence",[])
+    probes[label]["evidence"]=len(evidence) if isinstance(evidence,list) else 0
+    checks[label]=(r.get("status") in ("ok","partial","ambiguous") and r.get("profile")=="tor"
+        and r.get("fetched_documents")==0 and isinstance(evidence,list) and bool(evidence)
+        and all(isinstance(x,dict) and x.get("profile")=="tor" and "arxiv" in x.get("engines",[]) for x in evidence))
+    label="tor_invalid_profile_preserved"
+    r=await probe(label,"quick_lookup",profile="tor",category="image",query="fixture")
+    checks[label]=r.get("status")=="invalid_request" and r.get("profile")=="tor"
     return {"status":"owui_client_ready" if all(checks.values()) else "owui_smoke_failed","checks":checks,"probes":probes}
