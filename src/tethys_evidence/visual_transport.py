@@ -110,9 +110,9 @@ def redirect_metadata(base,location):
 
 def exchange(transport,url,method,body=None,mime=None,trace=None,*,session=None):
     """One bounded HTTPS transaction. Caller controls all follow-up paths."""
-    if transport.profile!="standard":
+    if transport.profile not in ("standard","private","tor"):
         raise FetchError("provider_not_admitted")
-    t=target(url,"standard",transport.extra)
+    t=target(url,transport.profile,transport.extra)
     path=t.path.split("?",1)[0]
     allowed=(t.host,path) in (("yandex.com","/images/search"),("www.bing.com","/images/search"),
                               ("www.bing.com","/images/api/custom/knowledge"))
@@ -306,7 +306,7 @@ def visual_upload(row,transport):
     if not isinstance(row,dict) or set(row)!={"operation","provider","profile","consent","image_b64","sha256","mode"}:
         raise FetchError("invalid_request")
     provider=row["provider"]
-    if provider not in ("bing_visual","yandex_cbir","google_lens","iqdb") or row["profile"]!="standard" or row["consent"] is not True:
+    if provider not in ("bing_visual","yandex_cbir","google_lens","iqdb") or transport.profile not in ("standard","private","tor") or row["profile"]!=transport.profile or row["consent"] is not True or (transport.profile!="standard" and provider not in ("yandex_cbir","iqdb")):
         raise FetchError("provider_not_admitted")
     mode=row["mode"]
     if mode not in MODES:

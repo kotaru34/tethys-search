@@ -65,3 +65,5 @@ C004 expanded worker lifecycle candidate adds Commons to both image pools, exist
 C007 document lookup 0.7.1 candidate: exact accepted C004 9a1c4305 worker receipt/journal reconstruct gateway baseline; verify worker settings, fixed installed runtime, scoped network, C005 pin and existing seal. Revision-only activation and exact rollback; two actual same-profile FreeBSD document lookup probes (local Private / TLS Tor), require real document excerpts and provenance. Core smoke adds document lookup; native registry version metadata follows 0.7.1, no extra registry work requested. Exact release gate pending. Reverse image profile support not yet implemented.
 
 C007 document enrichment also bounds canonical URL parsing failures and rejects queries without extractive-ranking terms before network work, preventing an unusable source from aborting the operator.
+
+C006 initial profile transport candidate: same-profile fixed provider request and raster acquisition using existing C005 Transport; fixture POST, proxy envelope and mismatched profile tests. Gateway and root admission remain Standard-only. PDF is excluded from profile parity.

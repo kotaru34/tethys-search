@@ -1,3 +1,9 @@
+# C006 — profile visual transport candidate and corrected PDF scope
+
+Operator scope correction: attached PDF parsing/OCR is local computation, not a network-profile capability. Keep existing PDF behavior; remove PDF from Private/Tor parity planning. Retrieval of a remote PDF, if supported in future, belongs to fetch. No new PDF feature requested. Reverse-image parity is the next actual networking task. Initial candidate adapts existing C006 fixed-endpoint POST and raster URL acquisition to a trusted worker profile and Tor SOCKS envelope; preserves Standard protocol compatibility, restricts nonstandard providers to already admitted trace.moe/Yandex/IQDB, and keeps public gateway/root operator Standard-only until scoped lifecycle and integration tests. No live upload or deployment.
+
+## Prior checkpoint
+
 # C007 — live document lookup accepted
 
 2026-12-12 live C007ProfileDocument at 8f3f788: all nine checks true, status profile_document_lookup_ready_native_update_pending. Private 1 fetched document, 3 document excerpts, 15325 ms; Tor 1 fetched document, 3 document excerpts, 17084 ms; both ok, no fetch errors. Exact offline and six-part release CI passed (48923929176,48923929088). Native 0.7.1 artifact 16593424419 ready for existing editor update. Live fetch_top=2 remains unobserved, covered offline. Search production 8f3f788. Next C006 profile reverse-image transport review.

@@ -1,6 +1,6 @@
 """C006 single-destination POST executor, separate from the GET-only C005 broker.
-No arbitrary URL/method/headers, redirects, retries, or fallback. Standard only.
-Call from a network worker under the accepted C005 UID guard and global lock.
+Fixed provider endpoints and explicit profile binding. The production
+operator still admits Standard only until the profile visual migration.
 """
 import base64
 import hashlib
@@ -59,11 +59,11 @@ def tineye_results(payload):
     out.sort(key=lambda x:(-x["score"],x["source_url"]))
     return {"status":"ok" if out else "no_results","matches":out[:10]}
 
-def prepare(row):
+def prepare(row,*,profile="standard"):
     if not isinstance(row,dict) or set(row)!={"provider","profile","consent","image_b64","sha256","api_key"}:
         raise FetchError("invalid_request")
     provider=row["provider"]
-    if not isinstance(provider,str) or provider not in ENDPOINTS or row["profile"]!="standard" or row["consent"] is not True:
+    if not isinstance(provider,str) or provider not in ENDPOINTS or profile not in ("standard","private","tor") or row["profile"]!=profile or row["consent"] is not True or (provider=="tineye" and profile!="standard"):
         raise FetchError("provider_not_admitted")
     raw=row["image_b64"]
     if not isinstance(raw,str) or len(raw)>4*((MAX_IMAGE+2)//3):
@@ -94,10 +94,8 @@ def prepare(row):
     return provider,body,{"Content-Type":"multipart/form-data; boundary="+boundary,"x-api-key":key}
 
 def upload(row,transport):
-    provider,body,headers=prepare(row)
-    if transport.profile!="standard":
-        raise FetchError("provider_not_admitted")
-    t=target(ENDPOINTS[provider],"standard",transport.extra)
+    provider,body,headers=prepare(row,profile=transport.profile)
+    t=target(ENDPOINTS[provider],transport.profile,transport.extra)
     reason=blocked(t.url,domains=transport.domains)
     if reason:
         raise FetchError(reason)
@@ -160,10 +158,10 @@ def fetch_public_image(row,transport):
     # local/IPv6 target. Redirects fail closed. No upload occurs here.
     if not isinstance(row,dict) or set(row)!={"operation","url"} or row["operation"]!="fetch_public_image":
         raise FetchError("invalid_request")
-    if transport.profile!="standard":
+    if transport.profile not in ("standard","private","tor"):
         raise FetchError("provider_not_admitted")
     from urllib.parse import urlsplit
-    t=target(row["url"],"standard",transport.extra)
+    t=target(row["url"],transport.profile,transport.extra)
     if t.scheme!="https" or t.literal or t.onion or urlsplit(t.url).query or len(t.url)>2048:
         raise FetchError("public_image_url_required")
     reply=transport.get(t.url,follow=False,limit=2*1024*1024)
@@ -175,6 +173,36 @@ def fetch_public_image(row,transport):
     return {"status":"ok","data_b64":base64.b64encode(reply.body).decode("ascii"),
             "mime":mime,"bytes":len(reply.body),"http_status":reply.status,
             "cache_ttl_seconds":min(120,max(0,reply.cache_ttl)) if type(getattr(reply,"cache_ttl",None)) is int else 0}
+
+def worker_transport(row,domains):
+    """Only trusted operator envelope selects the route. No user-supplied proxy."""
+    import ipaddress
+    if not isinstance(row,dict) or set(row) not in ({"request","dns","extra"},{"request","dns","extra","profile","tor_proxy"}):
+        raise FetchError("invalid_request")
+    profile=row.get("profile","standard")
+    proxy=row.get("tor_proxy")
+    if profile not in ("standard","private","tor"):
+        raise FetchError("provider_not_admitted")
+    if profile=="tor":
+        if not isinstance(proxy,list) or len(proxy)!=2 or not isinstance(proxy[0],str) or type(proxy[1]) is not int or proxy[1]!=9050:
+            raise FetchError("invalid_proxy_binding")
+        try:
+            address=ipaddress.IPv4Address(proxy[0])
+        except ValueError:
+            raise FetchError("invalid_proxy_binding") from None
+        if not address.is_private or address.is_loopback or address.is_link_local or address.is_unspecified or address.is_multicast or address.is_reserved:
+            raise FetchError("invalid_proxy_binding")
+    elif proxy is not None:
+        raise FetchError("invalid_proxy_binding")
+    request=row["request"]
+    if not isinstance(request,dict):
+        raise FetchError("invalid_request")
+    if request.get("operation")!="fetch_public_image" and request.get("profile")!=profile:
+        raise FetchError("provider_not_admitted")
+    if profile!="standard" and request.get("provider") not in (None,"trace.moe","yandex_cbir","iqdb"):
+        raise FetchError("provider_not_admitted")
+    return Transport(profile,row["dns"],tuple(ipaddress.IPv4Network(x) for x in row["extra"]),
+                     tor_proxy=proxy,budget=Budget(35),domains=domains)
 
 def main():
     # Trusted operator supplies only C005-derived network configuration.
@@ -188,11 +216,8 @@ def main():
         if len(data)>MAX_REQUEST:
             raise FetchError("request_budget")
         row=json.loads(data)
-        if set(row)!={"request","dns","extra"}:
-            raise FetchError("invalid_request")
         domains=DOMAINS|load_snapshot("/usr/local/lib/tethys-search-c005/filter-domains.json")
-        transport=Transport("standard",row["dns"],tuple(ipaddress.IPv4Network(x) for x in row["extra"]),
-                            budget=Budget(35),domains=domains)
+        transport=worker_transport(row,domains)
         request=row["request"]
         if isinstance(request,dict) and request.get("operation")=="fetch_public_image":
             result=fetch_public_image(request,transport)

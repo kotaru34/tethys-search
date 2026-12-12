@@ -6,7 +6,7 @@ import socket
 import threading
 import unittest
 from unittest.mock import patch
-from tethys_evidence.upload import upload,prepare,tineye_results,fetch_public_image,MAX_REPLY
+from tethys_evidence.upload import upload,prepare,tineye_results,fetch_public_image,MAX_REPLY,worker_transport
 from tethys_search.fetch_transport import Transport,Reply
 from tethys_search.fetch_policy import FetchError
 
@@ -66,6 +66,34 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(body,DATA)
         self.assertEqual(self.connect.call_args.args[0].host,"api.trace.moe")
         self.assertEqual(self.connect.call_count,1)
+    def test_profile_bound_trace_post(self):
+        for role,proxy in (("private",None),("tor",["10.0.0.1",9050])):
+            row=req()|{"profile":role}
+            transport=worker_transport({"request":row,"dns":"9.9.9.9","extra":[],"profile":role,"tor_proxy":proxy},set())
+            self.assertEqual(transport.profile,role)
+            self.assertEqual(transport.tor_proxy,proxy)
+            with patch.object(transport,"connect",side_effect=lambda t:socket.create_connection(self.server.server_address,timeout=2)) as connect:
+                self.assertEqual(upload(row,transport)["status"],"ok")
+                self.assertEqual(connect.call_args.args[0].host,"api.trace.moe")
+                with self.assertRaises(FetchError):
+                    upload(req(),transport)
+                connect.assert_called_once()
+            self.assertEqual(self.server.observed[-1][2],DATA)
+    def test_profile_worker_envelope(self):
+        row={"request":req()|{"profile":"tor"},"dns":"9.9.9.9","extra":[],"profile":"tor","tor_proxy":["10.0.0.1",9050]}
+        for bad in (row|{"tor_proxy":None},row|{"tor_proxy":["127.0.0.1",9050]},
+                    row|{"tor_proxy":["8.8.8.8",9050]},row|{"tor_proxy":["10.0.0.1",80]},
+                    row|{"request":req()},row|{"profile":"private"},
+                    row|{"request":req("tineye","key")|{"profile":"tor"}}):
+            with self.assertRaises(FetchError):
+                worker_transport(bad,set())
+    def test_profile_image_retrieval(self):
+        for role in ("private","tor"):
+            transport=Transport(role,"9.9.9.9",tor_proxy=["10.0.0.1",9050] if role=="tor" else None)
+            with patch.object(transport,"get",return_value=Reply("https://example.com/image.jpg",200,{"content-type":"image/jpeg"},DATA)) as get:
+                r=fetch_public_image({"operation":"fetch_public_image","url":"https://example.com/image.jpg"},transport)
+                self.assertEqual(r["status"],"ok")
+                self.assertEqual(get.call_args.kwargs,{"follow":False,"limit":2*1024*1024})
     def test_tineye_post_and_normalization(self):
         self.server.payload=json.dumps({"code":200,"results":{"matches":[{"score":95,
             "backlinks":[{"backlink":"https://example.com/source"},{"backlink":"http://127.0.0.1/"}]}]}}).encode()
