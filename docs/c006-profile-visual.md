@@ -17,3 +17,7 @@ Local consent and model roles use the same selected-profile principal for images
 ## Native candidate
 
 C006 native profile visual candidate 0.8.0: existing remote consent methods receive selected profile for add/grant/remove and URL grants, native and harness forward reverse_image through the existing function, client rejects cross-profile results; image cache already includes profile. PDF behavior unchanged. Current Search production 8f3f788. Migration and live provider acceptance still pending.
+
+## Activation candidate
+
+C006 0.8.0 activation candidate: revision-only migration from accepted C007 8f3f788, retains C004 settings, C005 pin, seal and ingress, extends root-owned admission to visual_profiles. Runs six fixed public URL visual trials (three already admitted providers, each profile once) through local Private and real TLS Tor; validates profile/provenance and requires actual provider response evidence per profile, reports content separately and rolls back on contract/runtime gate failure. Separate image attachment vault lifecycle checks; actual attached-image upload not yet observed live in these profiles. All six CI layers passed at c19b31f5 before native/activation additions. Exact candidate CI required before apply.

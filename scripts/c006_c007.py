@@ -153,13 +153,13 @@ def reverse(row,*,network_call=None):
     if "url" in row:
         fetched=network_call({"operation":"fetch_public_image","url":row["url"]})
         if fetched.get("status")!="ok":
-            return fetched
+            return fetched|{"stage":"image_acquisition"}
         data=fetched["data_b64"]
     else:
         data=row["data_b64"]
     image=offline({"operation":"sanitize_image","data_b64":data})
     if image.get("status")!="ok":
-        return image
+        return image|{"stage":"image_normalization"}
     return network_call({"provider":row["provider"],"profile":profile,"consent":True,
                     "image_b64":image["data_b64"],"sha256":image["sha256"],"api_key":row["api_key"]})
 

@@ -78,7 +78,8 @@ class LocalGateway:
                 return envelope("ok",profile)
             return envelope("blocked",error="role_denied")
         except (ContractError,ValueError,TypeError,KeyError,binascii.Error,RecursionError):
-            return envelope("invalid_request",error="request_denied")
+            requested=row.get("request",{}).get("profile") if isinstance(row,dict) and isinstance(row.get("request"),dict) else None
+            return envelope("invalid_request",requested if requested in ("standard","private","tor") else "standard",error="request_denied")
 
 def serve(listener,roles,handler,*,reply_limit=MAX_REPLY,prune=None,stop=None):
     if listener.family!=socket.AF_UNIX or not listener.getsockopt(socket.SOL_SOCKET,socket.SO_ACCEPTCONN):
