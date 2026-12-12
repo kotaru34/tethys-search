@@ -1,3 +1,9 @@
+# C007 — live document lookup accepted
+
+2026-12-12 live C007ProfileDocument at 8f3f788: all nine checks true, status profile_document_lookup_ready_native_update_pending. Private 1 fetched document, 3 document excerpts, 15325 ms; Tor 1 fetched document, 3 document excerpts, 17084 ms; both ok, no fetch errors. Exact offline and six-part release CI passed (48923929176,48923929088). Native 0.7.1 artifact 16593424419 ready for existing editor update. Live fetch_top=2 remains unobserved, covered offline. Search production 8f3f788. Next C006 profile reverse-image transport review.
+
+## Prior checkpoint
+
 # C007 — document lookup input hardening
 
 Document-enrichment candidate skips references that cannot be safely canonicalized and rejects empty extractive query terms before issuing a search. Added regressions for both. Exact release gate applies to this revision.
