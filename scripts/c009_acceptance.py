@@ -28,7 +28,8 @@ ALLOWED={"CHECKPOINT.md","README.md","docs/roadmap.md","docs/c009-c010-acceptanc
          "docs/product-release-gate.md",".github/workflows/product-release.yml",
          "scripts/c009_acceptance.py","src/tethys_quality/final_acceptance.py",
          "tests/test_c009_acceptance.py","scripts/c009_core_registry.py",
-         "deploy/open-webui/registry_check.py","tests/test_c009_core_registry.py"}
+         "deploy/open-webui/registry_check.py","tests/test_c009_core_registry.py",
+         "scripts/c009_workload.py","src/tethys_quality/acceptance_workload.py","tests/test_c009_workload.py"}
 
 def snapshot():
     return {
@@ -95,7 +96,7 @@ def concurrent_probes(first):
     overlap=max(v[1] for v in results.values())<min(v[2] for v in results.values())
     return {k:v[0] for k,v in results.items()},resource_summary(samples),overlap
 
-def run(revision,report):
+def prepare(revision,report):
     p.require(os.geteuid()==0 and ROOT==batch.CANDIDATE,"candidate_checkout_required")
     p.require(re.fullmatch(r"[a-f0-9]{40}",revision) is not None,"invalid_revision")
     p.clean_repo(ROOT,revision)
@@ -106,7 +107,7 @@ def run(revision,report):
     checks=report["checks"]
     path=q.directory(PRODUCTION)
     values,old_c003,accepted_bytes=q.accepted()
-    inv,_,after=q.load(path,PRODUCTION,accepted_bytes)
+    inv,before,after=q.load(path,PRODUCTION,accepted_bytes)
     receipt=json.loads(remote.inspect.read(path/"result.json",65536))
     checks.update(receipt_checks(receipt,PRODUCTION))
     p.require(all(checks.values()),"accepted_receipt_incomplete")
@@ -118,6 +119,11 @@ def run(revision,report):
     gate={"checks":{}}
     product.static_gate(values,gate)
     checks.update(gate["checks"])
+    return c,values,old_c003,inv,before,after
+
+def run(revision,report):
+    c,values,old_c003,inv,before,after=prepare(revision,report)
+    checks=report["checks"]
     first=snapshot()
     report["preflight_resources"]={k:first[k] for k in
                                    ("available_ram_mib","available_disk_mib")}

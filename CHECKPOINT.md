@@ -1,3 +1,11 @@
+# C009 — Standard observation accepted; extended workload/recovery candidate
+
+2026-12-12: operator receipt at 8c7b83de33133f05856088d227ed0ff0cbeaf41b: standard_observed_external_gates_pending; 12/12 checks, 3/3 resource checks, 32 direct Standard results/1826 ms and 3 model gateway results/2620 ms, intervals overlap. RAM 4769→minimum 4725 MiB, disk 16981 MiB, 12 samples, memory PSI zero, OOM delta zero. Exact six layers + final CI result [48909128324](https://github.com/kotaru34/tethys-search/actions/runs/48909128324) independently checked. No independent live Sentinel check. Production ef8e35e unchanged.
+
+New candidate: paced three-wave workload, cache/budget accounting with one synthetic principal, generated PDF-only seventh request denial, private staging rehearsal of actual saved rollback/forward bytes, resource stop and cleanup. No production changes. Require exact CI and one Search command. This does not claim independent VM restore, full rate-limit or profile acceptance. Core registry check remains separate, no reinstallation. See [C009/C010](docs/c009-c010-acceptance.md).
+
+## Prior checkpoint
+
 # C009/C010 — bounded Standard acceptance and handoff candidate
 
 2026-12-12: prioritize completing the product over indefinite ranking/provider cycles. New C009 runner checks the actual accepted quality receipt, exact installed pins and rollback byte integrity, existing negative ingress gates, one concurrent pair of fixed public Standard backend/model gateway searches, resource floors, OOM/PSI and unchanged runtime. No production mutation. This is a candidate, not full acceptance; authenticated browser, registered native attachments, sustained load, external profile evidence, restart, backup restore and visual quality still require evidence. See [C009/C010](docs/c009-c010-acceptance.md). Follow-up: independent Core read-only registry verification for actual stored source 0.5.0 and native schema, with local SQLite-only fail-closed behavior and real SQLite tests. Require exact CI before running on Search or Core. Production stays ef8e35e.
