@@ -8,7 +8,7 @@ import sys
 import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
-from unittest.mock import Mock,patch
+from unittest.mock import MagicMock,Mock,patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
 import c004_external_observe as ext
 import c004_config as cfg
@@ -71,7 +71,7 @@ class ProbeDiagnosticsTests(unittest.TestCase):
                 exec(ext.EXIT_PROBE,{})
             self.assertEqual(json.loads(stream.getvalue())["reason"],want)
             self.assertNotIn("private",stream.getvalue())
-        opener=Mock()
+        opener=MagicMock()
         response=opener.open.return_value.__enter__.return_value
         response.read.return_value=b"RFC 2606"
         stream=io.StringIO()

@@ -1,3 +1,11 @@
+# C004 — live baseline observed, external gates pending
+
+2026-12-12: operator baseline at 378dc7e31a19b7d636ec65c625d0ed9cf8fad816 returned profile_baseline_observed_external_gates_pending. All 26 installed/local checks and all three exit checks true. Standard distinct public IPv4 473 ms, Private expected exit 496 ms, Tor verified 1311 ms. Private Wikipedia search 1 attributed result/377 ms; Tor 1/1022 ms; official Tor Project onion page HTTP 200/3063 ms. No RFC control needed. Production ef8e35e unchanged; gateway Private/Tor denied. This is live operator evidence, not independent Sentinel or packet evidence. Exact CI 48911390995 failed in the new RFC control test because plain Mock lacked __enter__; other five layers passed, final job skipped. Correct the test to use MagicMock, require exact new six-layer CI before external-window use. No implementation or production changes in this follow-up. External router loss/recovery, packet attribution, lifecycle and broader onion coverage remain pending.
+
+Next: optional manually controlled tunnel loss/recovery using the existing review command with --external-window after exact CI; independent router-side packet evidence required. Keep Standard and management connectivity intact; no automatic router changes or admission. Core registry verification can run independently. See [C004 profile review](docs/c004-profile-review.md).
+
+## Prior checkpoint
+
 # C004 — incomplete baseline; bounded diagnostic follow-up
 
 2026-12-12: operator receipt aa40c97f: 26/26 local/install checks passed, all three metadata probes probe_unavailable, no capabilities attempted. Exact CI [48910686958](https://github.com/kotaru34/tethys-search/actions/runs/48910686958) all six layers and final result passed. No proof of route failure, no packet evidence. New candidate reports explicit interpreter/exec, DNS, TLS, curl/SOCKS, HTTP, schema and exit validation classes; distinct same-profile RFC 2606 control only on inconclusive metadata, per-profile search/onion only if that profile's exit verified. No raw network information, retry loop, configuration change or profile admission. Require exact CI and fresh read-only baseline; do not initiate tunnel loss on incomplete baseline.

@@ -27,3 +27,5 @@ C004 current profile review candidate: pure route, scoped nft inventory/counter 
 C004 diagnostic follow-up: exact gate covers closed reason classification, subprocess failure vs network failure, IP validation, SOCKS/TLS distinction and RFC control semantics. No live evidence until operator runs it.
 
 Versioned Python path matching corrected to use a literal dot; require the full gate on the corrected commit.
+
+C004 live baseline at 378dc7e succeeded, but exact CI 48911390995 Evidence failed on a test fixture AttributeError (__enter__ missing on Mock, 427 tests, one error). Use MagicMock for the RFC response context manager; this is a test-only fix. Re-run all six layers on the new exact acceptance commit. No production code change.
