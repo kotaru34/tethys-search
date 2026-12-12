@@ -21,7 +21,7 @@ NAMES={"client.json":8192,"ca.pem":65536,"model.secret":128,"consent.secret":128
 STATUSES={"ok","partial","ambiguous","no_results","insufficient","invalid_request","blocked","rate_limited","unavailable","unsupported","rejected","conflicting"}
 CHECKS={"private_blocked","tor_blocked","native_tech","image","video","lookup","fetch","pdf_roundtrip","visual_url_denial"}
 LABELS={"private","tor","tech","image","video","lookup","fetch","pdf","visual_url_denial"}
-PROFILE_CHECKS={"private_search","tor_search","private_pdf_denied","tor_pdf_denied","private_image","tor_image","private_fetch","tor_fetch","tor_onion_fetch","tor_v2_denied","tor_science_lookup","tor_invalid_profile_preserved"}
+PROFILE_CHECKS={"private_search","tor_search","private_pdf_denied","tor_pdf_denied","private_image","tor_image","private_fetch","tor_fetch","tor_onion_fetch","tor_onion_search","tor_v2_denied","tor_science_lookup","tor_invalid_profile_preserved"}
 PROFILE_LABELS=PROFILE_CHECKS
 
 def need(ok,code):
@@ -74,7 +74,7 @@ def summary(result,mode="standard"):
             if type(row.get(k)) is int and 0<=row[k]<=1000000:
                 safe[k]=row[k]
         probes[label]=safe
-    core=expected if mode=="profiles" else expected-{"image","video"}
+    core=expected-({"private_image","tor_image"} if mode=="profiles" else {"image","video"})
     complete=core<=set(checks) and all(checks[k] for k in core)
     status="owui_client_ready" if complete and set(checks)==expected and all(checks.values()) else "owui_client_ready_media_review" if complete else "owui_smoke_failed"
     return {"status":status,"checks":checks,"probes":probes}

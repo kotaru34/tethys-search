@@ -1,6 +1,6 @@
 # Tethys Search
 
-**Current focus:** [C009/C010 acceptance and handoff](docs/c009-c010-acceptance.md). Operator-reported quality runtime accepted at ef8e35e; native 0.5.0. The acceptance checkout is not a production upgrade.
+**Current focus:** [Profile fetch](docs/c005-profile-fetch.md) and [profile parity](docs/c004-profile-parity.md). Live Search db0ed9f accepted for Private/Tor fetch and Ahmia; native 0.7.0 Core update pending. See CHECKPOINT.md for exact evidence.
 
 **Isolated C006/C007 quality candidate:** [quality batch](docs/c006-c007-quality-batch.md), [live C008 evidence](docs/acceptance/C008Product.md). Based directly on the deployed product pin 95de012; no later thumbnail changes. Native URL chat works after the 0.1.0→0.5.0 correction. Quality code deployed at ef8e35e per the operator receipt; see CHECKPOINT.md.
 

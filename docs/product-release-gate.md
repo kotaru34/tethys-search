@@ -57,3 +57,5 @@ C005 profile fetch candidate: independent operator pin 22a2722297d217e359d5c0bf0
 C005 fetch migration candidate: prior five layers passed, evidence contract corrected; independent pin and exact receipt transition, rollback and guest smoke gates. Native profile smoke covers image and retrieval, with v2 rejection. Require exact release gate before applying.
 
 C005 revised onion acceptance: prior exact CI passed and live RFC retrieval succeeded in both profiles, root onion HTTP 200 but no text. Distinguish origin/HTTP observation from content evidence; require actual content from Tor home auto or official Debian page. Tests cover empty HTTP 200, wrong origin/profile/marker and access interstitial. Exact release gate before retry.
+
+Core smoke revision records accepted live db0ed9f fetch/Ahmia receipt, replaces failed Debian fixture with successful Tor Project auto extraction, requires Ahmia v3 result provenance, and distinguishes media-provider review. Generated native source unchanged. Exact release gate required for this test revision.

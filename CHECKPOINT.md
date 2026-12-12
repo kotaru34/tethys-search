@@ -1,3 +1,9 @@
+# C005 — live profile fetch and Ahmia accepted; Core update pending
+
+2026-12-12 operator receipt db0ed9fb082ae6062ceff54c9e0e69f02164a40e: profile_fetch_ready_native_update_pending; all 13 required checks true. Private RFC HTTP 200 / 2975 chars / 8612 ms; Tor RFC HTTP 200 / 2975 chars / 9032 ms; Tor Project v3 onion auto HTTP 200 / 1224 chars / 9748 ms, trafilatura, same origin and marker matched, zero warnings. Independent Debian onion page unavailable / 20090 ms; underlying cause not established. Ahmia returned 3 valid Tor-profile onion results, no engine failures. Actual C005 operator pin 22a2722 and prior worker modules retained. Current production Search db0ed9f; generated native 0.7.0 import and Core registry/chat evidence pending. Core smoke now uses the successful public onion fixture in auto mode and explicitly checks Ahmia provenance. Image provider availability is reported separately from the required retrieval and onion checks. Video/package pools still require C004 lifecycle.
+
+## Prior checkpoint
+
 # C005 — live fetch observed, onion extraction incomplete; revised acceptance
 
 Operator receipt da0587e: Private RFC HTTP 200, 2975 chars / 8651 ms; Tor RFC HTTP 200, 2975 chars / 9312 ms; Tor Project onion root HTTP 200, no_extracted_text / 9831 ms in documentation mode. Automatic rollback restored exact C005 pin, gateway state and seal. Exact prior CI passed (48920273905). Root cause of empty extraction not established. New candidate tests root in auto mode plus official Debian About page; at least one must return real identified content. Ahmia actual results separately reported; no results do not negate verified fetch transport. Production remains 9f3793c until successful migration.

@@ -64,3 +64,10 @@ class ProductCheckTests(unittest.TestCase):
         self.assertEqual(check.summary(r,"profiles")["probes"]["private_search"],{"status":"ok","results":1})
         r["checks"]["tor_search"]=False
         self.assertEqual(check.summary(r,"profiles")["status"],"owui_smoke_failed")
+
+    def test_profile_media_failure_is_reported_separately(self):
+        r={"checks":dict.fromkeys(check.PROFILE_CHECKS,True),"probes":{}}
+        r["checks"]["tor_image"]=False
+        self.assertEqual(check.summary(r,"profiles")["status"],"owui_client_ready_media_review")
+        r["checks"]["tor_onion_search"]=False
+        self.assertEqual(check.summary(r,"profiles")["status"],"owui_smoke_failed")

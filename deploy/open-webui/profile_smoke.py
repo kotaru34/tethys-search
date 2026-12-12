@@ -1,5 +1,19 @@
 # Executed alongside the generated native tool by product_check.py.
 import secrets
+import base64
+import hashlib
+from urllib.parse import urlsplit
+
+def valid_onion_reference(url):
+    try:
+        parsed=urlsplit(url)
+        host=parsed.hostname or ""
+        if parsed.scheme not in ("http","https") or not host.endswith(".onion") or len(host)!=62 or parsed.username is not None or parsed.password is not None:
+            return False
+        raw=base64.b32decode(host[:-6].upper())
+        return len(raw)==35 and raw[34:]==b"\x03" and raw[32:34]==hashlib.sha3_256(b".onion checksum"+raw[:32]+raw[34:]).digest()[:2]
+    except (ValueError,TypeError,AttributeError):
+        return False
 async def native_smoke():
     tool=Tools()
     ctx={"__user__":{"id":"fixture-"+secrets.token_hex(8)},"__metadata__":{"chat_id":"owui-profile-smoke"}}
@@ -42,13 +56,20 @@ async def native_smoke():
     ctx["__user__"]={"id":"fixture-fetch-"+secrets.token_hex(8)}
     for label,role,url in (("private_fetch","private","https://www.rfc-editor.org/rfc/rfc2606.html"),
         ("tor_fetch","tor","https://www.rfc-editor.org/rfc/rfc2606.html"),
-        ("tor_onion_fetch","tor","http://5ekxbftvqg26oir5wle3p27ax3wksbxcecnm6oemju7bjra2pn26s3qd.onion/intro/about.en.html")):
-        r=await probe(label,"fetch",profile=role,url=url,mode="documentation",max_chars=3000)
+        ("tor_onion_fetch","tor","http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/")):
+        r=await probe(label,"fetch",profile=role,url=url,mode="auto" if label=="tor_onion_fetch" else "documentation",max_chars=3000)
         text=r.get("markdown","")
         checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")==role and r.get("http_status")==200
-            and isinstance(text,str) and len(text.strip())>=100 and (label!="tor_onion_fetch" or ("debian" in text.casefold() and "operating system" in text.casefold())))
+            and isinstance(text,str) and len(text.strip())>=100 and (label!="tor_onion_fetch" or ("tor" in text.casefold() and valid_onion_reference(r.get("url")) and urlsplit(r["url"]).hostname==urlsplit(url).hostname)))
         probes[label]["chars"]=len(text) if isinstance(text,str) else 0
         probes[label]["http_status"]=r.get("http_status")
+    label="tor_onion_search"
+    r=await probe(label,"search",profile="tor",category="onion",query="Tor Project",language="en",max_results=3)
+    hits=r.get("results",[])
+    checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")=="tor"
+        and r.get("category")=="onion" and isinstance(hits,list) and 1<=len(hits)<=3
+        and all(isinstance(x,dict) and x.get("profile")=="tor" and x.get("engines")==["ahmia"]
+                and valid_onion_reference(x.get("url")) for x in hits))
     label="tor_v2_denied"
     r=await probe(label,"fetch",profile="tor",url="http://"+"a"*16+".onion/")
     checks[label]=r.get("status")=="invalid_request" and r.get("profile")=="tor" and r.get("error")=="obsolete_onion_v2"
