@@ -1,5 +1,12 @@
 # C009/C010 — product completion and handoff
 
+## Current baseline update — 2026-12-12
+
+2026-12-12 C006ProfileVisualFollowup, candidate 49f99f324ea965e9e93dd51e6dedda720b64be47, installed 5320c38dd47a165ac7983edc4df896b115580883: status profile_visual_attachment_ready; all three required checks true. Both profiles acquired the alternate public Flickr fixture (HTTP 200, 288064 bytes each) and completed actual image attachment add, one-use grant, Yandex execution and removal. Private 16345 ms, Tor 22101 ms; both partial, provider HTTP 200, 3 matches and 3 source references each, content/provenance observed. Prior IQDB successes in both profiles and Private trace.moe success stand; Tor trace.moe HTTP 403 remains an external provider limitation, cause not established, no equivalent retry planned. The original Wikimedia URL acquisition failure is separate. Partial visual results do not prove exact identity or result relevance. Exact follow-up CI 48926933490 passed. Production Search remains 5320c38d; native 0.8.0 artifact 16596101202 from release CI 48926000559. Current registered 0.8.0 chat use not yet observed. No additional Search migration needed for this acceptance.
+
+The older sections below describe historical acceptance checkpoints and must not be used as current production revision instructions. Current network-profile parity is established for search/media/packages, preview and single-document lookup, web retrieval, Tor v3 onion search/fetch and reverse-image routing with the provider-specific limits above. Two-document lookup has offline evidence only. Native 0.7.0 registry formatting was accepted by the operator on equivalent AST; do not repeat formatting diagnostics. Prior Standard workload and staged recovery observations remain historical, not a fresh benchmark of 0.8.0. The independent backup restore, authenticated family browser and actual registered 0.8.0 chat remain open. Real upstream tunnel-loss test is deferred at operator direction; do not interrupt the router. No PDF profile parity requirement.
+
+
 The accepted runtime is ef8e35ea61a2196ac3c2289f00c3f3061cfcc409 (Search Evidence and remote transport); native Open WebUI client 0.5.0. C005 stays independently pinned. The acceptance branch is not a new production release. The product exact CI passed before the live operator migration. Do not update installed checkouts to acceptance documentation or scripts.
 
 ## Priority and release definitions
