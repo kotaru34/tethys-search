@@ -25,9 +25,11 @@ async def native_smoke():
         label=role+"_pdf_denied"
         r=await probe(label,"pdf",profile=role)
         checks[label]=r.get("status")=="blocked" and r.get("profile")==role
-        label=role+"_media_denied"
-        r=await probe(label,"search",profile=role,category="image",query="fixture")
-        checks[label]=r.get("status")=="unsupported" and r.get("profile")==role
+        label=role+"_image"
+        r=await probe(label,"search",profile=role,category="image",query="mountain landscape",language="en",max_results=3)
+        hits=r.get("results",[])
+        checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")==role and isinstance(hits,list) and bool(hits)
+                       and all(isinstance(x,dict) and x.get("profile")==role and x.get("image_url") for x in hits))
     label="tor_science_lookup"
     r=await probe(label,"quick_lookup",profile="tor",category="science",query="distributed storage systems",language="en",max_results=5,fetch_top=0)
     evidence=r.get("evidence",[])
@@ -35,6 +37,16 @@ async def native_smoke():
     checks[label]=(r.get("status") in ("ok","partial","ambiguous") and r.get("profile")=="tor"
         and r.get("fetched_documents")==0 and isinstance(evidence,list) and bool(evidence)
         and all(isinstance(x,dict) and x.get("profile")=="tor" and "arxiv" in x.get("engines",[]) for x in evidence))
+    label="private_video"
+    r=await probe(label,"search",profile="private",category="video",query="FreeBSD installation tutorial",language="en",max_results=3)
+    hits=r.get("results",[])
+    checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")=="private" and isinstance(hits,list) and bool(hits)
+                   and all(isinstance(x,dict) and x.get("profile")=="private" and x.get("result_kind")=="indexed_video" and x.get("playback_verified") is False for x in hits))
+    label="tor_packages"
+    r=await probe(label,"search",profile="tor",category="packages",query="requests",language="en",max_results=3)
+    hits=r.get("results",[])
+    checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")=="tor" and isinstance(hits,list) and bool(hits)
+                   and all(isinstance(x,dict) and x.get("profile")=="tor" for x in hits))
     label="tor_invalid_profile_preserved"
     r=await probe(label,"quick_lookup",profile="tor",category="image",query="fixture")
     checks[label]=r.get("status")=="invalid_request" and r.get("profile")=="tor"

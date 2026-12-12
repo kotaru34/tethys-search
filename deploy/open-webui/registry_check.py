@@ -97,7 +97,7 @@ def inspect_registry(path, expected):
     finally:
         conn.close()
     checks={"registered":row is not None,"active":False,"exact_source":False,
-            "editor_newline_equivalent":False,"version_0_6_1":False,"stored_spec":False}
+            "editor_newline_equivalent":False,"version_0_7_0":False,"stored_spec":False}
     if row is not None:
         source,specs,active=row
         checks["active"]=type(active) is int and active==1
@@ -105,9 +105,9 @@ def inspect_registry(path, expected):
             checks["exact_source"]=digest(source)==expected["exact"]
             checks["editor_newline_equivalent"]=digest(normalized(source))==expected["normalized"]
             header=source[:2048].replace("\r\n","\n").split('"""',2)
-            checks["version_0_6_1"]=len(header)>=3 and re.search(r"(?m)^version: 0\.6\.1[ \t]*$",header[1]) is not None
+            checks["version_0_7_0"]=len(header)>=3 and re.search(r"(?m)^version: 0\.7\.0[ \t]*$",header[1]) is not None
         checks["stored_spec"]=spec_check(specs)
-    ready=all(checks[k] for k in ("registered","active","version_0_6_1","stored_spec")) and (
+    ready=all(checks[k] for k in ("registered","active","version_0_7_0","stored_spec")) and (
         checks["exact_source"] or checks["editor_newline_equivalent"])
     return {"status":"registered_source_verified" if ready else "registry_review_required","checks":checks}
 

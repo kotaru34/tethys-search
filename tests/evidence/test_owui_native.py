@@ -41,6 +41,21 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.execute.call_args.args[0]["fetch_top"],0)
         self.assertEqual(self.client.execute.call_args.args[0]["category"],"science")
         self.assertEqual(self.client.execute.call_args.args[0]["profile"],"tor")
+    async def test_native_media_and_packages_forward_selected_profile(self):
+        for role in ("private","tor"):
+            for category in ("image","video","packages"):
+                self.client.execute.return_value={"status":"ok","profile":role,"results":[]}
+                kw={"video_scope":"federated"} if category=="video" else {}
+                r=await self.call("search",profile=role,category=category,query="mountain landscape",**kw)
+                self.assertEqual(r["profile"],role)
+                self.assertEqual(self.client.execute.call_args.args[0]["category"],category)
+                self.assertEqual(self.client.execute.call_args.args[0]["profile"],role)
+                if kw:
+                    self.assertEqual(self.client.execute.call_args.args[0]["video_scope"],"federated")
+        self.client.execute.reset_mock()
+        r=await self.call("search",profile="private",category="onion",query="public library")
+        self.assertEqual((r["status"],r["profile"]),("invalid_request","private"))
+        self.client.execute.assert_not_called()
     async def test_native_search_and_only_one_function(self):
         self.assertEqual([x for x in dir(self.tool) if not x.startswith("_") and callable(getattr(self.tool,x))],["search_web"])
         r=await self.call("search",query="FRRouting",category="tech")

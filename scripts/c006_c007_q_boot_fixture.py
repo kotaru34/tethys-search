@@ -108,6 +108,51 @@ def boot(image,settings,expected,production=False,extended=False,selected=False,
         finally:
             require(t.stop(),"boot_cleanup")
 
+def boot_profile(image,profile):
+    """Boot the exact C004-derived settings in an isolated CI container."""
+    import c003_config,c004_config
+    from tethys_quality.profile_engines import expanded_settings,configured_engines,EXTRA_ENGINES
+    baseline=c003_config.settings_candidate((ROOT/"deploy/searxng/settings.wikidata.yml.example").read_text())
+    settings=expanded_settings(c004_config.settings(baseline,profile),profile)
+    with tempfile.TemporaryDirectory(prefix="c004-profile-boot-") as tmp:
+        path=Path(tmp); path.chmod(0o755)
+        conf=path/"config"; conf.mkdir(mode=0o755)
+        f=conf/"settings.yml"; f.write_text(settings); f.chmod(0o600)
+        t=Trial(None,path)
+        t.created=True
+        try:
+            t.id=out("docker","run","-d","--pull","never","--name",t.name,
+                "--label","org.tethys.quality-trial="+t.tag,"--network","none",
+                "--memory","1024m","--memory-swap","1024m","--cpus","1.5","--pids-limit","192",
+                "--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=2",
+                "--env","SEARXNG_BIND_ADDRESS=127.0.0.1","--env","SEARXNG_PORT=8080",
+                "--env","SEARXNG_SECRET="+secrets.token_hex(32),
+                "--mount","type=bind,src="+str(conf)+",dst=/etc/searxng",image,timeout=60)
+            t.python=out("docker","exec",t.name,"/bin/sh","-c","command -v python3 || command -v python")
+            for _ in range(45):
+                require(t.inspect()["State"]["Running"],"profile_boot_container_exited")
+                try:
+                    code,mime,raw=t.request("/config",timeout=3)
+                except (OSError,ValueError,RuntimeError,sp.TimeoutExpired):
+                    time.sleep(2); continue
+                if code==200 and mime=="application/json":
+                    config=json.loads(raw)
+                    rows={e["name"]:e for e in config["engines"]}
+                    require(set(configured_engines(settings))==set(rows),"profile_boot_engine_inventory")
+                    require(all(rows[e]["enabled"] for e in EXTRA_ENGINES),"profile_boot_disabled_candidate")
+                    require(("ahmia" in rows)==(profile=="tor"),"profile_boot_onion_scope")
+                    require(t.inspect()["HostConfig"]["NetworkMode"]=="none","profile_boot_network")
+                    print(json.dumps({"scope":"profile_engine_boot","profile":profile,"status":"ready",
+                                      "engines":len(rows),"expanded_enabled":len(EXTRA_ENGINES),"no_network":True}),flush=True)
+                    return
+                time.sleep(2)
+            raise RuntimeError("profile_boot_not_ready")
+        except Exception:
+            print(json.dumps(t.diagnostics()),flush=True)
+            raise
+        finally:
+            require(t.stop(),"profile_boot_cleanup")
+
 def main():
     refs=[x.strip().split(": ",1)[1] for x in (ROOT/"deploy/searxng/compose.yml").read_text().splitlines() if x.strip().startswith("image: ")]
     require(len(refs)==1 and "@sha256:" in refs[0],"pinned_image")
@@ -121,6 +166,8 @@ def main():
     from tethys_quality.policy import family_visual_settings
     boot(image,extended_production_settings(["sepiasearch"]),"Tethys Search",production=True,selected=True,
          replacement=family_visual_settings(["sepiasearch"]))
+    for profile in ("private","tor"):
+        boot_profile(image,profile)
 
 if __name__=="__main__":
     main()

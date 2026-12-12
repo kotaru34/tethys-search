@@ -1,3 +1,9 @@
+# C004 — expanded profile native candidate 0.7.0 and boot fixture
+
+Native capability catalog now matches the expanded server categories, including image/video/packages and Tor-only onion. Actual pinned-image boot fixture checks both C004-derived settings with seven additional engines in network-none CI. Prior 0.6.1 quality/lookup revision 9f3793c passed exact CI; that remains the next production migration. Candidate 0.7.0 still needs exact CI, C004 settings lifecycle and C005 fetch transition. [Parity review](docs/c004-profile-parity.md).
+
+## Prior checkpoint
+
 # C004 — expanded profile category backend candidate
 
 Prior 0.6.1 quality/lookup migration 9f3793c exact release gate passed. Added shared capability catalog, image/video/packages/onion backend candidate, expanded worker settings renderer and synthetic regressions. [Profile parity](docs/c004-profile-parity.md). Native adapter/CI boot and scoped lifecycle migration remain pending. Production remains 1239113d.

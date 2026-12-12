@@ -47,3 +47,5 @@ C004 lookup candidate: native 0.6.1, profile-safe validation errors, profile loo
 Combined profile quality migration: exact source/manifest transition preserves prior seal and C005, one benign Bing comparison, Private/Tor lookup guest checks and native 0.6.1 profile smoke; require this exact release gate before apply.
 
 Profile parity server candidate includes existing Bing Images/Ahmia inventory plus expanded video/package pool renderer and regression tests. Exact CI required; no worker settings applied.
+
+Profile parity native 0.7.0 shares the server capability catalog. Quality CI boots both expanded C004 profiles on the exact image with no external network; native and backend tests cover category/scope/provenance.

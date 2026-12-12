@@ -9,12 +9,12 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 PARTS=("src/tethys_evidence/gateway_wire.py","src/tethys_remote/client.py",
-       "src/tethys_remote/quality.py","src/tethys_remote/search_web.py",
+       "src/tethys_remote/quality.py","src/tethys_remote/profile_catalog.py","src/tethys_remote/search_web.py",
        "src/tethys_remote/harness.py","deploy/open-webui/native_adapter.py")
 HEADER='''"""
 title: Tethys Search
 description: Quick context lookup first, broad search, web retrieval, PDF and reverse image search.
-version: 0.6.1
+version: 0.7.0
 required_open_webui_version: 0.13.4
 """
 '''

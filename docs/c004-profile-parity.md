@@ -30,3 +30,5 @@ settings. The existing root transport checks expanded pool membership
 before initiating a request. Candidate settings must be boot-tested, then
 installed through a separate scoped C004 lifecycle with a fresh local seal.
 C005 fetch and native adapter parity remain subsequent work.
+
+Native 0.7.0 now includes the shared category catalog in its generated single-file artifact. The exact product quality CI adds isolated boot of both expanded worker settings; actual worker installation and C005 fetch admission remain separate. Use the already-green 9f3793c for the pending quality/lookup migration, not this parity candidate.
