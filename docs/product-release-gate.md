@@ -29,3 +29,5 @@ C004 diagnostic follow-up: exact gate covers closed reason classification, subpr
 Versioned Python path matching corrected to use a literal dot; require the full gate on the corrected commit.
 
 C004 live baseline at 378dc7e succeeded, but exact CI 48911390995 Evidence failed on a test fixture AttributeError (__enter__ missing on Mock, 427 tests, one error). Use MagicMock for the RFC response context manager; this is a test-only fix. Re-run all six layers on the new exact acceptance commit. No production code change.
+
+C004 router mechanism regression is separate CI (c004-router-xfrm.yml), with actual isolated XFRM and nftables, not actual router failure. Review both exact product gate and dedicated fixture before any new admission design. No production change.
