@@ -1,3 +1,11 @@
+# C004/C008 — synthetic router regression passed; restricted search backend candidate
+
+2026-12-12: synthetic router CI [48912765934](https://github.com/kotaru34/tethys-search/actions/runs/48912765934) at 5a7b4d6 independently checked logs: all 11 actual XFRM/nftables checks true, including encrypted positive control, missing SA/policy no cleartext, route/mark loss rejected, Standard positive/continuity, and cleanup. No real router change. Actual outage explicitly deferred; no claim of live router packet proof.
+
+New unconnected private/Tor text search backend: explicit admission default empty, bounded existing C004 pools, deterministic profile-tagged ranking, direct root-only fixed worker endpoint, runtime identity checks, no fallback/retry/uploads. No gateway/native wiring or production change yet. Require exact CI; next integrate model-only profile path and reviewed migration with rollback, separate onion-index policy. See [candidate](docs/c004-profile-search-candidate.md).
+
+## Prior checkpoint
+
 # C004 — router read-only audit and isolated XFRM regression candidate
 
 2026-12-12: operator explicitly excludes outage injection or tunnel interruption on the actual upstream router. Read-only review of operator-supplied runtime output confirms marked lookup to the intended XFRM interface; actual scoped forward kill-switch rejects every alternate egress for the fixed private guest source/inbound pair before shown accept rules; no observed flowtable or earlier broad established/related acceptance in supplied dump; outgoing IPv4 ESP tunnel policy matches the interface ID. The router is an XFRM interface, despite VTI-style naming. StrongSwan documents that XFRM interfaces drop traffic without matching policies/SAs (https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html). The rule counter being zero is not proof of actual fault behavior; a secondary subnet-wide WAN reject has nonzero counts, not attributed to this guest. No full alternate table inventory, complete NAT/marking ruleset or real outage packet observation was provided. Guest-side configured source binding and existing DNS/SSRF isolation remain necessary. No actual addresses, SPI, host/interface names, or raw rules exported to Git.

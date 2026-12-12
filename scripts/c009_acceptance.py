@@ -33,7 +33,9 @@ ALLOWED={"CHECKPOINT.md","README.md","docs/roadmap.md","docs/c009-c010-acceptanc
          "scripts/c004_profile_review.py","src/tethys_quality/profile_review.py",
          "tests/test_c004_profile_review.py","docs/c004-profile-review.md",
          "scripts/c004_external_observe.py","tests/evidence/test_c004_probe_diagnostics.py",
-         "scripts/c004_router_xfrm_fixture.py",".github/workflows/c004-router-xfrm.yml"}
+         "scripts/c004_router_xfrm_fixture.py",".github/workflows/c004-router-xfrm.yml",
+         "src/tethys_quality/profile_search.py","tests/evidence/test_profile_search_candidate.py",
+         "docs/c004-profile-search-candidate.md"}
 
 def snapshot():
     return {

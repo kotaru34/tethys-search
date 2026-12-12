@@ -1,0 +1,121 @@
+"""Candidate private/Tor text search compiler, runner and root-only transport.
+
+Not wired into the production gateway. Explicit trusted admission is required;
+no provider/transport substitution, no fetch, no uploads, no cached fallback.
+The accepted C004 worker inventory is smaller than the Standard engine pool.
+"""
+import http.client
+import json
+import os
+import urllib.parse
+from .policy import language,query_text,repo_name
+from .measure import normalize
+from .rank import compact_rows
+
+PROFILES=("private","tor")
+POOLS={
+    "standard":("duckduckgo","bing","wikipedia"),
+    "wiki":("wikipedia","wikidata"),
+    "git":("github",),
+    "tech":("github","duckduckgo"),
+    "science":("arxiv",),
+    "news":("bing news",),
+    "community":("hackernews",),
+}
+MAX_REPLY=4*1024*1024
+FIELDS={"operation","profile","query","category","language","max_results","max_chars"}
+
+def error(profile,status,code):
+    return {"profile":profile,"status":status,"error":code}
+
+def compile_search(row):
+    if not isinstance(row,dict) or not set(row)<=FIELDS or row.get("operation")!="search":
+        raise ValueError("profile_search_arguments")
+    profile=row.get("profile")
+    category=row.get("category","standard")
+    if profile not in PROFILES or category not in POOLS:
+        raise ValueError("profile_search_scope")
+    q=query_text(row.get("query"))
+    limit=row.get("max_results",10)
+    budget=row.get("max_chars",12000)
+    if type(limit) is not int or not 1<=limit<=20 or type(budget) is not int or not 1000<=budget<=48000:
+        raise ValueError("profile_search_arguments")
+    lang=language(row.get("language","auto"))
+    query="repo:"+repo_name(q) if category=="git" and repo_name(q) else q
+    params={"q":query,"format":"json","language":lang,"engines":",".join(POOLS[category]),"safesearch":"1"}
+    return profile,category,q,limit,budget,params
+
+def execute(row,request,*,admitted=()):
+    profile=row.get("profile") if isinstance(row,dict) else None
+    if profile not in PROFILES or profile not in admitted:
+        return error(profile if profile in PROFILES else None,"blocked","profile_not_admitted")
+    try:
+        profile,category,q,limit,budget,params=compile_search(row)
+    except (ValueError,TypeError):
+        return error(profile,"unsupported","profile_search_scope")
+    try:
+        # Exactly one call, to the explicitly selected profile. The transport
+        # must independently bind that profile and never consult Standard.
+        code,mime,raw=request(profile,params)
+        if code!=200 or mime!="application/json" or type(raw) is not bytes or not 1<=len(raw)<=MAX_REPLY:
+            raise ValueError("profile_response")
+        rows,meta=normalize(json.loads(raw),set(POOLS[category]),category)
+        # Shared clearnet normalization rejects onion/literal/local URLs.
+        # Set provenance on normalized rows, not on arbitrary backend fields.
+        rows=[dict(x,profile=profile) for x in rows]
+        results=compact_rows(rows,q,limit,category=category,max_chars=budget)
+        status="insufficient" if rows and not results else meta["status"]
+        return meta|{"profile":profile,"status":status,"category":category,"language":params["language"],
+                     "results":results,"ranking":"shared_q10","candidate_count":len(rows),"returned_count":len(results)}
+    except (OSError,ValueError,RuntimeError,TypeError,KeyError,AttributeError,RecursionError,http.client.HTTPException):
+        return error(profile,"unavailable","profile_search_failed")
+
+def runtime_binding(c,profile):
+    # Accepted C005 routine validates ownership, namespaces and process
+    # network namespace identities before either endpoint is contacted.
+    v,cid,fingerprint=c.c004_state()
+    rt=c.c4rt
+    name=rt.NAMES[profile]
+    ident=rt.docker_id(name)
+    if not ident:
+        raise ValueError("profile_worker_missing")
+    st=json.loads(rt.out("docker","inspect","--format","{{json .State}}",ident))
+    if st.get("Running") is not True or type(st.get("Pid")) is not int or st["Pid"]<=1 or not st.get("StartedAt"):
+        raise ValueError("profile_worker_not_running")
+    return v,cid,fingerprint,ident,st["Pid"],st["StartedAt"]
+
+def root_request(c,profile,params,*,connection=http.client.HTTPConnection):
+    """Call the installed root-only veth listener by its fixed IPv4 address.
+
+    Caller must hold the existing C005 lock and have verified the reviewed
+    runtime pins. Direct HTTP, no proxy, redirects, provider cookie, arbitrary
+    endpoint, or user query in subprocess command lines. HTTP timeout is an
+    inactivity bound; the existing outer operator deadline remains necessary.
+    """
+    if os.geteuid()!=0 or profile not in PROFILES:
+        raise ValueError("profile_transport_denied")
+    if not isinstance(params,dict) or set(params)!={"q","format","language","engines","safesearch"}:
+        raise ValueError("profile_transport_fields")
+    if params["format"]!="json" or params["safesearch"]!="1" or params["engines"] not in {",".join(x) for x in POOLS.values()}:
+        raise ValueError("profile_transport_fields")
+    before=runtime_binding(c,profile)
+    endpoint=c.c4cfg.HOST[profile][2]
+    body=urllib.parse.urlencode(params).encode("ascii")
+    if len(body)>8192:
+        raise ValueError("profile_request_budget")
+    conn=connection(endpoint,8080,timeout=25)
+    try:
+        conn.request("POST","/search",body=body,headers={"Content-Type":"application/x-www-form-urlencoded",
+                     "Accept":"application/json","Connection":"close"})
+        response=conn.getresponse()
+        mime=response.getheader("Content-Type","").split(";",1)[0].strip().lower()
+        # Never follow a redirect or decode an unexpected response type.
+        raw=response.read(MAX_REPLY+1) if response.status==200 and mime=="application/json" else b""
+        if len(raw)>MAX_REPLY:
+            raise ValueError("profile_response_budget")
+        result=response.status,mime,raw
+    finally:
+        conn.close()
+    if runtime_binding(c,profile)!=before:
+        raise ValueError("profile_runtime_changed")
+    return result
