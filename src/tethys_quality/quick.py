@@ -5,11 +5,11 @@ import json
 import re
 import time
 from urllib.parse import urlsplit,unquote
-from tethys_remote.quality import terms,host
+from tethys_remote.quality import terms,host,url_key,normalized_title
 from tethys_evidence.lookup import NUM
 from .measure import normalize
 from .policy import POOLS
-from tethys_evidence.lookup_ingest import structured_rows
+from tethys_evidence.lookup_ingest import structured_rows,wiki_entity
 
 FAST_POOLS={
     "standard":("duckduckgo","seznam","wikipedia"),
@@ -109,6 +109,22 @@ def related_context(a,b):
             or len(titles)>=2 and similarity(a["title_context"],b["title_context"])>=.60
             and len(a["body"]&b["body"])>=2)
 
+# Known disambiguation wording is deliberately a veto, not a general
+# language/identity classifier. Never identify entities across URLs.
+DISAMBIGUATION=re.compile(r"\b(?:disambiguation|may refer to|can refer to|begriffsklärung|steht für|може означати|може позначати|неоднозначність)\b",re.I)
+
+def same_reference_context(a,b,query):
+    left,right=a["row"],b["row"]
+    if {left.get("kind","snippet"),right.get("kind","snippet")}!={"snippet","structured"}:
+        return False
+    key=wiki_entity(left["url"])
+    if not key or key!=wiki_entity(right["url"]):
+        return False
+    title=normalized_title(query)
+    if not title or any(normalized_title(row["title"])!=title for row in (left,right)):
+        return False
+    return not any(DISAMBIGUATION.search(unquote(row["url"])+" "+row["title"]+" "+row["snippet"]) for row in (left,right))
+
 def conflict(a,b):
     return bool(a["numbers"] and b["numbers"] and a["numbers"]!=b["numbers"]
                 and similarity(a["body"],b["body"])>=.45)
@@ -163,8 +179,10 @@ def summarize(rows,query,limit,budget):
                         if conflict(g[0],h[0])),None)
     disagreement=conflict_pair is not None
     strong_context=len(q)>=2 and all(g[0]["coverage"]>=.75 and g[0]["coverage"]*len(q)>=2 for g in plausible)
-    divergent=any(not related_context(g[0],h[0]) for i,g in enumerate(plausible) for h in plausible[i+1:])
-    ambiguous=disagreement or (len(plausible)>1 and divergent and not strong_context)
+    divergent=any(not related_context(g[0],h[0]) and not same_reference_context(g[0],h[0],query)
+                  for i,g in enumerate(plausible) for h in plausible[i+1:])
+    competing=len(plausible)>1 and divergent and not strong_context
+    ambiguous=disagreement or competing
     compact_mode=not visual and not ambiguous and budget<=1600
     target=min(limit,3 if compact_mode else MAX_GROUPS)
     # Soft host diversity within equally eligible groups. Preserve distinct
@@ -207,7 +225,9 @@ def summarize(rows,query,limit,budget):
     leads_only=not visual and bool(evidence) and all(x["source_role"] in weak_roles|{"index"} for x in evidence)
     result={"status":"partial" if leads_only else "ambiguous" if ambiguous else "ok" if evidence else "insufficient",
             "evidence":evidence,"possible_numeric_disagreement":disagreement,
-            "topics_omitted":max(0,len(plausible)-len(evidence)),"weak_sources_omitted":weak_omitted}
+            "topics_omitted":max(0,len(plausible)-len(evidence)),"weak_sources_omitted":weak_omitted,
+            "competing_contexts":competing,
+            "evidence_url_count":len({wiki_entity(x["url"]) or url_key(x["url"]) or x["url"] for x in evidence})}
     if leads_only:
         result["evidence_quality"]="leads_only"
         result["next_step"]="Only media, generated artwork or index previews are available. They do not establish factual attributes. Use broader search or a relevant reference page if needed."

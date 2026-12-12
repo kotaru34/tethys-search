@@ -52,3 +52,55 @@ class ContextTests(unittest.TestCase):
         r=summarize(rows,"Aster Solar Winds pilot",5,2400)
         self.assertEqual(len(r["evidence"]),4)
         self.assertEqual(r["status"],"ok")
+
+    def test_exact_wiki_reference_complementary_passages_not_competing(self):
+        for title,slug,body,short in (
+                ("FreeBSD","FreeBSD","FreeBSD descends from the Berkeley Software Distribution with a long history of development.","Free and open-source Unix-like operating system."),
+                ("Львів","Львів","Львів має багатовікову історію та архітектурні пам'ятки.","Місто на заході України."),
+                ("Chemnitz","Chemnitz","Chemnitz entwickelte sich im Laufe der Industrialisierung zu einem bedeutenden Standort.","Stadt im Freistaat Sachsen.")):
+            with self.subTest(title=title):
+                url="https://en.wikipedia.org/wiki/"+slug
+                rows=[{"title":title,"snippet":body,"url":url,"kind":"structured"},
+                      {"title":title,"snippet":short,"url":url}]
+                r=summarize(rows,title,5,4000)
+                self.assertEqual(r["status"],"ok")
+                self.assertFalse(r["competing_contexts"])
+                self.assertEqual(r["evidence_url_count"],1)
+                self.assertEqual(len(r["evidence"]),2)
+
+    def test_same_reference_does_not_merge_disambiguation_or_other_pages(self):
+        rows=[{"title":"Mercury","snippet":"Mercury may refer to a Roman messenger deity.","kind":"structured","url":"https://en.wikipedia.org/wiki/Mercury"},
+              {"title":"Mercury","snippet":"Mercury is a rocky planet orbiting the Sun.","url":"https://en.wikipedia.org/wiki/Mercury"}]
+        r=summarize(rows,"Mercury",5,1100)
+        self.assertEqual(r["status"],"ambiguous")
+        self.assertTrue(r["competing_contexts"])
+        rows[0]["snippet"]="Mercury is a Roman messenger deity."
+        rows[1]["url"]="https://en.wikipedia.org/wiki/Mercury_(planet)"
+        r=summarize(rows,"Mercury",5,1100)
+        self.assertTrue(r["competing_contexts"])
+        self.assertEqual(r["evidence_url_count"],2)
+
+    def test_wiki_timeout_is_partial_not_ambiguity(self):
+        from unittest.mock import Mock
+        from tethys_quality.quick import execute_fast
+        url="https://en.wikipedia.org/wiki/FreeBSD"
+        payload={"results":[{"title":"FreeBSD","content":"Free and open-source Unix-like operating system","url":url,"engine":"wikipedia"}],
+                 "infoboxes":[{"infobox":"FreeBSD","id":url,"content":"FreeBSD descends from the Berkeley Software Distribution and supports multiple architectures.",
+                               "engine":"wikipedia","engines":["wikipedia"],"urls":[{"url":url}]}],
+                 "unresponsive_engines":[["wikidata","timeout"]]}
+        req=Mock(return_value=(200,"application/json",json.dumps(payload).encode()))
+        r=execute_fast(req,{},"FreeBSD","wiki",5,4000)
+        self.assertEqual(r["status"],"partial")
+        self.assertFalse(r["competing_contexts"])
+        self.assertEqual(r["evidence_url_count"],1)
+        self.assertEqual(r["engine_failures"][0]["engine"],"wikidata")
+        req.assert_called_once()
+
+    def test_same_reference_numeric_contrast_not_suppressed(self):
+        url="https://en.wikipedia.org/wiki/Fixture"
+        rows=[{"title":"Fixture","snippet":"Fixture contains 16 gigabytes of memory and supports dual network ports.","url":url,"kind":"structured"},
+              {"title":"Fixture","snippet":"Fixture contains 32 gigabytes of memory and supports dual network ports.","url":url}]
+        r=summarize(rows,"Fixture",5,1100)
+        self.assertTrue(r["possible_numeric_disagreement"])
+        self.assertEqual(r["status"],"ambiguous")
+        self.assertFalse(r["competing_contexts"])
