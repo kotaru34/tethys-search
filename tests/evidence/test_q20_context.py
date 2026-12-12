@@ -56,8 +56,8 @@ class ContextTests(unittest.TestCase):
     def test_exact_wiki_reference_complementary_passages_not_competing(self):
         for title,slug,body,short in (
                 ("FreeBSD","FreeBSD","FreeBSD descends from the Berkeley Software Distribution with a long history of development.","Free and open-source Unix-like operating system."),
-                ("Львів","Львів","Львів має багатовікову історію та архітектурні пам'ятки.","Місто на заході України."),
-                ("Chemnitz","Chemnitz","Chemnitz entwickelte sich im Laufe der Industrialisierung zu einem bedeutenden Standort.","Stadt im Freistaat Sachsen.")):
+                ("Київ","Київ","Київ має багатовікову історію та архітектурні пам'ятки.","Столиця України."),
+                ("Berlin","Berlin","Berlin entwickelte sich im Laufe der Geschichte zu einem bedeutenden Standort.","Hauptstadt der Bundesrepublik Deutschland.")):
             with self.subTest(title=title):
                 url="https://en.wikipedia.org/wiki/"+slug
                 rows=[{"title":title,"snippet":body,"url":url,"kind":"structured"},

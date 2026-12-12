@@ -23,7 +23,9 @@ def target_rank(result,domains):
             return i
     return None
 
-def compare(request,baseline,sleep=time.sleep,cases=CASES):
+def compare(request,baseline,sleep=time.sleep,cases=CASES,*,budget=1100):
+    if type(budget) is not int or not 300<=budget<=6000:
+        raise ValueError("invalid_budget")
     blocked=set()
     report={}
     for label,q,category,lang,targets in cases:
@@ -46,13 +48,15 @@ def compare(request,baseline,sleep=time.sleep,cases=CASES):
             if category in ("standard","wiki"):
                 rows.extend({"title":b["title"],"url":b["url"],"snippet":b["text"][:800],"kind":"structured"}
                     for b in structured_rows(payload,category,q))
-            old=baseline(rows,q,5,1100)
-            new=summarize(rows,q,5,1100)
+            old=baseline(rows,q,5,budget)
+            new=summarize(rows,q,5,budget)
             report[label]={"status":meta["status"],"elapsed_ms":round((time.monotonic()-start)*1000),
                 "expected_target":bool(targets),"expected_rank_baseline":target_rank(old,targets),
                 "expected_rank_candidate":target_rank(new,targets),"baseline_evidence":len(old["evidence"]),
                 "candidate_evidence":len(new["evidence"]),"candidate_status":new["status"],
                 "baseline_status":old["status"],"baseline_disagreement":bool(old.get("possible_numeric_disagreement")),
+                "candidate_effective_status":"partial" if new["status"]=="ok" and meta["status"]=="partial" else new["status"],
+                "candidate_competing_contexts":new.get("competing_contexts"),"candidate_evidence_url_count":new.get("evidence_url_count"),
                 "candidate_disagreement":bool(new.get("possible_numeric_disagreement")),
                 "weak_sources_omitted":new.get("weak_sources_omitted",0),
                 "source_roles":[x["source_role"] for x in new["evidence"]],

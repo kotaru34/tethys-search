@@ -29,6 +29,8 @@ function referenceDetail(row,channel){
     if(typeof row.similarity==="number"&&row.similarity>=0&&row.similarity<=1)details.push((row.similarity*100).toFixed(1)+"% provider similarity");
     details.push("unverified");return details.join(" · ");
   }
+  if(channel==="contextual_leads"||row.association_quality==="title_only_association")return provider.slice(0,120)+" · title association only · not a verified visual match";
+  if(row.association_quality==="image_url_association")return provider.slice(0,120)+" · linked image URL association · unverified";
   return provider.slice(0,120)+" · "+(typeof row.match_type==="string"?row.match_type.slice(0,40):channel==="image_hints"?"hint":"reference")+" · unverified";
 }
 async function boundedJSON(res){
@@ -116,7 +118,8 @@ function encoded(file){
 }
 function display(result){
   let count=0;const seen=new Set();
-  for(const [key,heading] of [["matches","Visual matches"],["source_evidence","Source references"],["image_hints","Other unverified hints"]]){
+  const weakOnly=Array.isArray(result.matches)&&result.matches.length>0&&result.matches.every(row=>row&&row.association_quality==="title_only_association");
+  for(const [key,heading] of [["matches",weakOnly?"Contextual page leads (title only)":"Visual matches"],["contextual_leads","Contextual page leads (title only)"],["source_evidence","Source references"],["image_hints","Other unverified hints"]]){
     const rows=document.createElement("ol");
     for(const row of Array.isArray(result[key])?result[key].slice(0,20):[]){
       if(!row||typeof row!=="object")continue;
