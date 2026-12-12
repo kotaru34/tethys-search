@@ -17,3 +17,5 @@ Algorithm-only release 165e5501b2ca6c5bd2bbf4c47c3aa1871ba8e74d passed all six w
 ## C009/C010 acceptance package
 
 Run the same exact six-layer CI on the acceptance checkout. This verifies regression tests, not the live C009 gates. The acceptance-only commit is not a runtime upgrade. See [C009/C010](c009-c010-acceptance.md).
+
+The independent Core registry reader is covered by real disposable SQLite tests in Offline, not a live registry check. Re-run the exact gate after this addition.

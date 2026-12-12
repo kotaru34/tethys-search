@@ -27,7 +27,8 @@ ROOT=batch.ROOT
 ALLOWED={"CHECKPOINT.md","README.md","docs/roadmap.md","docs/c009-c010-acceptance.md",
          "docs/product-release-gate.md",".github/workflows/product-release.yml",
          "scripts/c009_acceptance.py","src/tethys_quality/final_acceptance.py",
-         "tests/test_c009_acceptance.py"}
+         "tests/test_c009_acceptance.py","scripts/c009_core_registry.py",
+         "deploy/open-webui/registry_check.py","tests/test_c009_core_registry.py"}
 
 def snapshot():
     return {
