@@ -19,3 +19,7 @@ transition (including exact rollback), guest public RFC fetch in both
 profiles, official public v3 onion smoke, native registry update and
 actual chat. Existing router audit and synthetic XFRM evidence remain
 design-level; no real tunnel outage was observed.
+
+## Migration candidate
+
+Run `scripts/c005_profile_fetch_migrate.py apply --revision <reviewed SHA>` from the existing root-owned Search candidate checkout after exact CI succeeds. The existing worker modules remain pinned to 2033cf64; the independent operator checkout and its acceptance_revision move to the new operator-only pin. The migration snapshots exact before/after bytes and checks the current seal. It observes Private/Tor RFC fetch and the previously checked official public Tor Project onion address, plus one benign Ahmia query. Rollback restores the previous C005 and gateway pins and receipt bytes. Existing C004 worker settings and seal are retained. The video/package engine expansion requires a separate C004 lifecycle; this stage does not claim it is installed.

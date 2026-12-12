@@ -21,7 +21,7 @@ NAMES={"client.json":8192,"ca.pem":65536,"model.secret":128,"consent.secret":128
 STATUSES={"ok","partial","ambiguous","no_results","insufficient","invalid_request","blocked","rate_limited","unavailable","unsupported","rejected","conflicting"}
 CHECKS={"private_blocked","tor_blocked","native_tech","image","video","lookup","fetch","pdf_roundtrip","visual_url_denial"}
 LABELS={"private","tor","tech","image","video","lookup","fetch","pdf","visual_url_denial"}
-PROFILE_CHECKS={"private_search","tor_search","private_pdf_denied","tor_pdf_denied","private_image","tor_image","private_video","tor_packages","tor_science_lookup","tor_invalid_profile_preserved"}
+PROFILE_CHECKS={"private_search","tor_search","private_pdf_denied","tor_pdf_denied","private_image","tor_image","private_fetch","tor_fetch","tor_onion_fetch","tor_v2_denied","tor_science_lookup","tor_invalid_profile_preserved"}
 PROFILE_LABELS=PROFILE_CHECKS
 
 def need(ok,code):

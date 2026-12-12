@@ -142,7 +142,7 @@ class AttachmentVault:
         # Called by a trusted user-facing consent path, not by search_web.
         dest=visual_destinations(mode,providers)
         box=valid_crop(crop)
-        require(profile=="standard" or (profile_fetch is True and profile in ("private","tor") and row["operation"]=="fetch"),"profile_not_admitted")
+        require(profile=="standard","profile_not_admitted")
         require(mode!="anime_scene" or box is None,"invalid_crop")
         with self.lock:
             item=self._get(principal,attachment_id,profile)
@@ -218,8 +218,8 @@ def plan(row,principal,vault,*,internal_fetch=False,profile_fetch=False):
     require(isinstance(row,dict) and isinstance(row.get("operation"),str),"invalid_request")
     profile=row.get("profile")
     require(profile in principal.profiles,"profile_denied")
-    # Guest admission is currently Standard only; never downgrade profile.
-    require(profile=="standard","profile_not_admitted")
+    # Fetch admission is supplied by the authenticated gateway, not row fields.
+    require(profile=="standard" or (profile_fetch is True and profile in ("private","tor") and row["operation"]=="fetch"),"profile_not_admitted")
     op=row["operation"]
     base={"operation","profile"}
     if op in ("search","quick_lookup"):

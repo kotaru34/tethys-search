@@ -53,3 +53,5 @@ Profile parity native 0.7.0 shares the server capability catalog. Quality CI boo
 Parity CI correction: Private real isolated boot + both exact upstream config merges; Tor live proxy check explicitly deferred to guest startup. Include shared capability module in shell toolkit package.
 
 C005 profile fetch candidate: independent operator pin 22a2722297d217e359d5c0bf0f396f83f0558fe7, protected runtime source parity, explicit separate fetch admission, same-profile result projection and cache isolation regressions. Requires coordinated migration and guest verification.
+
+C005 fetch migration candidate: prior five layers passed, evidence contract corrected; independent pin and exact receipt transition, rollback and guest smoke gates. Native profile smoke covers image and retrieval, with v2 rejection. Require exact release gate before applying.

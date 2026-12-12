@@ -37,16 +37,19 @@ async def native_smoke():
     checks[label]=(r.get("status") in ("ok","partial","ambiguous") and r.get("profile")=="tor"
         and r.get("fetched_documents")==0 and isinstance(evidence,list) and bool(evidence)
         and all(isinstance(x,dict) and x.get("profile")=="tor" and "arxiv" in x.get("engines",[]) for x in evidence))
-    label="private_video"
-    r=await probe(label,"search",profile="private",category="video",query="FreeBSD installation tutorial",language="en",max_results=3)
-    hits=r.get("results",[])
-    checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")=="private" and isinstance(hits,list) and bool(hits)
-                   and all(isinstance(x,dict) and x.get("profile")=="private" and x.get("result_kind")=="indexed_video" and x.get("playback_verified") is False for x in hits))
-    label="tor_packages"
-    r=await probe(label,"search",profile="tor",category="packages",query="requests",language="en",max_results=3)
-    hits=r.get("results",[])
-    checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")=="tor" and isinstance(hits,list) and bool(hits)
-                   and all(isinstance(x,dict) and x.get("profile")=="tor" for x in hits))
+    # Separate synthetic retrieval context to keep each fixed smoke group
+    # within the existing per-user request budget.
+    ctx["__user__"]={"id":"fixture-fetch-"+secrets.token_hex(8)}
+    for label,role,url in (("private_fetch","private","https://www.rfc-editor.org/rfc/rfc2606.html"),
+        ("tor_fetch","tor","https://www.rfc-editor.org/rfc/rfc2606.html"),
+        ("tor_onion_fetch","tor","http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/")):
+        r=await probe(label,"fetch",profile=role,url=url,mode="documentation",max_chars=3000)
+        text=r.get("markdown","")
+        checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")==role and r.get("http_status")==200
+            and isinstance(text,str) and len(text.strip())>=100)
+    label="tor_v2_denied"
+    r=await probe(label,"fetch",profile="tor",url="http://"+"a"*16+".onion/")
+    checks[label]=r.get("status")=="invalid_request" and r.get("profile")=="tor" and r.get("error")=="obsolete_onion_v2"
     label="tor_invalid_profile_preserved"
     r=await probe(label,"quick_lookup",profile="tor",category="image",query="fixture")
     checks[label]=r.get("status")=="invalid_request" and r.get("profile")=="tor"

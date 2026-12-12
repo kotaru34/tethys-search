@@ -1,3 +1,9 @@
+# C005 — profile fetch migration candidate
+
+55cf184 implemented profile fetch and passed five of six product layers; evidence found a residual Standard-only check. Fixed the contract at the intended entry point and restored the attachment grant check. Added exact C005 pin/receipt and gateway migration from live 9f3793c with preserved runtime seal, rollback, private/Tor RFC and official v3 onion smoke, and a single Ahmia observation. Existing image/onion engines need no C004 restart; video/package settings expansion remains separate. Exact CI required before apply.
+
+## Prior checkpoint
+
 # C005 — profile fetch code candidate
 
 New independent C005 pin 22a2722297d217e359d5c0bf0f396f83f0558fe7 changes only root operator admission, reuses installed runtime modules. Candidate gateway routes explicit Private/Tor fetch through the existing C005 broker with separate root config fetch_profiles and runtime seal checks. Uses existing profile-keyed snapshots. Current production 9f3793c. Coordinated pin/receipt migration, live v3 onion smoke and exact CI remain pending.
