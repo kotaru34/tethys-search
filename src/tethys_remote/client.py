@@ -123,23 +123,23 @@ class RemoteClient:
     def search_web(self,user,chat,arguments):
         return self.request(user,chat,"execute",arguments)
 
-    def add_attachment(self,user,chat,mime,data):
+    def add_attachment(self,user,chat,mime,data,profile="standard"):
         if type(data) is not bytes or not 1<=len(data)<=MAX_INPUT:
             raise ValueError("attachment_size")
-        return self.request(user,chat,"attachment_add",{"profile":"standard","mime":mime,
+        return self.request(user,chat,"attachment_add",{"profile":profile,"mime":mime,
                             "data_b64":base64.b64encode(data).decode("ascii")})
 
-    def grant_visual(self,user,chat,attachment_id,mode,providers,crop=None):
-        request={"profile":"standard","attachment_id":attachment_id,"mode":mode,"providers":providers}
+    def grant_visual(self,user,chat,attachment_id,mode,providers,crop=None,profile="standard"):
+        request={"profile":profile,"attachment_id":attachment_id,"mode":mode,"providers":providers}
         if crop is not None:
             request["crop"]=crop
         return self.request(user,chat,"attachment_grant",request)
 
-    def grant_url(self,user,chat,url,mode,providers,crop=None):
-        request={"profile":"standard","url":url,"mode":mode,"providers":providers}
+    def grant_url(self,user,chat,url,mode,providers,crop=None,profile="standard"):
+        request={"profile":profile,"url":url,"mode":mode,"providers":providers}
         if crop is not None:
             request["crop"]=crop
         return self.request(user,chat,"url_grant",request)
 
-    def remove_attachment(self,user,chat,attachment_id):
-        return self.request(user,chat,"attachment_remove",{"profile":"standard","attachment_id":attachment_id})
+    def remove_attachment(self,user,chat,attachment_id,profile="standard"):
+        return self.request(user,chat,"attachment_remove",{"profile":profile,"attachment_id":attachment_id})

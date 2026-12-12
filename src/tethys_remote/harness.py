@@ -36,20 +36,22 @@ def invoke(client,args,context):
         request=prepare(args)
     except (ValueError,TypeError,UnicodeError):
         return error("invalid_request_or_context",profile=argument_profile(args))
-    if request["profile"]!="standard" and request["operation"] not in ("search","quick_lookup","fetch"):
+    if request["profile"]!="standard" and request["operation"] not in ("search","quick_lookup","fetch","reverse_image"):
         return error("profile_not_admitted","blocked",request["profile"])
     op=request["operation"]
     if op not in ("pdf","reverse_image"):
         return client.execute(request,user=user,chat=chat)
+    if op=="reverse_image" and "url" in request:
+        return client.execute(request,user=user,chat=chat,allow_upload=context.allow_upload is True)
     if not isinstance(context.attachments,tuple) or len(context.attachments)>16:
-        return error("invalid_attachment_context")
+        return error("invalid_attachment_context",profile=request["profile"])
     allowed=("application/pdf",) if op=="pdf" else ("image/jpeg","image/png","image/webp")
     matches=[a for a in context.attachments if isinstance(a,Attachment) and a.mime in allowed]
     if len(matches)!=1:
-        return error("attachment_required" if not matches else "select_one_attachment","invalid_request" if not matches else "ambiguous")
+        return error("attachment_required" if not matches else "select_one_attachment","invalid_request" if not matches else "ambiguous",profile=request["profile"])
     a=matches[0]
     if type(a.content) is not bytes or not 1<=len(a.content)<=MAX_INPUT:
-        return error("attachment_size")
+        return error("attachment_size",profile=request["profile"])
     return client.execute(request,user=user,chat=chat,attachment=a.content,mime=a.mime,allow_upload=context.allow_upload is True)
 
 def tool_message(client,call,context):

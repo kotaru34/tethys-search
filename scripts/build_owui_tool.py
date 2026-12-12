@@ -14,7 +14,7 @@ PARTS=("src/tethys_evidence/gateway_wire.py","src/tethys_remote/client.py",
 HEADER='''"""
 title: Tethys Search
 description: Quick context lookup first, broad search, web retrieval, PDF and reverse image search.
-version: 0.7.1
+version: 0.8.0
 required_open_webui_version: 0.13.4
 """
 '''

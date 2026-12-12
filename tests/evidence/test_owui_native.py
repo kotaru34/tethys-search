@@ -76,9 +76,20 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.execute.call_args.args[0]["max_results"],5)
         self.assertTrue(self.client.execute.call_args.kwargs["user"].startswith("user_"))
         self.assertNotIn("user",inspect.signature(self.tool.search_web).parameters)
-    async def test_profile_blocked_before_attachment(self):
-        self.assertEqual((await self.call("reverse_image",profile="private",mode="product"))["status"],"blocked")
+    async def test_profile_pdf_blocked_before_attachment(self):
+        self.assertEqual((await self.call("pdf",profile="private"))["status"],"blocked")
         self.client.execute.assert_not_called()
+    async def test_profile_visual_url_and_attachment_forwarded(self):
+        for role in ("private","tor"):
+            self.client.execute.return_value={"status":"ok","profile":role,"matches":[]}
+            r=await self.call("reverse_image",profile=role,mode="product",url="https://example.org/a.jpg")
+            self.assertEqual(r["profile"],role)
+            self.assertEqual(self.client.execute.call_args.args[0]["profile"],role)
+            self.assertTrue(self.client.execute.call_args.kwargs["allow_upload"])
+            with patch.object(self.mod,"_attachment",new=AsyncMock(return_value=(b"data","image/png",1))):
+                r=await self.call("reverse_image",profile=role,mode="artwork")
+            self.assertEqual(r["profile"],role)
+            self.assertEqual(self.client.execute.call_args.kwargs["attachment"],b"data")
     async def test_reject_unrelated_fields(self):
         self.assertEqual((await self.call("pdf",url="file:///etc/passwd"))["status"],"invalid_request")
         self.client.execute.assert_not_called()

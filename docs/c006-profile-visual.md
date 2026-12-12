@@ -13,3 +13,7 @@ Root wrapper uses existing C005 account and global lock, C004 namespace path and
 ## Gateway candidate
 
 Local consent and model roles use the same selected-profile principal for images, with per-profile one-use attachment and URL grants. Gateway and root backend enforce the configured visual_profiles list, then the root operator uses the scoped worker for both acquisition and provider upload. Existing PDF behavior remains out of scope. Native client and installation transition remain pending. No new admission in current production.
+
+## Native candidate
+
+C006 native profile visual candidate 0.8.0: existing remote consent methods receive selected profile for add/grant/remove and URL grants, native and harness forward reverse_image through the existing function, client rejects cross-profile results; image cache already includes profile. PDF behavior unchanged. Current Search production 8f3f788. Migration and live provider acceptance still pending.

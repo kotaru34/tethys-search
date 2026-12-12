@@ -16,6 +16,24 @@ class ClientTests(unittest.TestCase):
         self.consent.add_attachment.return_value={"status":"ok","attachment_id":"img"}
         self.consent.grant_visual.return_value={"status":"ok","consent_id":"grant"}
         self.consent.remove_attachment.return_value={"status":"ok"}
+    def test_visual_profile_propagates_through_consent_and_cleanup(self):
+        for role in ("private","tor"):
+            self.consent.add_attachment.return_value={"status":"ok","profile":role,"attachment_id":"img"}
+            self.consent.grant_visual.return_value={"status":"ok","profile":role,"consent_id":"grant"}
+            self.consent.remove_attachment.return_value={"status":"ok","profile":role}
+            self.model.search_web.return_value={"status":"ok","profile":role,"matches":[{"title":"fixture"}]}
+            r=self.client.execute({"operation":"reverse_image","profile":role,"mode":"duplicate"},user="u",chat="c",attachment=b"image",mime="image/png",allow_upload=True)
+            self.assertEqual(r["profile"],role)
+            for fn in (self.consent.add_attachment,self.consent.grant_visual,self.consent.remove_attachment):
+                self.assertEqual(fn.call_args.kwargs["profile"],role)
+            self.assertEqual(self.model.search_web.call_args.args[2]["profile"],role)
+            self.consent.grant_url.return_value={"status":"ok","profile":role,"consent_id":"grant"}
+            r=self.client.execute({"operation":"reverse_image","profile":role,"mode":"duplicate","url":"https://example.org/a.jpg"},user="u",chat="c",allow_upload=True)
+            self.assertEqual(r["profile"],role)
+            self.assertEqual(self.consent.grant_url.call_args.kwargs["profile"],role)
+        self.model.search_web.return_value={"status":"ok","profile":"standard","matches":[{"title":"wrong"}]}
+        r=self.client.execute({"operation":"reverse_image","profile":"tor","mode":"duplicate","url":"https://example.org/a.jpg"},user="u",chat="c",allow_upload=True)
+        self.assertEqual(r,{"status":"unavailable","profile":"tor","error":"backend_profile_mismatch"})
     def test_exact_result_budget_and_no_double_rank(self):
         r=self.client.execute({"operation":"search","query":"A","max_results":1},user="u",chat="c")
         self.assertEqual(r["ranking"],"shared_q10")

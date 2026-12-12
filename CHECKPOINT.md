@@ -1,3 +1,9 @@
+# C006 — native profile visual candidate
+
+C006 native profile visual candidate 0.8.0: existing remote consent methods receive selected profile for add/grant/remove and URL grants, native and harness forward reverse_image through the existing function, client rejects cross-profile results; image cache already includes profile. PDF behavior unchanged. Current Search production 8f3f788. Migration and live provider acceptance still pending.
+
+## Prior checkpoint
+
 # C006 — profile visual gateway candidate
 
 The scoped transport is now connected to the existing gateway and root operator. Explicit visual_profiles admission binds image attachment/URL grants, model requests and root network work to the selected profile. Current production lacks this admission. Tests cover one-use grants, cross-profile rejection, cleanup and backend result mismatch. Native client and reviewed activation remain next.
