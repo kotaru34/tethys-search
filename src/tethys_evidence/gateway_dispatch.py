@@ -31,11 +31,11 @@ STATUS=("ok","partial","no_results","insufficient","ambiguous","conflicting","bl
 # provider payloads, byte fields and operator details.
 PUBLIC_FIELDS={
     "search_live":("results","category","language","ranking","candidate_count","returned_count","foreign_rows","unresponsive_engines","errors","engines_returned","engine_failures","blocked_engines","market","outside_market_rows","result_kind","availability_verified","identity_verified","video_page_references","video_scope","weak_video_rows"),
-    "quick_lookup_live":("engine_failures","lookup_mode","lookup_ms","topics_omitted","weak_sources_omitted","evidence_quality","next_step","engines_returned","blocked_engines","search_errors","language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
+    "quick_lookup_live":("engine_failures","lookup_mode","lookup_ms","topics_omitted","weak_sources_omitted","competing_contexts","evidence_url_count","evidence_quality","next_step","engines_returned","blocked_engines","search_errors","language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
     "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","method","warnings","redirects","media_assets","canonical_url","canonical_verified","canonical_provenance","cache_ttl_seconds"),
     "pdf_text":("pages","page_count","truncated","text_chars","chars","ocr_performed","ocr_required","text_layer","empty_text_pages","pages_examined","ocr_status","ocr_attempted_pages","ocr_pages","ocr_pending_pages","ocr_languages"),
     "reverse_image":("provider","matches","http_status"),
-    "visual_search":("mode","matches","source_evidence","image_hints","identity_verified","score_semantics","providers"),
+    "visual_search":("mode","matches","source_evidence","image_hints","identity_verified","score_semantics","providers","title_only_association_count","contextual_leads"),
 }
 # Defense in depth against accidental raw byte fields nested in output.
 FORBIDDEN_KEYS=frozenset(("data_b64","image_b64","api_key","consent_id","attachment_id","raw","body","cookie","cookies","authorization","http_trace","page_schema","acquisition"))
@@ -97,7 +97,7 @@ def public_response(op,result,limit=None,*,snapshot=False):
         if k in result:
             out[k]=public_value(result[k])
     if limit is not None:
-        for k in ("results","matches","image_hints","source_evidence"):
+        for k in ("results","matches","image_hints","source_evidence","contextual_leads"):
             if isinstance(out.get(k),list):
                 out[k]=out[k][:limit]
     if op=="visual_search":
@@ -105,7 +105,7 @@ def public_response(op,result,limit=None,*,snapshot=False):
         # product row is only evidence of a candidate from the provider.
         out.update({"result_kind":"visual_references","availability_verified":False,
                     "identity_verified":False,"market_search_required":True})
-        for key in ("matches","source_evidence","image_hints"):
+        for key in ("matches","source_evidence","image_hints","contextual_leads"):
             for item in out.get(key,[]) if isinstance(out.get(key),list) else []:
                 if isinstance(item,dict):
                     item["availability_verified"]=False

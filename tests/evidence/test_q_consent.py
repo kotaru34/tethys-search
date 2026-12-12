@@ -7,7 +7,7 @@ from tethys_search.fetch_policy import FetchError
 
 URL="https://www.google.com/search?vsrid=fixture&udm=37"
 CONSENT="https://consent.google.com/m?continue=fixture"
-PAGE=b'<a class="LBcIee" href="https://shop.example.org/item"><span class="Yt787">Bottle model</span></a>'
+PAGE=b'<div class="vEWxFf RCxtQc my5z3d"><a class="LBcIee" href="https://shop.example.org/item"><span class="Yt787">Bottle model</span></a></div>'
 def form(url=URL,action="https://consent.google.com/save",label="Reject all"):
     return ('<form action="'+action+'" method="post"><input type="hidden" name="continue" value="'+escape(url,quote=True)+'"><input type="hidden" name="set_eom" value="true"><button>'+label+'</button></form>').encode()
 
