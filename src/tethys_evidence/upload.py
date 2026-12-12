@@ -177,10 +177,17 @@ def fetch_public_image(row,transport):
 def worker_transport(row,domains):
     """Only trusted operator envelope selects the route. No user-supplied proxy."""
     import ipaddress
-    if not isinstance(row,dict) or set(row) not in ({"request","dns","extra"},{"request","dns","extra","profile","tor_proxy"}):
+    if not isinstance(row,dict) or set(row) not in ({"request","dns","extra"},{"request","dns","extra","profile","tor_proxy","namespace_inode"}):
         raise FetchError("invalid_request")
     profile=row.get("profile","standard")
     proxy=row.get("tor_proxy")
+    if profile!="standard":
+        import os
+        inode=row.get("namespace_inode")
+        if type(inode) is not int or inode<=0 or os.stat("/proc/self/ns/net").st_ino!=inode:
+            raise FetchError("visual_namespace_mismatch")
+    elif "namespace_inode" in row:
+        raise FetchError("invalid_request")
     if profile not in ("standard","private","tor"):
         raise FetchError("provider_not_admitted")
     if profile=="tor":

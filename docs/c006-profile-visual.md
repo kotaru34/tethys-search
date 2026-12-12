@@ -5,3 +5,7 @@ Operator scope correction: attached PDF parsing/OCR is local computation, not a 
 ## Design
 
 The existing C006 worker uses C005 Transport for fixed-endpoint HTTP POST and public image acquisition. C005 already implements pinned DNS, IPv4 socket and Tor SOCKS RESOLVE/CONNECT. The next root operator step must select the existing per-profile account and network namespace, bind Tor to the configured transit SOCKS address (never model input), and verify the current runtime seal before and after the network job. The existing offline sanitizer stays independent of network profile. Attachment and URL grants must be bound to the selected profile, with family browser behavior preserved. Only then enable the gateway and client capability. Candidate tests currently exercise loopback fixtures, not a real provider or network namespace. A selected external provider receives the sanitized image regardless of profile; the route changes, not the data disclosed to that provider.
+
+## Scoped worker candidate
+
+Root wrapper uses existing C005 account and global lock, C004 namespace path and exact SOCKS transit endpoint. The worker independently compares its network namespace inode against the root-supplied value before constructing Transport. Separate visual_profiles admission must be a subset of fetch_profiles. Existing endpoint admission, image normalization and one-provider semantics retained. This helper is not yet wired to public operation dispatch; no server changes.

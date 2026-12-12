@@ -133,6 +133,10 @@ def network(row):
         require(not c.guard_exists(),"stale_guard_review")
         require(c.base.inspect_core()==cid and c.base.fingerprint()==fingerprint,"standard_core_changed")
 
+def profile_visual_network(row,profile,admission):
+    from tethys_quality.profile_visual_runtime import network as scoped_network
+    return scoped_network(c,row,profile,admission,unit,common,C005_LIB/"venv/bin/python")
+
 def reverse(row):
     common_fields={"operation","profile","provider","consent","api_key"}
     require(set(row) in (common_fields|{"data_b64"},common_fields|{"url"}) and

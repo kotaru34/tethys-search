@@ -1,3 +1,9 @@
+# C006 — scoped visual network worker candidate
+
+Added root-only profile transport using existing C004 namespace and C005 account, with explicit visual admission and pre/post seal checks. Worker checks actual namespace inode before network access. No public activation. Next integrate grants, gateway, native and migration.
+
+## Prior checkpoint
+
 # C006 — visual transport fixture correction
 
 Corrected Lens test to set transport.profile explicitly. Corrected Tor proxy binding to match the fixed C004 benchmark-range transit endpoint rather than RFC1918 assumptions. Exact release gate pending. Existing production remains 8f3f788.

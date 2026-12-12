@@ -69,3 +69,5 @@ C007 document enrichment also bounds canonical URL parsing failures and rejects 
 C006 initial profile transport candidate: same-profile fixed provider request and raster acquisition using existing C005 Transport; fixture POST, proxy envelope and mismatched profile tests. Gateway and root admission remain Standard-only. PDF is excluded from profile parity.
 
 C006 transport follow-up: bind Tor worker envelope to exact C004 transit SOCKS address; update Lens fixture to specify Standard transport identity. First candidate quality job 150472452136 failed because the prior fixture omitted that identity. Exact CI required again.
+
+C006 scoped operator transport candidate: explicit visual_profiles subset, C005 per-profile UID and namespace, worker verifies actual namespace inode before connection, current seal checked around each transaction, cleanup and Standard core invariants. Root helper is not yet dispatched by the gateway. Synthetic runtime and envelope tests; actual namespace/provider acceptance pending.

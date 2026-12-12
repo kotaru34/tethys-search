@@ -3,6 +3,7 @@ import hashlib
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import json
 import socket
+import os
 import threading
 import unittest
 from unittest.mock import patch
@@ -69,7 +70,7 @@ class UploadTests(unittest.TestCase):
     def test_profile_bound_trace_post(self):
         for role,proxy in (("private",None),("tor",["198.19.240.13",9050])):
             row=req()|{"profile":role}
-            transport=worker_transport({"request":row,"dns":"9.9.9.9","extra":[],"profile":role,"tor_proxy":proxy},set())
+            transport=worker_transport({"request":row,"dns":"9.9.9.9","extra":[],"profile":role,"tor_proxy":proxy,"namespace_inode":os.stat("/proc/self/ns/net").st_ino},set())
             self.assertEqual(transport.profile,role)
             self.assertEqual(transport.tor_proxy,proxy)
             with patch.object(transport,"connect",side_effect=lambda t:socket.create_connection(self.server.server_address,timeout=2)) as connect:
@@ -80,10 +81,10 @@ class UploadTests(unittest.TestCase):
                 connect.assert_called_once()
             self.assertEqual(self.server.observed[-1][2],DATA)
     def test_profile_worker_envelope(self):
-        row={"request":req()|{"profile":"tor"},"dns":"9.9.9.9","extra":[],"profile":"tor","tor_proxy":["198.19.240.13",9050]}
+        row={"request":req()|{"profile":"tor"},"dns":"9.9.9.9","extra":[],"profile":"tor","tor_proxy":["198.19.240.13",9050],"namespace_inode":os.stat("/proc/self/ns/net").st_ino}
         for bad in (row|{"tor_proxy":None},row|{"tor_proxy":["127.0.0.1",9050]},
                     row|{"tor_proxy":["8.8.8.8",9050]},row|{"tor_proxy":["198.19.240.13",80]},
-                    row|{"request":req()},row|{"profile":"private"},
+                    row|{"request":req()},row|{"profile":"private"},row|{"namespace_inode":-1},
                     row|{"request":req("tineye","key")|{"profile":"tor"}}):
             with self.assertRaises(FetchError):
                 worker_transport(bad,set())

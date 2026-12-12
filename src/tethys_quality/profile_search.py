@@ -229,13 +229,16 @@ def root_request(c,profile,params,*,connection=http.client.HTTPConnection,diagno
     return result
 
 def validate_admission(value):
-    if not isinstance(value,dict) or set(value) not in ({"profiles","runtime_sha256"},{"profiles","runtime_sha256","fetch_profiles"}):
+    if not isinstance(value,dict) or set(value) not in ({"profiles","runtime_sha256"},{"profiles","runtime_sha256","fetch_profiles"},{"profiles","runtime_sha256","fetch_profiles","visual_profiles"}):
         raise ValueError("profile_search_config")
     profiles=value["profiles"]
     if not isinstance(profiles,list) or not profiles or any(x not in PROFILES for x in profiles) or len(set(profiles))!=len(profiles):
         raise ValueError("profile_search_config")
     fetch=value.get("fetch_profiles",[])
     if not isinstance(fetch,list) or any(x not in profiles for x in fetch) or len(set(fetch))!=len(fetch):
+        raise ValueError("profile_search_config")
+    visual=value.get("visual_profiles",[])
+    if not isinstance(visual,list) or any(x not in fetch for x in visual) or len(set(visual))!=len(visual):
         raise ValueError("profile_search_config")
     if not isinstance(value["runtime_sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",value["runtime_sha256"]):
         raise ValueError("profile_search_config")
