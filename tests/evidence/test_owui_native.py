@@ -29,6 +29,18 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
     async def call(self,op,**kw):
         raw=await self.tool.search_web(op,__user__={"id":"user"},__metadata__={"chat_id":"chat"},**kw)
         return json.loads(raw)
+    async def test_profile_validation_preserves_requested_profile(self):
+        for role in ("private","tor"):
+            r=await self.call("quick_lookup",profile=role,category="image",query="FreeBSD")
+            self.assertEqual((r["status"],r["profile"]),("invalid_request",role))
+        self.client.execute.assert_not_called()
+    async def test_science_lookup_is_forwarded_with_profile(self):
+        self.client.execute.return_value={"status":"ok","profile":"tor","evidence":[]}
+        r=await self.call("quick_lookup",profile="tor",category="science",query="distributed storage")
+        self.assertEqual(r["profile"],"tor")
+        self.assertEqual(self.client.execute.call_args.args[0]["fetch_top"],0)
+        self.assertEqual(self.client.execute.call_args.args[0]["category"],"science")
+        self.assertEqual(self.client.execute.call_args.args[0]["profile"],"tor")
     async def test_native_search_and_only_one_function(self):
         self.assertEqual([x for x in dir(self.tool) if not x.startswith("_") and callable(getattr(self.tool,x))],["search_web"])
         r=await self.call("search",query="FRRouting",category="tech")

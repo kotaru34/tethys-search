@@ -349,9 +349,9 @@ def run_locked(row):
                 result=visual_search(row)
             elif op=="quick_lookup_live":
                 result=lookup_live(row)
-            elif op=="profile_search_live":
+            elif op in ("profile_search_live","profile_lookup_live"):
                 from tethys_evidence.gateway_service import load_config
-                from tethys_quality.profile_search import execute,root_request,seal_matches
+                from tethys_quality.profile_search import execute,execute_lookup,root_request,seal_matches
                 admission=load_config().get("profile_search",{})
                 requested=row.get("profile")
                 if requested not in admission.get("profiles",()):
@@ -364,7 +364,8 @@ def run_locked(row):
                         if not seal_matches(c,admission):
                             raise ValueError("profile_runtime_unverified")
                         return response
-                    result=execute(dict(row,operation="search"),guarded,admitted=tuple(admission["profiles"]))
+                    lookup=op=="profile_lookup_live"
+                    result=(execute_lookup if lookup else execute)(dict(row,operation="quick_lookup" if lookup else "search"),guarded,admitted=tuple(admission["profiles"]))
             elif op=="search_live":
                 result=search_live(row)
             elif op=="fetch_live":

@@ -13,7 +13,7 @@ import time
 
 from .gateway_contract import AttachmentVault,ContractError,Principal,plan,admitted_visual
 from tethys_quality.policy import fields as search_fields
-from tethys_quality.profile_search import compile_search, PROFILES as PRIVATE_PROFILES
+from tethys_quality.profile_search import compile_search, compile_lookup, PROFILES as PRIVATE_PROFILES
 from .gateway_cache import ReadingCache,TTL,SNAPSHOT_CHARS,cache_key,cacheable,document_window
 from .thumbnail_budget import ThumbnailBudget
 
@@ -216,35 +216,39 @@ class Gateway:
         # Never populate or read Standard caches from this path.
         if profile not in self.profile_search or profile not in principal.profiles:
             return envelope("blocked",profile,"profile_not_admitted")
+        lookup=row.get("operation")=="quick_lookup"
         try:
-            _,_,_,limit,_,_=compile_search(row)
+            _,_,_,limit,_,_=(compile_lookup if lookup else compile_search)(row)
         except (ValueError,TypeError):
-            return envelope("unsupported",profile,"profile_search_scope")
+            return envelope("unsupported",profile,"profile_lookup_scope" if lookup else "profile_search_scope")
         if not self.active.acquire(blocking=False):
             return envelope("rate_limited",profile,"backend_busy")
         try:
             if not self.admit(principal):
                 return envelope("rate_limited",profile,"request_budget")
-            result=self.backend(dict(row,operation="profile_search_live"))
+            result=self.backend(dict(row,operation="profile_lookup_live" if lookup else "profile_search_live"))
             if not isinstance(result,dict) or result.get("status") not in STATUS:
                 raise ValueError("backend_response")
             if result.get("profile")!=profile:
                 # The root broker may produce an infrastructure error without
                 # a profile. No result or successful status can cross profiles.
-                if result.get("status") not in ("unavailable","rate_limited","invalid_request") or "results" in result or result.get("profile") is not None:
+                if result.get("status") not in ("unavailable","rate_limited","invalid_request") or ("results" in result or "evidence" in result) or result.get("profile") is not None:
                     raise ValueError("backend_profile_mismatch")
                 return envelope(result["status"],profile,"backend_"+result["status"])
             out=envelope(result["status"],profile)
-            for k in (*PUBLIC_FIELDS["search_live"],"weak_bing_rows"):
+            key="evidence" if lookup else "results"
+            fields=PUBLIC_FIELDS["quick_lookup_live" if lookup else "search_live"]
+            for k in (*fields,"weak_bing_rows","category"):
                 if k in result:
                     out[k]=public_value(result[k])
-            hits=out.get("results",[])
-            if (result.get("status") in ("ok","partial","no_results","insufficient") and "results" not in out) or not isinstance(hits,list) or any(not isinstance(x,dict) or x.get("profile")!=profile for x in hits):
+            hits=out.get(key,[])
+            if (result.get("status") in ("ok","partial","no_results","insufficient","ambiguous") and key not in out) or not isinstance(hits,list) or any(not isinstance(x,dict) or x.get("profile")!=profile for x in hits):
                 raise ValueError("backend_profile_mismatch")
-            out["results"]=hits[:limit]
-            out["returned_count"]=len(out["results"])
-            if result.get("status") not in ("ok","partial","no_results","insufficient"):
-                out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","c005_busy") else "backend_"+result["status"]
+            out[key]=hits[:limit]
+            if not lookup:
+                out["returned_count"]=len(out[key])
+            if result.get("status") not in ("ok","partial","no_results","insufficient","ambiguous"):
+                out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","profile_lookup_scope","c005_busy") else "backend_"+result["status"]
             if out.get("status")=="insufficient" and out.get("weak_bing_rows",0):
                 out["error"]="low_relevance"
             out.update(budget=self.budget(principal),cache_hit=False)

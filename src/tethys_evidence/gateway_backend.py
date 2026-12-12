@@ -41,10 +41,13 @@ def attachment_data(value):
 def validate_backend(row,*,profile_search=()):
     require(isinstance(row,dict))
     op=row.get("operation")
-    if op=="profile_search_live":
-        from tethys_quality.profile_search import compile_search
+    if op in ("profile_search_live","profile_lookup_live"):
+        from tethys_quality.profile_search import compile_search,compile_lookup
         require(row.get("profile") in profile_search)
-        compile_search(dict(row,operation="search"))
+        if op=="profile_search_live":
+            compile_search(dict(row,operation="search"))
+        else:
+            compile_lookup(dict(row,operation="quick_lookup"))
     elif op in ("search_live","quick_lookup_live","fetch_live"):
         original={"search_live":"search","quick_lookup_live":"quick_lookup","fetch_live":"fetch"}[op]
         p=plan(dict(row,operation=original),Principal("local","local"),AttachmentVault(),internal_fetch=op=="fetch_live")

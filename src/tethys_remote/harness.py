@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import hashlib
 import json
-from .search_web import TOOL,prepare,error
+from .search_web import TOOL,prepare,error,argument_profile
 from .client import MAX_INPUT
 from tethys_evidence.gateway_wire import unique_pairs,bad_constant
 
@@ -30,13 +30,13 @@ class Context:
 def invoke(client,args,context):
     """Trusted harness supplies current attachments, never a model path."""
     if not isinstance(context,Context):
-        return error("missing_context")
+        return error("missing_context",profile=argument_profile(args))
     try:
         user,chat=context.ids()
         request=prepare(args)
     except (ValueError,TypeError,UnicodeError):
-        return error("invalid_request_or_context")
-    if request["profile"]!="standard" and request["operation"]!="search":
+        return error("invalid_request_or_context",profile=argument_profile(args))
+    if request["profile"]!="standard" and request["operation"] not in ("search","quick_lookup"):
         return error("profile_not_admitted","blocked",request["profile"])
     op=request["operation"]
     if op not in ("pdf","reverse_image"):

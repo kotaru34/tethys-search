@@ -11,6 +11,7 @@ from pathlib import Path
 import json
 import os
 import urllib.parse
+import time
 from .policy import language,query_text,repo_name
 from .measure import normalize
 from .rank import compact_rows
@@ -75,6 +76,59 @@ def execute(row,request,*,admitted=()):
                      "results":results,"ranking":"shared_q10","candidate_count":candidate_count,"returned_count":len(results)}
     except (OSError,ValueError,RuntimeError,TypeError,KeyError,AttributeError,RecursionError,http.client.HTTPException):
         return error(profile,"unavailable","profile_search_failed")
+
+def compile_lookup(row):
+    if not isinstance(row,dict) or row.get("operation")!="quick_lookup" or not set(row)<=FIELDS|{"fetch_top","refresh"}:
+        raise ValueError("profile_lookup_arguments")
+    if type(row.get("fetch_top",0)) is not int or row.get("fetch_top",0)!=0:
+        raise ValueError("profile_lookup_fetch_unavailable")
+    if "refresh" in row and type(row["refresh"]) is not bool:
+        raise ValueError("profile_lookup_arguments")
+    budget=row.get("max_chars",1100)
+    if type(budget) is not int or not 300<=budget<=6000:
+        raise ValueError("profile_lookup_arguments")
+    search={k:v for k,v in row.items() if k not in ("fetch_top","refresh","max_chars")}
+    search.update(operation="search",max_chars=48000,max_results=20)
+    profile,category,q,_,_,_=compile_search(search)
+    limit=row.get("max_results",10)
+    if type(limit) is not int or not 1<=limit<=20:
+        raise ValueError("profile_lookup_arguments")
+    return profile,category,q,limit,budget,search
+
+def execute_lookup(row,request,*,admitted=()):
+    profile=row.get("profile") if isinstance(row,dict) else None
+    if profile not in PROFILES or profile not in admitted:
+        return error(profile if profile in PROFILES else None,"blocked","profile_not_admitted")
+    try:
+        profile,category,q,limit,budget,search=compile_lookup(row)
+    except (ValueError,TypeError):
+        return error(profile,"unsupported","profile_lookup_scope")
+    from .quick import summarize
+    start=time.monotonic()
+    raw=execute(search,request,admitted=admitted)
+    rows=raw.get("results",[])
+    result=summarize(rows,q,limit,budget)
+    if not result["evidence"] and raw["status"] in ("unavailable","blocked","rate_limited","unsupported","invalid_request"):
+        result["status"]=raw["status"]
+    elif result["status"]=="ok" and raw["status"]=="partial":
+        result["status"]="partial"
+    by_url={x["url"]:x for x in rows}
+    for item in result["evidence"]:
+        source=by_url[item["url"]]
+        item.update(profile=profile,engines=source["engines"])
+    result.update(profile=profile,category=category,language=raw.get("language","auto"),
+                  lookup_mode="fast_preview",lookup_ms=round((time.monotonic()-start)*1000),
+                  search_status=raw["status"],engines_returned=raw.get("engines_returned",[]),
+                  blocked_engines=raw.get("blocked_engines",[]),search_errors=raw.get("errors",[]),
+                  engine_failures=raw.get("engine_failures",[]),weak_bing_rows=raw.get("weak_bing_rows",0),
+                  fetched_documents=0)
+    if not result["evidence"]:
+        if result["weak_bing_rows"] and raw["status"]=="insufficient":
+            result["error"]="low_relevance"
+        elif raw.get("error"):
+            result["error"]=raw["error"]
+        result["next_step"]="No relevant attributed preview available. Stop if providers are unavailable; use broader search only with a materially different query."
+    return result
 
 def runtime_binding(c,profile):
     # Accepted C005 routine validates ownership, namespaces and process

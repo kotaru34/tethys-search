@@ -1,3 +1,9 @@
+# C004 — profile lookup candidate and requested-profile error fix
+
+Operator observed Tor fetch blocked and science lookup rejected with wrong profile label. Prepared snippet-only private/Tor lookup with same profile search transport, explicit excerpt provenance, native 0.6.1 and gateway/client regressions. C005 fetch admission remains separate. [Lookup review](docs/c004-profile-lookup.md). Bing quality candidate 115dab5 exact release and offline CI passed; no new runtime deployment yet.
+
+## Prior checkpoint
+
 # C004 — real native chat observed; Bing relevance regression
 
 Operator screenshot confirms actual Tor calls, Bing first-word noise, DDG access denied/suspended, repeated calls. Candidate adds bounded Bing-only lexical screen and read-only same-response quality probe; probe excludes previously refused DDG. See [quality review](docs/c004-profile-quality.md). Current deployed pin remains 1239113d; native source registry hash not yet independently checked. No private query or output recorded.

@@ -16,7 +16,7 @@ class RegistryCheckTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name).resolve()
         self.db=self.root/"webui.db"
-        self.code='"""\ntitle: Tethys Search\nversion: 0.6.0\n"""\nraise RuntimeError("never execute")\n'
+        self.code='"""\ntitle: Tethys Search\nversion: 0.6.1\n"""\nraise RuntimeError("never execute")\n'
         self.expected={"exact":registry.digest(self.code),"normalized":registry.digest(registry.normalized(self.code))}
         props={key:{"type":"string"} for key in registry.FIELDS}
         props["crop"]={"type":"array"}
@@ -46,8 +46,8 @@ class RegistryCheckTest(unittest.TestCase):
         self.update("content",self.code+"# changed\n")
         self.assertEqual(registry.inspect_registry(self.db,self.expected)["status"],"registry_review_required")
     def test_old_version_and_disabled_and_stale_spec(self):
-        self.update("content",self.code.replace("0.6.0","0.1.0"))
-        self.assertFalse(registry.inspect_registry(self.db,self.expected)["checks"]["version_0_6_0"])
+        self.update("content",self.code.replace("0.6.1","0.1.0"))
+        self.assertFalse(registry.inspect_registry(self.db,self.expected)["checks"]["version_0_6_1"])
         self.update("content",self.code)
         self.update("is_active",0)
         self.assertEqual(registry.inspect_registry(self.db,self.expected)["status"],"registry_review_required")
