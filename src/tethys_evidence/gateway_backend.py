@@ -38,10 +38,14 @@ def attachment_data(value):
         raise ValueError("backend_request_denied") from None
     require(1<=len(data)<=MAX_INPUT)
 
-def validate_backend(row):
+def validate_backend(row,*,profile_search=()):
     require(isinstance(row,dict))
     op=row.get("operation")
-    if op in ("search_live","quick_lookup_live","fetch_live"):
+    if op=="profile_search_live":
+        from tethys_quality.profile_search import compile_search
+        require(row.get("profile") in profile_search)
+        compile_search(dict(row,operation="search"))
+    elif op in ("search_live","quick_lookup_live","fetch_live"):
         original={"search_live":"search","quick_lookup_live":"quick_lookup","fetch_live":"fetch"}[op]
         p=plan(dict(row,operation=original),Principal("local","local"),AttachmentVault(),internal_fetch=op=="fetch_live")
         require(backend_request(p)==row)
@@ -82,9 +86,10 @@ def trusted(path,directory=False):
             (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)))
 
 class OperatorBackend:
-    def __init__(self,revision,*,fault=FAULT,deadline=DEADLINE):
+    def __init__(self,revision,*,fault=FAULT,deadline=DEADLINE,profile_search=()):
         require(isinstance(revision,str) and REVISION.fullmatch(revision))
         self.revision=revision
+        self.profile_search=profile_search
         self.fault=fault
         self.deadline=deadline
         self.failed=False
@@ -119,7 +124,7 @@ class OperatorBackend:
 
     def __call__(self,row):
         try:
-            validate_backend(row)
+            validate_backend(row,profile_search=self.profile_search)
         except (ValueError,TypeError,KeyError):
             return {"status":"invalid_request","error":"backend_request_denied"}
         if self.failed or os.path.lexists(self.fault):

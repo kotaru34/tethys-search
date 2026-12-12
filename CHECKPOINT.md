@@ -1,3 +1,9 @@
+# C004/C008 — restricted model gateway integration candidate
+
+Exact six-layer product CI for b1920ea [48913111613](https://github.com/kotaru34/tethys-search/actions/runs/48913111613) passed. Private/Tor search now has opt-in gateway, root broker, runtime seal, native client 0.6.0 and end-to-end mocked role/profile contract tests. See [integration](docs/c004-profile-gateway.md). Production is still ef8e35e/native 0.5.0. Next exact CI and coordinated migration, including local seal and public profile smoke; no actual router outage claimed.
+
+## Prior checkpoint
+
 # C004/C008 — synthetic router regression passed; restricted search backend candidate
 
 2026-12-12: synthetic router CI [48912765934](https://github.com/kotaru34/tethys-search/actions/runs/48912765934) at 5a7b4d6 independently checked logs: all 11 actual XFRM/nftables checks true, including encrypted positive control, missing SA/policy no cleartext, route/mark loss rejected, Standard positive/continuity, and cleanup. No real router change. Actual outage explicitly deferred; no claim of live router packet proof.

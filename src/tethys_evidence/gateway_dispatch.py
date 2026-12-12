@@ -13,6 +13,7 @@ import time
 
 from .gateway_contract import AttachmentVault,ContractError,Principal,plan,admitted_visual
 from tethys_quality.policy import fields as search_fields
+from tethys_quality.profile_search import compile_search, PROFILES as PRIVATE_PROFILES
 from .gateway_cache import ReadingCache,TTL,SNAPSHOT_CHARS,cache_key,cacheable,document_window
 from .thumbnail_budget import ThumbnailBudget
 
@@ -144,9 +145,12 @@ def public_response(op,result,limit=None,*,snapshot=False):
     return out
 
 class Gateway:
-    def __init__(self,vault,backend,clock=time.monotonic):
+    def __init__(self,vault,backend,clock=time.monotonic,*,profile_search=()):
         if not isinstance(vault,AttachmentVault) or not callable(backend):
             raise ValueError("gateway_config")
+        if not isinstance(profile_search,tuple) or len(set(profile_search))!=len(profile_search) or any(x not in PRIVATE_PROFILES for x in profile_search):
+            raise ValueError("profile_search_config")
+        self.profile_search=profile_search
         self.vault=vault
         self.backend=backend
         self.clock=clock
@@ -207,10 +211,55 @@ class Gateway:
             self.global_times.append(now)
             return True
 
+    def execute_private_search(self,row,principal,profile):
+        # Private requests share the same execution lane and rate budget.
+        # Never populate or read Standard caches from this path.
+        if profile not in self.profile_search or profile not in principal.profiles:
+            return envelope("blocked",profile,"profile_not_admitted")
+        try:
+            _,_,_,limit,_,_=compile_search(row)
+        except (ValueError,TypeError):
+            return envelope("unsupported",profile,"profile_search_scope")
+        if not self.active.acquire(blocking=False):
+            return envelope("rate_limited",profile,"backend_busy")
+        try:
+            if not self.admit(principal):
+                return envelope("rate_limited",profile,"request_budget")
+            result=self.backend(dict(row,operation="profile_search_live"))
+            if not isinstance(result,dict) or result.get("status") not in STATUS:
+                raise ValueError("backend_response")
+            if result.get("profile")!=profile:
+                # The root broker may produce an infrastructure error without
+                # a profile. No result or successful status can cross profiles.
+                if result.get("status") not in ("unavailable","rate_limited","invalid_request") or "results" in result or result.get("profile") is not None:
+                    raise ValueError("backend_profile_mismatch")
+                return envelope(result["status"],profile,"backend_"+result["status"])
+            out=envelope(result["status"],profile)
+            for k in PUBLIC_FIELDS["search_live"]:
+                if k in result:
+                    out[k]=public_value(result[k])
+            hits=out.get("results",[])
+            if not isinstance(hits,list) or any(not isinstance(x,dict) or x.get("profile")!=profile for x in hits):
+                raise ValueError("backend_profile_mismatch")
+            out["results"]=hits[:limit]
+            out["returned_count"]=len(out["results"])
+            if result.get("status") not in ("ok","partial","no_results","insufficient"):
+                out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","c005_busy") else "backend_"+result["status"]
+            out.update(budget=self.budget(principal),cache_hit=False)
+            if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>MAX_RESPONSE:
+                raise ValueError("response_budget")
+            return out
+        except Exception:
+            return envelope("unavailable",profile,"backend_failed")
+        finally:
+            self.active.release()
+
     def execute(self,row,principal):
         if not isinstance(principal,Principal):
             return envelope("blocked",error="authentication_required")
         profile=row.get("profile") if isinstance(row,dict) else None
+        if profile in PRIVATE_PROFILES and profile in self.profile_search:
+            return self.execute_private_search(row,principal,profile)
         if profile not in principal.profiles or profile!="standard":
             return envelope("blocked",profile if profile in ("standard","private","tor") else None,"profile_not_admitted")
         def respond(out,hit=False):

@@ -84,3 +84,39 @@ def classify(phases,checks,external_requested):
                 if result["status"]=="observations_match_packet_evidence_pending"
                 else "external_observation_incomplete")
     return "profile_baseline_observed_external_gates_pending" if len(phases)==1 else "profile_review_incomplete"
+
+
+def _inventory_output(proc):
+    if proc.returncode!=0 or not 1<=len(proc.stdout)<=4*1024*1024:
+        raise ValueError("probe_output")
+    return json.loads(proc.stdout)
+
+def inventory(c,v):
+    rt,cfg=c.c4rt,c.c4cfg
+    checks={}
+    for role,ns in cfg.NS.items():
+        links=_inventory_output(rt.call("ip","-n",ns,"-j","link","show"))
+        expect={"lo","host","transit"} if role in cfg.HOST else {"lo",v["nic"],cfg.TRANSIT["private"][0],cfg.TRANSIT["tor"][0]}
+        checks[role+"_interfaces"]={x["ifname"] for x in links}==expect and len(links)==len(expect)
+        ipv6=_inventory_output(rt.call("ip","-n",ns,"-j","-6","addr","show"))
+        checks[role+"_ipv6_absent"]=isinstance(ipv6,list) and not any(x.get("addr_info") for x in ipv6)
+    for role in cfg.HOST:
+        checks[role+"_docker_none"]=rt.out("docker","inspect","--format","{{.HostConfig.NetworkMode}}",rt.NAMES[role])=="none"
+    def defaults(role):
+        return _inventory_output(rt.call("ip","-n",cfg.NS[role],"-j","-4","route","show","default"))
+    checks["private_default_transit"]=default_matches(defaults("private"),cfg.TRANSIT["private"][1],"transit")
+    checks["uplink_default_dedicated"]=default_matches(defaults("uplink"),v["gateway"],v["nic"])
+    checks["tor_no_default"]=defaults("tor")==[]
+    # A missing route lookup alone is insufficient; the inventory above
+    # must also be present and valid. No actual direct traffic generated.
+    checks["tor_no_direct_dns_route"]=rt.call("ip","-n",cfg.NS["tor"],"-4","route","get",v["dns"],check=False).returncode!=0
+    checks["tor_no_direct_internet_route"]=rt.call("ip","-n",cfg.NS["tor"],"-4","route","get","1.1.1.1",check=False).returncode!=0
+    tables={}
+    for role,(family,name,_) in TABLES.items():
+        args=("nft","-j","list","table",family,name)
+        proc=rt.call(*args) if role=="host" else rt.nex(cfg.NS["uplink" if role=="nat" else role],*args)
+        tables[role]=_inventory_output(proc)
+    digest=fingerprint(tables)
+    checks["scoped_nft_inventory"]=True
+    return checks,digest
+

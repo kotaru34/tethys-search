@@ -12,9 +12,10 @@ from .gateway_dispatch import Gateway,MAX_RESPONSE,envelope
 from .gateway_wire import MAX_REQUEST,MAX_REPLY,exchange,serve_connection
 
 class LocalGateway:
-    def __init__(self,backend):
+    def __init__(self,backend,*,profile_search=()):
         self.vault=AttachmentVault()
-        self.gateway=Gateway(self.vault,backend)
+        self.gateway=Gateway(self.vault,backend,profile_search=profile_search)
+        self.profile_search=profile_search
 
     def prune(self):
         with self.vault.lock:
@@ -31,6 +32,8 @@ class LocalGateway:
             if role=="model":
                 if action!="execute":
                     return envelope("blocked",error="role_denied")
+                if req.get("profile") in self.profile_search:
+                    p=Principal(row["user"],row["chat"],("standard",)+self.profile_search)
                 return self.gateway.execute(req,p)
             if role!="consent":
                 return envelope("blocked",error="role_denied")

@@ -25,13 +25,17 @@ def load_config(path=CONFIG):
         if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode&0o022 or not 1<=st.st_size<=4096:
             raise ValueError("untrusted_config")
         cfg=json.loads(f.read(4097),object_pairs_hook=unique_pairs)
-    if not isinstance(cfg,dict) or set(cfg)!={"revision","gateway_uid","model_uid","consent_uid"}:
+    required={"revision","gateway_uid","model_uid","consent_uid"}
+    if not isinstance(cfg,dict) or not required<=set(cfg) or set(cfg)-required-{"profile_search"}:
         raise ValueError("invalid_config")
     if not isinstance(cfg["revision"],str) or not REVISION.fullmatch(cfg["revision"]):
         raise ValueError("invalid_config")
     uids=[cfg[k] for k in ("gateway_uid","model_uid","consent_uid")]
     if any(type(x) is not int or not 1<=x<2**31 for x in uids) or len(set(uids))!=3:
         raise ValueError("invalid_config")
+    if "profile_search" in cfg:
+        from tethys_quality.profile_search import validate_admission
+        validate_admission(cfg["profile_search"])
     return cfg
 
 def activated_socket():
@@ -55,10 +59,11 @@ def main():
         stage="configuration"
         cfg=load_config()
         role=sys.argv[1]
+        profiles=tuple(cfg.get("profile_search",{}).get("profiles",()))
         if role=="backend":
             if os.geteuid()!=0:
                 raise ValueError("backend_uid")
-            backend=OperatorBackend(cfg["revision"])
+            backend=OperatorBackend(cfg["revision"],profile_search=profiles)
             # Refuse service startup on an unexpected checkout revision.
             stage="backend_revision"
             try:
@@ -76,7 +81,7 @@ def main():
             def backend(row):
                 return exchange(BACKEND_SOCKET,row,expected_uid=0,wait=350)
             stage="gateway_listener"
-            gateway=LocalGateway(backend)
+            gateway=LocalGateway(backend,profile_search=profiles)
             with activated_socket() as listener:
                 serve(listener,{cfg["model_uid"]:"model",cfg["consent_uid"]:"consent"},
                       gateway.handle,reply_limit=MAX_RESPONSE,prune=gateway.prune)

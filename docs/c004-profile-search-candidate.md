@@ -45,3 +45,5 @@ separate reviewed migration/rollback, keep family and consent routes
 Standard-only, isolate caches, and make unsupported profile operations
 explicit in native descriptions. Actual client profile mismatch must be
 rejected rather than relabelled. The real router must not be changed.
+
+Update: opt-in wiring is now implemented in the separate [gateway candidate](c004-profile-gateway.md); the production configuration is unchanged.

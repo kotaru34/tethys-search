@@ -33,3 +33,5 @@ C004 live baseline at 378dc7e succeeded, but exact CI 48911390995 Evidence faile
 C004 router mechanism regression is separate CI (c004-router-xfrm.yml), with actual isolated XFRM and nftables, not actual router failure. Review both exact product gate and dedicated fixture before any new admission design. No production change.
 
 Restricted C004 profile search backend is an unconnected candidate. Exact CI exercises the closed contract, profile binding, no fallback, bounded transport and failure/drift. No deployed admission, actual private payload or router outage claim.
+
+Restricted gateway/native 0.6.0 candidate: require exact six-layer product CI and separate local migration acceptance before any profile admission. Previous b1920ea product gate 48913111613 passed.

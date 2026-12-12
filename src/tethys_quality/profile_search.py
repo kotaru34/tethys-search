@@ -5,6 +5,9 @@ no provider/transport substitution, no fetch, no uploads, no cached fallback.
 The accepted C004 worker inventory is smaller than the Standard engine pool.
 """
 import http.client
+import hashlib
+import re
+from pathlib import Path
 import json
 import os
 import urllib.parse
@@ -119,3 +122,57 @@ def root_request(c,profile,params,*,connection=http.client.HTTPConnection):
     if runtime_binding(c,profile)!=before:
         raise ValueError("profile_runtime_changed")
     return result
+
+def validate_admission(value):
+    if not isinstance(value,dict) or set(value)!={"profiles","runtime_sha256"}:
+        raise ValueError("profile_search_config")
+    profiles=value["profiles"]
+    if not isinstance(profiles,list) or not profiles or any(x not in PROFILES for x in profiles) or len(set(profiles))!=len(profiles):
+        raise ValueError("profile_search_config")
+    if not isinstance(value["runtime_sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",value["runtime_sha256"]):
+        raise ValueError("profile_search_config")
+    return value
+
+def runtime_seal(c):
+    # Local-only digest. Bind the audited configuration, current boot,
+    # namespace identities, worker process lifetime, scoped nft rules,
+    # routes and addresses. A restart/drift needs renewed local review.
+    from .profile_review import inventory
+    v,cid,fp=c.c004_state()
+    rt,cfg=c.c4rt,c.c4cfg
+    checks,digest=inventory(c,v)
+    if not all(checks.values()):
+        raise ValueError("profile_runtime_unverified")
+    names={role:Path("/run/netns",name).stat().st_ino for role,name in cfg.NS.items()}
+    workers={}
+    for role in PROFILES:
+        _,_,_,ident,pid,started=runtime_binding(c,role)
+        workers[role]=(ident,pid,started)
+    addresses={}
+    routes={}
+    for role,ns in cfg.NS.items():
+        addresses[role]=json.loads(rt.out("ip","-n",ns,"-j","-4","addr","show"))
+        routes[role]=json.loads(rt.out("ip","-n",ns,"-j","-4","route","show","table","all"))
+    # Addresses may contain transient lifetimes; exclude countdown values,
+    # retaining the actual address/prefix and device identity.
+    for links in addresses.values():
+        for link in links:
+            for address in link.get("addr_info",[]):
+                address.pop("valid_life_time",None)
+                address.pop("preferred_life_time",None)
+    for entries in routes.values():
+        for route in entries:
+            route.pop("expires",None)
+    actual=[f"{x['local']}/{x['prefixlen']}" for link in addresses["uplink"]
+            if link.get("ifname")==v["nic"] for x in link.get("addr_info",[]) if x.get("family")=="inet"]
+    if actual!=[v["address"]]:
+        raise ValueError("profile_runtime_unverified")
+    local={"configuration":v,"workers":workers,"namespaces":names,"nft":digest,
+           "addresses":addresses,"routes":routes,"boot":Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
+    return hashlib.sha256(json.dumps(local,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+def seal_matches(c,admission):
+    try:
+        return runtime_seal(c)==validate_admission(admission)["runtime_sha256"]
+    except Exception:
+        return False
