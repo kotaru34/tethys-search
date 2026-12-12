@@ -138,11 +138,11 @@ class AttachmentVault:
             self.items[handle]=Attachment(principal,profile,mime,data,hashlib.sha256(data).hexdigest(),
                                           self.clock()+ATTACHMENT_TTL)
             return handle
-    def grant(self,principal,attachment_id,profile,mode,providers,crop=None):
+    def grant(self,principal,attachment_id,profile,mode,providers,crop=None,*,profile_visual=False):
         # Called by a trusted user-facing consent path, not by search_web.
         dest=visual_destinations(mode,providers)
         box=valid_crop(crop)
-        require(profile=="standard","profile_not_admitted")
+        require(profile=="standard" or (profile_visual is True and profile in ("private","tor") and profile in principal.profiles),"profile_not_admitted")
         require(mode!="anime_scene" or box is None,"invalid_crop")
         with self.lock:
             item=self._get(principal,attachment_id,profile)
@@ -163,8 +163,8 @@ class AttachmentVault:
                     and grant.providers==dest and grant.crop==box,"consent_required")
             del self.grants[grant_id]
             return item.data
-    def grant_url(self,principal,url,profile,mode,providers,crop=None):
-        require(isinstance(principal,Principal) and profile=="standard" and profile in principal.profiles,"profile_denied")
+    def grant_url(self,principal,url,profile,mode,providers,crop=None,*,profile_visual=False):
+        require(isinstance(principal,Principal) and profile in principal.profiles and (profile=="standard" or (profile_visual is True and profile in ("private","tor"))),"profile_denied")
         normalized=public_image_url(url)
         dest=visual_destinations(mode,providers)
         box=valid_crop(crop)
@@ -212,14 +212,14 @@ def integer(value,lo,hi,code):
 def fields(row,needed,optional=()):
     require(set(needed)<=set(row)<=set(needed)|set(optional),"invalid_fields")
 
-def plan(row,principal,vault,*,internal_fetch=False,profile_fetch=False):
+def plan(row,principal,vault,*,internal_fetch=False,profile_fetch=False,profile_visual=False):
     """Compile typed tool JSON to internal operation. Never executes it."""
     require(isinstance(principal,Principal) and isinstance(vault,AttachmentVault),"authentication_required")
     require(isinstance(row,dict) and isinstance(row.get("operation"),str),"invalid_request")
     profile=row.get("profile")
     require(profile in principal.profiles,"profile_denied")
     # Fetch admission is supplied by the authenticated gateway, not row fields.
-    require(profile=="standard" or (profile_fetch is True and profile in ("private","tor") and row["operation"]=="fetch"),"profile_not_admitted")
+    require(profile=="standard" or (profile in ("private","tor") and ((profile_fetch is True and row["operation"]=="fetch") or (profile_visual is True and row["operation"]=="reverse_image"))),"profile_not_admitted")
     op=row["operation"]
     base={"operation","profile"}
     if op in ("search","quick_lookup"):

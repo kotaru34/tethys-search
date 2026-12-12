@@ -61,10 +61,11 @@ def main():
         role=sys.argv[1]
         profiles=tuple(cfg.get("profile_search",{}).get("profiles",()))
         fetch_profiles=tuple(cfg.get("profile_search",{}).get("fetch_profiles",()))
+        visual_profiles=tuple(cfg.get("profile_search",{}).get("visual_profiles",()))
         if role=="backend":
             if os.geteuid()!=0:
                 raise ValueError("backend_uid")
-            backend=OperatorBackend(cfg["revision"],profile_search=profiles,profile_fetch=fetch_profiles)
+            backend=OperatorBackend(cfg["revision"],profile_search=profiles,profile_fetch=fetch_profiles,profile_visual=visual_profiles)
             # Refuse service startup on an unexpected checkout revision.
             stage="backend_revision"
             try:
@@ -82,7 +83,7 @@ def main():
             def backend(row):
                 return exchange(BACKEND_SOCKET,row,expected_uid=0,wait=350)
             stage="gateway_listener"
-            gateway=LocalGateway(backend,profile_search=profiles,profile_fetch=fetch_profiles)
+            gateway=LocalGateway(backend,profile_search=profiles,profile_fetch=fetch_profiles,profile_visual=visual_profiles)
             with activated_socket() as listener:
                 serve(listener,{cfg["model_uid"]:"model",cfg["consent_uid"]:"consent"},
                       gateway.handle,reply_limit=MAX_RESPONSE,prune=gateway.prune)

@@ -60,12 +60,12 @@ def backend_request(p):
     if op=="reverse_image":
         if p["providers"]!=["trace.moe"] or p["crop"] is not None:
             raise ContractError("provider_not_admitted")
-        return {"operation":op,"profile":"standard","provider":"trace.moe",
+        return {"operation":op,"profile":p["profile"],"provider":"trace.moe",
                 "api_key":None,"consent":True}|({"url":p["url"]} if "url" in p else {"data_b64":base64.b64encode(p["data"]).decode("ascii")})
     if op=="visual_search":
         if not admitted_visual(p["mode"],p["providers"]):
             raise ContractError("provider_not_admitted")
-        return {"operation":op,"profile":"standard","providers":p["providers"],"consent":True,
+        return {"operation":op,"profile":p["profile"],"providers":p["providers"],"consent":True,
                 "mode":p["mode"],"crop":p["crop"],"hint":p["hint"],"max_results":p["max_results"]}|({"url":p["url"]} if "url" in p else {"data_b64":base64.b64encode(p["data"]).decode("ascii")})
     raise ContractError("invalid_operation")
 
@@ -86,7 +86,7 @@ def public_value(value,depth=0):
     raise ValueError("response_type")
 
 def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
-    if profile!="standard" and (profile not in PRIVATE_PROFILES or op!="profile_fetch_live"):
+    if profile!="standard" and (profile not in PRIVATE_PROFILES or op not in ("profile_fetch_live","visual_search","reverse_image")):
         raise ValueError("backend_profile_mismatch")
     if not isinstance(result,dict) or result.get("status") not in STATUS:
         raise ValueError("backend_response")
@@ -138,7 +138,7 @@ def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
         if result.get("error") in ("public_image_url_required","image_http_status","image_content_type",
                                    "visual_fixture_unavailable","provider_rate_limited","provider_blocked",
                                    "visual_schema_changed","invalid_image","image_budget","image_too_large",
-                                   "provider_not_admitted","provider_challenge","provider_consent_required"):
+                                   "provider_not_admitted","provider_challenge","provider_consent_required","profile_visual_not_admitted","profile_runtime_unverified"):
             out["error"]=result["error"]
     if op=="pdf_text" and result.get("status")=="insufficient" and result.get("text_layer")=="none":
         out["error"]="no_text_layer"
@@ -147,13 +147,16 @@ def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
     return out
 
 class Gateway:
-    def __init__(self,vault,backend,clock=time.monotonic,*,profile_search=(),profile_fetch=()):
+    def __init__(self,vault,backend,clock=time.monotonic,*,profile_search=(),profile_fetch=(),profile_visual=()):
         if not isinstance(vault,AttachmentVault) or not callable(backend):
             raise ValueError("gateway_config")
         if not isinstance(profile_search,tuple) or len(set(profile_search))!=len(profile_search) or any(x not in PRIVATE_PROFILES for x in profile_search):
             raise ValueError("profile_search_config")
         if not isinstance(profile_fetch,tuple) or any(x not in profile_search for x in profile_fetch) or len(set(profile_fetch))!=len(profile_fetch):
             raise ValueError("profile_fetch_config")
+        if not isinstance(profile_visual,tuple) or len(set(profile_visual))!=len(profile_visual) or any(x not in profile_fetch for x in profile_visual):
+            raise ValueError("profile_visual_config")
+        self.profile_visual=profile_visual
         self.profile_fetch=profile_fetch
         self.profile_search=profile_search
         self.vault=vault
@@ -272,9 +275,10 @@ class Gateway:
             return envelope("blocked",error="authentication_required")
         profile=row.get("profile") if isinstance(row,dict) else None
         private_fetch=profile in self.profile_fetch and isinstance(row,dict) and row.get("operation")=="fetch"
-        if profile in PRIVATE_PROFILES and profile in self.profile_search and not private_fetch:
+        private_visual=profile in self.profile_visual and isinstance(row,dict) and row.get("operation")=="reverse_image"
+        if profile in PRIVATE_PROFILES and profile in self.profile_search and not (private_fetch or private_visual):
             return self.execute_private_search(row,principal,profile)
-        if profile not in principal.profiles or (profile!="standard" and not private_fetch):
+        if profile not in principal.profiles or (profile!="standard" and not (private_fetch or private_visual)):
             return envelope("blocked",profile if profile in ("standard","private","tor") else None,"profile_not_admitted")
         def respond(out,hit=False):
             out=dict(out)
@@ -291,7 +295,7 @@ class Gateway:
         # Attachment grants are never consumed while checking the cache.
         if op in TTL:
             try:
-                p=plan(row,principal,self.vault,profile_fetch=private_fetch)
+                p=plan(row,principal,self.vault,profile_fetch=private_fetch,profile_visual=private_visual)
                 request=backend_request(p)
                 key=cache_key(principal,p)
             except (ContractError,ValueError,TypeError) as exc:
@@ -308,12 +312,12 @@ class Gateway:
             return respond(envelope("rate_limited",profile,error="backend_busy"))
         try:
             if row.get("operation")=="reverse_image" and not admitted_visual(row.get("mode"),row.get("providers")):
-                return respond(envelope("unsupported",error="provider_not_admitted"))
+                return respond(envelope("unsupported",profile,error="provider_not_admitted"))
             if not self.admit(principal):
                 return respond(envelope("rate_limited",profile,error="request_budget"))
             if request is None:
                 try:
-                    p=plan(row,principal,self.vault,profile_fetch=private_fetch)
+                    p=plan(row,principal,self.vault,profile_fetch=private_fetch,profile_visual=private_visual)
                     request=backend_request(p)
                 except (ContractError,ValueError,TypeError) as exc:
                     return respond(envelope("invalid_request",profile,error=contract_code(exc)))
@@ -324,7 +328,7 @@ class Gateway:
                     # Use one existing C005 bounded extraction, then page it.
                     request["max_chars"]=SNAPSHOT_CHARS
                 result=self.backend(request)
-                if private_fetch and isinstance(result,dict) and result.get("profile") is None and result.get("status") in ("unavailable","rate_limited","invalid_request") and set(result)<={"status","error","error_type","fault_reason"}:
+                if (private_fetch or private_visual) and isinstance(result,dict) and result.get("profile") is None and result.get("status") in ("unavailable","rate_limited","invalid_request") and set(result)<={"status","error","error_type","fault_reason"}:
                     result=dict(result,profile=profile)
                 out=public_response(request["operation"],result,p.get("max_results"),snapshot=op=="fetch",profile=profile)
                 retained=False

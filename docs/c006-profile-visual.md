@@ -9,3 +9,7 @@ The existing C006 worker uses C005 Transport for fixed-endpoint HTTP POST and pu
 ## Scoped worker candidate
 
 Root wrapper uses existing C005 account and global lock, C004 namespace path and exact SOCKS transit endpoint. The worker independently compares its network namespace inode against the root-supplied value before constructing Transport. Separate visual_profiles admission must be a subset of fetch_profiles. Existing endpoint admission, image normalization and one-provider semantics retained. This helper is not yet wired to public operation dispatch; no server changes.
+
+## Gateway candidate
+
+Local consent and model roles use the same selected-profile principal for images, with per-profile one-use attachment and URL grants. Gateway and root backend enforce the configured visual_profiles list, then the root operator uses the scoped worker for both acquisition and provider upload. Existing PDF behavior remains out of scope. Native client and installation transition remain pending. No new admission in current production.

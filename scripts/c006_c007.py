@@ -137,17 +137,21 @@ def profile_visual_network(row,profile,admission):
     from tethys_quality.profile_visual_runtime import network as scoped_network
     return scoped_network(c,row,profile,admission,unit,common,C005_LIB/"venv/bin/python")
 
-def reverse(row):
+def reverse(row,*,network_call=None):
+    profile=row.get("profile")
+    scoped=network_call is not None
+    if network_call is None:
+        network_call=network
     common_fields={"operation","profile","provider","consent","api_key"}
     require(set(row) in (common_fields|{"data_b64"},common_fields|{"url"}) and
-            row["profile"]=="standard" and row["provider"] in ("trace.moe","tineye") and
+            (profile=="standard" and not scoped or profile in ("private","tor") and scoped) and row["provider"] in (("trace.moe",) if scoped else ("trace.moe","tineye")) and
             row["consent"] is True,"explicit_standard_provider_consent_required")
     # Operator policy: no paid external API or personal credentials.
     # The paid TinEye codec remains available only for offline fixture tests.
     from tethys_evidence.provider_policy import require_live_upload
     require_live_upload(row["provider"],row["api_key"])
     if "url" in row:
-        fetched=network({"operation":"fetch_public_image","url":row["url"]})
+        fetched=network_call({"operation":"fetch_public_image","url":row["url"]})
         if fetched.get("status")!="ok":
             return fetched
         data=fetched["data_b64"]
@@ -156,23 +160,28 @@ def reverse(row):
     image=offline({"operation":"sanitize_image","data_b64":data})
     if image.get("status")!="ok":
         return image
-    return network({"provider":row["provider"],"profile":"standard","consent":True,
+    return network_call({"provider":row["provider"],"profile":profile,"consent":True,
                     "image_b64":image["data_b64"],"sha256":image["sha256"],"api_key":row["api_key"]})
 
-def visual_search(row):
+def visual_search(row,*,network_call=None):
+    profile=row.get("profile")
+    scoped=network_call is not None
+    if network_call is None:
+        network_call=network
     # Explicit destinations and consent for every provider; no implicit upload.
     required={"operation","profile","providers","consent","mode"}
     require(required<=set(row) and set(row)<=required|{"data_b64","url","fixture","hint","max_results","crop"}
-            and sum(k in row for k in ("data_b64","url","fixture"))==1 and row["profile"]=="standard"
+            and sum(k in row for k in ("data_b64","url","fixture"))==1 and (profile=="standard" and not scoped or profile in ("private","tor") and scoped and "fixture" not in row)
             and row["consent"] is True,"explicit_standard_provider_consent_required")
     providers=row["providers"]
     mode=row["mode"]
     hint=row.get("hint","")
     count=row.get("max_results",10)
     require(isinstance(providers,list) and 1<=len(providers)<=2 and
-            all(isinstance(p,str) and p in ("bing_visual","yandex_cbir","google_lens","iqdb") for p in providers)
+            all(isinstance(p,str) and p in (("yandex_cbir","iqdb") if scoped else ("bing_visual","yandex_cbir","google_lens","iqdb")) for p in providers)
             and len(set(providers))==len(providers) and mode in ("duplicate","visual_similarity","product")
             and isinstance(hint,str) and len(hint)<=500 and type(count) is int and 1<=count<=20,"visual_limits")
+    require(not scoped or len(providers)==1,"visual_limits")
     # IQDB: one consent-scoped image, broker-validated public HTTPS URL,
     # or approved public fixture. No direct provider URL disclosure.
     if "iqdb" in providers:
@@ -195,7 +204,7 @@ def visual_search(row):
             require(providers==["iqdb"],"iqdb_public_fixture_only")
             locations=(("upstream_iqdb_demo","https://raw.githubusercontent.com/kitUIN/PicImageSearch/784713e546273a09aae4b247a8b6f798825efafa/demo/images/test01.jpg"),)
         for name,url in locations:
-            fetched=network({"operation":"fetch_public_image","url":url})
+            fetched=network_call({"operation":"fetch_public_image","url":url})
             acquisition.append({"source":name,**{k:fetched[k] for k in ("status","error","http_status","mime","bytes") if k in fetched}})
             if fetched.get("status")=="ok":
                 break
@@ -203,7 +212,7 @@ def visual_search(row):
             return {"status":"unavailable","error":"visual_fixture_unavailable","acquisition":acquisition,"providers":[]}
         data=fetched["data_b64"]
     elif "url" in row:
-        fetched=network({"operation":"fetch_public_image","url":row["url"]})
+        fetched=network_call({"operation":"fetch_public_image","url":row["url"]})
         if fetched.get("status")!="ok":
             return fetched|{"stage":"image_acquisition"}
         data=fetched["data_b64"]
@@ -214,7 +223,7 @@ def visual_search(row):
         return image|{"stage":"image_normalization","acquisition":acquisition}
     results=[]
     for provider in providers:
-        result=network({"operation":"visual_upload","provider":provider,"profile":"standard","consent":True,
+        result=network_call({"operation":"visual_upload","provider":provider,"profile":profile,"consent":True,
                         "image_b64":image["data_b64"],"sha256":image["sha256"],"mode":mode})
         # Errors contain only bounded internal codes; don't expose response tokens.
         results.append(result|{"provider":provider})
@@ -350,10 +359,27 @@ def run_locked(row):
                 result=offline(row)
             elif op=="thumbnail_live":
                 result=thumbnail_live(row)
-            elif op=="reverse_image":
-                result=reverse(row)
-            elif op=="visual_search":
-                result=visual_search(row)
+            elif op in ("reverse_image","visual_search"):
+                fn=reverse if op=="reverse_image" else visual_search
+                role=row.get("profile")
+                if role=="standard":
+                    result=fn(row)
+                else:
+                    from tethys_evidence.gateway_service import load_config
+                    from tethys_evidence.gateway_backend import validate_backend
+                    from tethys_quality.profile_search import seal_matches
+                    admission=load_config().get("profile_search",{})
+                    if role not in admission.get("visual_profiles",[]):
+                        result={"status":"blocked","profile":role,"error":"profile_visual_not_admitted"}
+                    elif not seal_matches(c,admission):
+                        result={"status":"blocked","profile":role,"error":"profile_runtime_unverified"}
+                    else:
+                        validate_backend(row,profile_visual=tuple(admission["visual_profiles"]))
+                        result=fn(row,network_call=lambda request:profile_visual_network(request,role,admission))
+                        if not seal_matches(c,admission):
+                            result={"status":"blocked","profile":role,"error":"profile_runtime_unverified"}
+                        else:
+                            result=dict(result,profile=role)
             elif op=="quick_lookup_live":
                 result=lookup_live(row)
             elif op in ("profile_search_live","profile_lookup_live"):
@@ -421,7 +447,7 @@ def main():
         safe={"operator_checkout_required","untrusted_checkout","checkout_dirty","c005_checkout_revision",
               "c005_base_changed","c005_object_missing","unexpected_candidate_file","c005_receipt_not_accepted","memory_headroom",
               "worker_runtime_failed","worker_schema","network_preflight","standard_uid_busy",
-              "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
+              "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed","profile_upload_cleanup_failed","profile_runtime_unverified","profile_visual_not_admitted","visual_namespace_mismatch","profile_uid_busy","stale_profile_job",
               "explicit_standard_provider_consent_required","provider_key_required","paid_provider_disabled","provider_credentials_disabled","standard_only",
               "visual_limits","invalid_visual_fixture","lookup_limits","invalid_category","invalid_query","invalid_limit","invalid_market","search_response","search_schema","request_budget","invalid_request","invalid_operation"}
         code=str(exc)

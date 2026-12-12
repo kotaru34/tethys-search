@@ -38,7 +38,7 @@ def attachment_data(value):
         raise ValueError("backend_request_denied") from None
     require(1<=len(data)<=MAX_INPUT)
 
-def validate_backend(row,*,profile_search=(),profile_fetch=()):
+def validate_backend(row,*,profile_search=(),profile_fetch=(),profile_visual=()):
     require(isinstance(row,dict))
     op=row.get("operation")
     if op in ("profile_search_live","profile_lookup_live"):
@@ -67,7 +67,7 @@ def validate_backend(row,*,profile_search=(),profile_fetch=()):
     elif op=="reverse_image":
         source="url" if "url" in row else "data_b64"
         require(set(row)=={"operation","profile","provider","api_key","consent",source}
-                and row["profile"]=="standard" and row["provider"]=="trace.moe"
+                and (row["profile"]=="standard" or row["profile"] in ("private","tor") and row["profile"] in profile_visual) and row["provider"]=="trace.moe"
                 and row["api_key"] is None and row["consent"] is True)
         if source=="url":
             require(public_image_url(row["url"])==row["url"])
@@ -76,7 +76,7 @@ def validate_backend(row,*,profile_search=(),profile_fetch=()):
     elif op=="visual_search":
         source="url" if "url" in row else "data_b64"
         require(set(row)=={"operation","profile","providers","consent","mode",source,"crop","hint","max_results"}
-                and row["profile"]=="standard" and admitted_visual(row["mode"],row["providers"])
+                and (row["profile"]=="standard" or row["profile"] in ("private","tor") and row["profile"] in profile_visual) and admitted_visual(row["mode"],row["providers"])
                 and row["consent"] is True and row["mode"] in MODES
                 and isinstance(row["hint"],str) and len(row["hint"])<=500
                 and type(row["max_results"]) is int and 1<=row["max_results"]<=20)
@@ -95,11 +95,13 @@ def trusted(path,directory=False):
             (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)))
 
 class OperatorBackend:
-    def __init__(self,revision,*,fault=FAULT,deadline=DEADLINE,profile_search=(),profile_fetch=()):
+    def __init__(self,revision,*,fault=FAULT,deadline=DEADLINE,profile_search=(),profile_fetch=(),profile_visual=()):
         require(isinstance(revision,str) and REVISION.fullmatch(revision))
         self.revision=revision
         self.profile_search=profile_search
         self.profile_fetch=profile_fetch
+        require(isinstance(profile_visual,tuple) and len(set(profile_visual))==len(profile_visual) and all(x in profile_fetch for x in profile_visual))
+        self.profile_visual=profile_visual
         self.fault=fault
         self.deadline=deadline
         self.failed=False
@@ -134,7 +136,7 @@ class OperatorBackend:
 
     def __call__(self,row):
         try:
-            validate_backend(row,profile_search=self.profile_search,profile_fetch=self.profile_fetch)
+            validate_backend(row,profile_search=self.profile_search,profile_fetch=self.profile_fetch,profile_visual=self.profile_visual)
         except (ValueError,TypeError,KeyError):
             return {"status":"invalid_request","error":"backend_request_denied"}
         if self.failed or os.path.lexists(self.fault):
@@ -162,7 +164,7 @@ class OperatorBackend:
             if not isinstance(result,dict) or not isinstance(result.get("status"),str):
                 raise ValueError("operator_protocol")
             if result.get("error") in ("operator_failed","c005_object_missing","worker_runtime_failed","upload_process_remains_guard_retained",
-                                       "stale_guard_review","standard_core_changed","network_preflight"):
+                                       "stale_guard_review","standard_core_changed","network_preflight","profile_upload_cleanup_failed","visual_namespace_mismatch","stale_profile_job","profile_uid_busy"):
                 self.latch()
                 return {"status":"unavailable","error":"operator_review_required","fault_reason":result["error"]}
             self.finish()

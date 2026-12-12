@@ -1,3 +1,9 @@
+# C006 — profile visual gateway candidate
+
+The scoped transport is now connected to the existing gateway and root operator. Explicit visual_profiles admission binds image attachment/URL grants, model requests and root network work to the selected profile. Current production lacks this admission. Tests cover one-use grants, cross-profile rejection, cleanup and backend result mismatch. Native client and reviewed activation remain next.
+
+## Prior checkpoint
+
 # C006 — scoped visual network worker candidate
 
 Added root-only profile transport using existing C004 namespace and C005 account, with explicit visual admission and pre/post seal checks. Worker checks actual namespace inode before network access. No public activation. Next integrate grants, gateway, native and migration.

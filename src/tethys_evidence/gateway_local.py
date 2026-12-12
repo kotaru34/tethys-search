@@ -12,10 +12,11 @@ from .gateway_dispatch import Gateway,MAX_RESPONSE,envelope
 from .gateway_wire import MAX_REQUEST,MAX_REPLY,exchange,serve_connection
 
 class LocalGateway:
-    def __init__(self,backend,*,profile_search=(),profile_fetch=()):
+    def __init__(self,backend,*,profile_search=(),profile_fetch=(),profile_visual=()):
         self.vault=AttachmentVault()
-        self.gateway=Gateway(self.vault,backend,profile_search=profile_search,profile_fetch=profile_fetch)
+        self.gateway=Gateway(self.vault,backend,profile_search=profile_search,profile_fetch=profile_fetch,profile_visual=profile_visual)
         self.profile_search=profile_search
+        self.profile_visual=profile_visual
 
     def prune(self):
         with self.vault.lock:
@@ -37,38 +38,44 @@ class LocalGateway:
                 return self.gateway.execute(req,p)
             if role!="consent":
                 return envelope("blocked",error="role_denied")
-            if req.get("profile")!="standard":
-                return envelope("blocked",error="profile_not_admitted")
+            profile=req.get("profile")
+            private_visual=profile in self.profile_visual
+            if profile!="standard" and not private_visual:
+                return envelope("blocked",profile if profile in ("private","tor") else "standard",error="profile_not_admitted")
+            if private_visual:
+                p=Principal(row["user"],row["chat"],("standard",)+self.profile_search)
             if action=="attachment_add":
                 if set(req)!={"profile","mime","data_b64"}:
                     raise ValueError("invalid_fields")
+                if private_visual and req["mime"] not in ("image/jpeg","image/png","image/webp"):
+                    return envelope("blocked",profile,error="profile_not_admitted")
                 value=req["data_b64"]
                 if not isinstance(value,str) or not 1<=len(value)<=4*((MAX_INPUT+2)//3):
                     raise ValueError("attachment_size")
                 data=base64.b64decode(value,validate=True)
-                handle=self.vault.add(p,"standard",req["mime"],data)
-                return envelope("ok")|{"attachment_id":handle,"ttl_seconds":600}
+                handle=self.vault.add(p,profile,req["mime"],data)
+                return envelope("ok",profile)|{"attachment_id":handle,"ttl_seconds":600}
             if action=="attachment_grant":
                 if set(req) not in ({"profile","attachment_id","mode","providers"},
                                      {"profile","attachment_id","mode","providers","crop"}):
                     raise ValueError("invalid_fields")
                 if not admitted_visual(req["mode"],req["providers"]):
                     return envelope("unsupported",error="provider_not_admitted")
-                grant=self.vault.grant(p,req["attachment_id"],"standard",req["mode"],req["providers"],req.get("crop"))
-                return envelope("ok")|{"consent_id":grant,"ttl_seconds":120,"one_use":True}
+                grant=self.vault.grant(p,req["attachment_id"],profile,req["mode"],req["providers"],req.get("crop"),profile_visual=private_visual)
+                return envelope("ok",profile)|{"consent_id":grant,"ttl_seconds":120,"one_use":True}
             if action=="url_grant":
                 if set(req) not in ({"profile","url","mode","providers"},
                                     {"profile","url","mode","providers","crop"}):
                     raise ValueError("invalid_fields")
                 if not admitted_visual(req["mode"],req["providers"]):
                     return envelope("unsupported",error="provider_not_admitted")
-                grant=self.vault.grant_url(p,req["url"],"standard",req["mode"],req["providers"],req.get("crop"))
-                return envelope("ok")|{"consent_id":grant,"ttl_seconds":120,"one_use":True}
+                grant=self.vault.grant_url(p,req["url"],profile,req["mode"],req["providers"],req.get("crop"),profile_visual=private_visual)
+                return envelope("ok",profile)|{"consent_id":grant,"ttl_seconds":120,"one_use":True}
             if action=="attachment_remove":
                 if set(req)!={"profile","attachment_id"}:
                     raise ValueError("invalid_fields")
-                self.vault.remove(p,req["attachment_id"],"standard")
-                return envelope("ok")
+                self.vault.remove(p,req["attachment_id"],profile)
+                return envelope("ok",profile)
             return envelope("blocked",error="role_denied")
         except (ContractError,ValueError,TypeError,KeyError,binascii.Error,RecursionError):
             return envelope("invalid_request",error="request_denied")

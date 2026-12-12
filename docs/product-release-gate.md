@@ -71,3 +71,5 @@ C006 initial profile transport candidate: same-profile fixed provider request an
 C006 transport follow-up: bind Tor worker envelope to exact C004 transit SOCKS address; update Lens fixture to specify Standard transport identity. First candidate quality job 150472452136 failed because the prior fixture omitted that identity. Exact CI required again.
 
 C006 scoped operator transport candidate: explicit visual_profiles subset, C005 per-profile UID and namespace, worker verifies actual namespace inode before connection, current seal checked around each transaction, cleanup and Standard core invariants. Root helper is not yet dispatched by the gateway. Synthetic runtime and envelope tests; actual namespace/provider acceptance pending.
+
+C006 gateway candidate: explicit configured visual profile admission, selected-profile image attachment and URL grants, root operator dispatch with pre/post seal and namespace worker, same-profile projection, attachment cleanup and provider boundary fixtures. Existing deployed config lacks visual_profiles, so profile visual calls remain blocked until migration. PDF attachment handling remains unchanged.
