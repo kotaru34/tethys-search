@@ -356,3 +356,46 @@ class TransportTests(unittest.TestCase):
         with self.assertRaisesRegex(FetchError,"visual_endpoint_blocked"):
             exchange(self.t,"https://yandex.com/unrelated","GET")
         self.conn.assert_not_called()
+
+class AssociationQualityTests(unittest.TestCase):
+    def test_title_only_not_promoted_by_hint_or_provider_rank(self):
+        title="Python programming language tutorial"
+        items=[{"title":title,"imageUrl":"https://images.example.com/unmatched.jpg"}]
+        items.extend({"title":"Unlinked fixture "+str(i)} for i in range(50))
+        items.append({"title":"Actual image reference","pageUrl":"https://source.example.com/image-page"})
+        raw=yandex_results(page({"cbirSimilar":{"thumbs":items},
+                                  "cbirSites":{"sites":[{"url":"https://source.example.com/tutorial","title":title}]}}),"visual_similarity")
+        result=merge_visual([raw],"visual_similarity",title,2)
+        self.assertEqual(result["matches"][0]["source_url"],"https://source.example.com/image-page")
+        self.assertEqual(result["matches"][0]["association_quality"],"provider_page_reference")
+        self.assertEqual(result["matches"][1]["association_quality"],"title_only_association")
+        self.assertEqual(result["title_only_association_count"],1)
+        self.assertFalse(any(x["identity_verified"] for x in result["matches"]))
+
+    def test_title_only_result_is_partial_and_retains_source_url(self):
+        title="Example programming language tutorial"
+        raw=yandex_results(page({"cbirSimilar":{"thumbs":[{"title":title}]},
+                                  "cbirSites":{"sites":[{"url":"https://source.example.com/tutorial","title":title}]}}),"visual_similarity")
+        result=merge_visual([raw],"visual_similarity")
+        self.assertEqual(result["status"],"partial")
+        self.assertEqual(result["matches"][0]["association_quality"],"title_only_association")
+        self.assertEqual(result["matches"][0]["source_url"],"https://source.example.com/tutorial")
+        self.assertEqual(result["source_evidence"][0]["match_type"],"duplicate")
+
+    def test_stronger_same_provider_association_wins(self):
+        source="https://source.example.com/page"
+        title="Fixture full title here"
+        raw=yandex_results(page({"cbirSimilar":{"thumbs":[{"title":title},
+                                {"title":"Different candidate title","imageUrl":"https://images.example.com/a.jpg"}]},
+                                "cbirSites":{"sites":[{"url":source,"title":title,"originalImage":{"url":"https://images.example.com/a.jpg"}}]}}),"visual_similarity")
+        result=merge_visual([raw],"visual_similarity")
+        self.assertEqual(len(result["matches"]),1)
+        self.assertEqual(result["matches"][0]["association_quality"],"image_url_association")
+        self.assertEqual(result["matches"][0]["evidence"][0]["link_basis"],"image_url_exact")
+
+    def test_yandex_source_sections_reject_provider_wrappers_and_image_files(self):
+        raw=yandex_results(page({"cbirSites":{"sites":[{"url":"https://yandex.com/clck/opaque","title":"Wrapper"},
+                               {"url":"https://sub.avatars.mds.yandex.net/item","title":"CDN"},
+                               {"url":"https://source.example.com/photo.jpg","title":"File"},
+                               {"url":"https://source.example.com/page","title":"Page"}]}}),"duplicate")
+        self.assertEqual([x["source_url"] for x in raw["matches"]],["https://source.example.com/page"])

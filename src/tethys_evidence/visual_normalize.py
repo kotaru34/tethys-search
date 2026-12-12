@@ -73,14 +73,22 @@ def dict_at(obj,*keys):
         obj=obj.get(k)
     return obj
 
+def yandex_page(raw):
+    url=source_url(raw)
+    if not url:
+        return None
+    p=urlsplit(url)
+    domain=p.hostname or ""
+    if any(domain==x or domain.endswith("."+x) for x in ("yandex.com","yandex.ru","mds.yandex.net","yandex.net")):
+        return None
+    if p.path.lower().endswith((".jpg",".jpeg",".png",".webp",".gif",".avif",".svg")):
+        return None
+    return url
+
 def similar_page(item):
     for path in PAGE_PATHS:
-        url=source_url(dict_at(item,*path))
+        url=yandex_page(dict_at(item,*path))
         if url:
-            # Exclude provider click wrappers and obvious image files.
-            p=urlsplit(url)
-            if p.hostname in ("yandex.com","yandex.ru","www.yandex.com","www.yandex.ru","avatars.mds.yandex.net") or p.path.lower().endswith((".jpg",".jpeg",".png",".webp",".gif",".avif",".svg")):
-                continue
             return url
     return None
 
@@ -116,11 +124,8 @@ def yandex_source_index(state):
         for rank,item in enumerate((rows or [])[:120],1):
             if not isinstance(item,dict):
                 continue
-            url=source_url(item.get("url"))
+            url=yandex_page(item.get("url"))
             if not url or rank>120:
-                continue
-            p=urlsplit(url)
-            if p.hostname in ("yandex.com","yandex.ru","www.yandex.com","www.yandex.ru","avatars.mds.yandex.net") or p.path.lower().endswith((".jpg",".jpeg",".png",".webp",".gif",".avif",".svg")):
                 continue
             for key in {image_key(item.get("originalImage")),image_key(dict_at(item,"originalImage","url")),
                         image_key(dict_at(item,"thumb","url"))}-{None}:
@@ -348,9 +353,9 @@ def yandex_results(body,mode,diagnostic=None):
                     continue
                 # Explicit page links only. Titles without page URLs are
                 # retained separately as discovery hints, not fake matches.
-                link=item.get("url") if kind=="duplicate" else similar_page(item)
+                link=yandex_page(item.get("url")) if kind=="duplicate" else similar_page(item)
                 if kind=="product" and not link:
-                    link=item.get("url")
+                    link=yandex_page(item.get("url"))
                 name=item.get("title") or item.get("name") or dict_at(item,"source","title")
                 association=None
                 if kind=="visual_similarity" and not link:
@@ -424,6 +429,12 @@ def bing_results(payload,mode):
     if not seen or (not matches and malformed):
         raise FetchError("visual_schema_changed")
     return {"status":"ok" if matches else "no_results","provider":"bing_visual","matches":matches,"unparsed_items":malformed}
+
+def association_tier(evidence):
+    # This ranks page associations, not image identity. A title equality
+    # association is only a textual lead even if provider rank is high.
+    basis=evidence.get("link_basis")
+    return 0 if basis=="title_exact" else 1 if basis in ("image_url_exact","image_url_and_title_exact") else 2
 
 def merge_visual(results,mode,hint="",max_results=10):
     """Reciprocal-rank fusion, explicit product vs similar semantics. No LLM."""
@@ -537,21 +548,27 @@ def merge_visual(results,mode,hint="",max_results=10):
             if provider=="yandex_cbir" and kind=="visual_similarity" and basis in ("image_url_exact","title_exact","image_url_and_title_exact") and type(source_rank) is int and 1<=source_rank<=120:
                 evidence["link_basis"]=basis
                 evidence["source_rank"]=source_rank
-            # Prefer an explicit page association over a heuristic for the
-            # same provider and kind, then the better provider rank.
+            # Keep the strongest source association for a repeated page
+            # from the same provider, even if a title-only row ranks first.
             if prev is None or (kind=="product" and prev["match_type"]!="product") or (
-                kind==prev["match_type"] and (("link_basis" in evidence,rank)<("link_basis" in prev,prev["rank"]))) or (
+                kind==prev["match_type"] and (-association_tier(evidence),rank)<(-association_tier(prev),prev["rank"])) or (
                 kind!=prev["match_type"] and prev["match_type"]!="product" and rank<prev["rank"]):
                 obj["evidence"][provider]=evidence
     for obj in candidates.values():
         hits=query&set(tokens(obj["title"]+" "+obj["description"]))
-        obj["rank_score"]=round(sum((0.85 if x.get("link_basis")=="title_exact" else 0.95 if "link_basis" in x else 1)/(20+x["rank"]) for x in obj["evidence"].values())+
-                                (0.025 if obj["match_type"]=="product" else 0)+0.02*len(hits)/max(1,len(query)),6)
+        tier=max(association_tier(x) for x in obj["evidence"].values())
+        obj["association_quality"]=("title_only_association","image_url_association","provider_page_reference")[tier]
+        obj["rank_score"]=round(sum((0.4 if association_tier(x)==0 else 0.95 if association_tier(x)==1 else 1)/(20+x["rank"]) for x in obj["evidence"].values())+
+                                (0.025 if obj["match_type"]=="product" else 0)+(0.005 if tier==0 else 0.02)*len(hits)/max(1,len(query)),6)
         obj["evidence"]=[{"provider":p,**e} for p,e in sorted(obj["evidence"].items())]
-    ranked=sorted(candidates.values(),key=lambda x:(-x["rank_score"],x["source_url"]))[:max_results]
+    # Do not let a text match outrank a provider-linked visual page even
+    # if the text match has a much better provider rank or exact hint.
+    ranked=sorted(candidates.values(),key=lambda x:(x["association_quality"]=="title_only_association",-x["rank_score"],x["source_url"]))[:max_results]
+    weak_only=bool(ranked) and all(x["association_quality"]=="title_only_association" for x in ranked)
     failed=any(x.get("status") not in ("ok","no_results") for x in statuses)
     source_rows=sorted(sources.values(),key=lambda x:(x["provider_rank"],x["source_url"]))[:max_results]
     hint_rows=sorted(hints.values(),key=lambda x:(x["provider_rank"],x["provider"],x["title"]))[:max_results]
-    status=("partial" if failed else "ok") if ranked else ("partial" if source_rows or hint_rows else ("unavailable" if failed or not statuses else "no_results"))
+    status=("partial" if failed or weak_only else "ok") if ranked else ("partial" if source_rows or hint_rows else ("unavailable" if failed or not statuses else "no_results"))
     return {"status":status,"mode":mode,"matches":ranked,"source_evidence":source_rows,"image_hints":hint_rows,
-            "providers":statuses,"identity_verified":False,"score_semantics":"rank_heuristic_not_probability"}
+            "providers":statuses,"identity_verified":False,"score_semantics":"rank_heuristic_not_probability",
+            "title_only_association_count":sum(x["association_quality"]=="title_only_association" for x in ranked)}

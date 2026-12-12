@@ -35,7 +35,7 @@ PUBLIC_FIELDS={
     "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","method","warnings","redirects","media_assets","canonical_url","canonical_verified","canonical_provenance","cache_ttl_seconds"),
     "pdf_text":("pages","page_count","truncated","text_chars","chars","ocr_performed","ocr_required","text_layer","empty_text_pages","pages_examined","ocr_status","ocr_attempted_pages","ocr_pages","ocr_pending_pages","ocr_languages"),
     "reverse_image":("provider","matches","http_status"),
-    "visual_search":("mode","matches","source_evidence","image_hints","identity_verified","score_semantics","providers"),
+    "visual_search":("mode","matches","source_evidence","image_hints","identity_verified","score_semantics","providers","title_only_association_count"),
 }
 # Defense in depth against accidental raw byte fields nested in output.
 FORBIDDEN_KEYS=frozenset(("data_b64","image_b64","api_key","consent_id","attachment_id","raw","body","cookie","cookies","authorization","http_trace","page_schema","acquisition"))
