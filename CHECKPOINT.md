@@ -1,3 +1,13 @@
+# C006 — live profile visual and attachment acceptance complete; native chat review
+
+2026-12-12 C006ProfileVisualFollowup, candidate 49f99f324ea965e9e93dd51e6dedda720b64be47, installed 5320c38dd47a165ac7983edc4df896b115580883: status profile_visual_attachment_ready; all three required checks true. Both profiles acquired the alternate public Flickr fixture (HTTP 200, 288064 bytes each) and completed actual image attachment add, one-use grant, Yandex execution and removal. Private 16345 ms, Tor 22101 ms; both partial, provider HTTP 200, 3 matches and 3 source references each, content/provenance observed. Prior IQDB successes in both profiles and Private trace.moe success stand; Tor trace.moe HTTP 403 remains an external provider limitation, cause not established, no equivalent retry planned. The original Wikimedia URL acquisition failure is separate. Partial visual results do not prove exact identity or result relevance. Exact follow-up CI 48926933490 passed. Production Search remains 5320c38d; native 0.8.0 artifact 16596101202 from release CI 48926000559. Current registered 0.8.0 chat use not yet observed. No additional Search migration needed for this acceptance.
+
+## Next
+
+Use native 0.8.0 in the existing Open WebUI tool and observe ordinary real chat use. Provider-specific refusals remain visible to the caller. Return to C009/C010 product handoff: current-pin ledger, actual family browser and native chat observations, recovery limitations. PDF remains a local operation outside profile parity. Do not repeat earlier synthetic tests or registry formatting diagnostics solely for signoff.
+
+## Prior checkpoint
+
 # C006 — live reverse-image profile activation accepted; Yandex attachment review
 
 2026-12-12 live C006ProfileVisual 5320c38d: 15/15 required checks true, profile_visual_ready_provider_review. Private IQDB 3 results/18018 ms; Tor IQDB 3/26073 ms; Private trace.moe 3/13284 ms; Tor trace.moe provider HTTP 403/19516 ms. Both Yandex trials stopped at Wikimedia image acquisition, not provider upload (7681/8403 ms). Both attachment lifecycle checks and profile isolation passed. Production Search 5320c38d; native 0.8.0 artifact 16596101202 from exact CI 48926000559 success; actual Core import not yet confirmed. Follow-up operator-only attachment trial uses the original Flickr URL for the same licensed Nalgene photo (Olgierd, CC BY 2.0; https://commons.wikimedia.org/wiki/File:Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg). Acquire within each selected namespace, then actual attachment add/grant/Yandex execute/remove via local Private and TLS Tor. One upload per profile only if acquisition succeeds; no repeat of trace.moe refusal. No installed revision or configuration changes. Native source remains 0.8.0.
