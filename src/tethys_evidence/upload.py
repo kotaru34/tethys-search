@@ -190,7 +190,9 @@ def worker_transport(row,domains):
             address=ipaddress.IPv4Address(proxy[0])
         except ValueError:
             raise FetchError("invalid_proxy_binding") from None
-        if not address.is_private or address.is_loopback or address.is_link_local or address.is_unspecified or address.is_multicast or address.is_reserved:
+        # The installed C004 worker uses the fixed benchmark-range transit
+        # address in c004_config.TRANSIT["tor"][1], not an RFC1918 proxy.
+        if address!=ipaddress.IPv4Address("198.19.240.13"):
             raise FetchError("invalid_proxy_binding")
     elif proxy is not None:
         raise FetchError("invalid_proxy_binding")

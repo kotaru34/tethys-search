@@ -1,3 +1,9 @@
+# C006 — visual transport fixture correction
+
+Corrected Lens test to set transport.profile explicitly. Corrected Tor proxy binding to match the fixed C004 benchmark-range transit endpoint rather than RFC1918 assumptions. Exact release gate pending. Existing production remains 8f3f788.
+
+## Prior checkpoint
+
 # C006 — profile visual transport candidate and corrected PDF scope
 
 Operator scope correction: attached PDF parsing/OCR is local computation, not a network-profile capability. Keep existing PDF behavior; remove PDF from Private/Tor parity planning. Retrieval of a remote PDF, if supported in future, belongs to fetch. No new PDF feature requested. Reverse-image parity is the next actual networking task. Initial candidate adapts existing C006 fixed-endpoint POST and raster URL acquisition to a trusted worker profile and Tor SOCKS envelope; preserves Standard protocol compatibility, restricts nonstandard providers to already admitted trace.moe/Yandex/IQDB, and keeps public gateway/root operator Standard-only until scoped lifecycle and integration tests. No live upload or deployment.

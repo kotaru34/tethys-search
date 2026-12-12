@@ -49,11 +49,11 @@ class LensTests(unittest.TestCase):
         row={"operation":"visual_upload","provider":"google_lens","profile":"standard","consent":True,"mode":"product",
              "image_b64":base64.b64encode(data).decode(),"sha256":hashlib.sha256(data).hexdigest()}
         with patch("tethys_evidence.lens.lens",return_value={"status":"ok","matches":[]}) as fn:
-            visual_upload(row,Mock())
+            visual_upload(row,Mock(profile="standard"))
             fn.assert_called_once()
         for change in ({"profile":"private"},{"consent":False},{"sha256":"wrong"}):
             with self.assertRaises(FetchError):
-                visual_upload(row|change,Mock())
+                visual_upload(row|change,Mock(profile="standard"))
 
     def test_exact_card_title_outside_anchor_and_outbound_wrapper(self):
         raw=b'<div class="YxbOwd"><a class="ngTNl" href="/url?q=https%3A%2F%2Fsite.example.org%2Fphoto"><img src="x"></a><div class="ZhosBf">Original photo</div></div>'

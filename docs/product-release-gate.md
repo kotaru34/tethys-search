@@ -67,3 +67,5 @@ C007 document lookup 0.7.1 candidate: exact accepted C004 9a1c4305 worker receip
 C007 document enrichment also bounds canonical URL parsing failures and rejects queries without extractive-ranking terms before network work, preventing an unusable source from aborting the operator.
 
 C006 initial profile transport candidate: same-profile fixed provider request and raster acquisition using existing C005 Transport; fixture POST, proxy envelope and mismatched profile tests. Gateway and root admission remain Standard-only. PDF is excluded from profile parity.
+
+C006 transport follow-up: bind Tor worker envelope to exact C004 transit SOCKS address; update Lens fixture to specify Standard transport identity. First candidate quality job 150472452136 failed because the prior fixture omitted that identity. Exact CI required again.
