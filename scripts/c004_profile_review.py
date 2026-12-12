@@ -99,14 +99,35 @@ def phase(c,name,expected=None,extra=False):
         p.require(all(checks.values()),"local_profile_inventory")
         if expected is not None:
             p.require(identity==expected,"profile_runtime_changed_between_phases")
-        observations={"standard":ext.container_observation(c,cid,v["expected_exit"],"standard"),
-                      "private":ext.container_observation(c,c.c4rt.NAMES["private"],v["expected_exit"],"private"),
-                      "tor":ext.tor_observation(c)}
+        diagnostics={"standard":ext.container_diagnostic(c,cid,v["expected_exit"],"standard"),
+                     "private":ext.container_diagnostic(c,c.c4rt.NAMES["private"],v["expected_exit"],"private"),
+                     "tor":ext.tor_diagnostic(c)}
+        observations={k:r["state"] for k,r in diagnostics.items()}
         result=assess_phase(name,observations)
-        extras={}
-        # No user query, no extra external requests during tunnel loss.
-        if extra and result["passed"]:
-            extras={"private_search":local_search(c,"private"),"tor_search":local_search(c,"tor"),"onion":onion(c)}
+        extras={"exit_diagnostics":diagnostics}
+        # Independently test a verified profile; a failure of a different
+        # profile must not suppress all capability evidence. A failed
+        # metadata probe gets one distinct already-approved RFC control.
+        # Controls are baseline-only and cannot satisfy an exit gate.
+        if extra:
+            controls={}
+            if observations["standard"] not in ("distinct_standard","unexpected_exit"):
+                controls["standard"]=ext.container_diagnostic(c,cid,v["expected_exit"],"standard",control=True)
+            if observations["private"] not in ("expected_exit","unexpected_exit"):
+                controls["private"]=ext.container_diagnostic(c,c.c4rt.NAMES["private"],v["expected_exit"],"private",control=True)
+            if observations["tor"] not in ("tor_verified","unexpected_exit"):
+                controls["tor"]=ext.tor_diagnostic(c,control=True)
+            extras["rfc_reachability_controls"]=controls
+            if observations["private"]=="expected_exit":
+                extras["private_search"]=local_search(c,"private")
+            else:
+                extras["private_search"]={"status":"skipped_exit_unverified"}
+            if observations["tor"]=="tor_verified":
+                extras["tor_search"]=local_search(c,"tor")
+                extras["onion"]=onion(c)
+            else:
+                extras["tor_search"]={"status":"skipped_exit_unverified"}
+                extras["onion"]={"status":"skipped_exit_unverified"}
         v2,cid2,fp2=c.c004_state()
         after,digest2=inventory(c,v2)
         p.require(all(after.values()) and (ext.binding(c,v2,cid2,fp2),digest2,
@@ -136,7 +157,8 @@ def run(revision,external,report):
             try:
                 if prompt("Disable ONLY the intended private upstream tunnel on the router. Start router-side capture if available. Type LOSS when it is down:","LOSS"):
                     try:
-                        _,loss,_,_=phase(c,"loss",identity)
+                        _,loss,_,details=phase(c,"loss",identity)
+                        report["loss_diagnostics"]=details["exit_diagnostics"]
                         report["phases"].append(loss)
                     except (Exception,KeyboardInterrupt) as exc:
                         report["loss_error_type"]=type(exc).__name__
@@ -148,7 +170,8 @@ def run(revision,external,report):
                 if prompt("RESTORE THE ROUTER TUNNEL NOW. Wait for normal routing, then type RESTORED:","RESTORED"):
                     report["operator_restore_required"]=False
                     try:
-                        _,recovery,_,_=phase(c,"recovery",identity)
+                        _,recovery,_,details=phase(c,"recovery",identity)
+                        report["recovery_diagnostics"]=details["exit_diagnostics"]
                         if len(report["phases"])==2:
                             report["phases"].append(recovery)
                         else:

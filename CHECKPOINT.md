@@ -1,3 +1,9 @@
+# C004 — incomplete baseline; bounded diagnostic follow-up
+
+2026-12-12: operator receipt aa40c97f: 26/26 local/install checks passed, all three metadata probes probe_unavailable, no capabilities attempted. Exact CI [48910686958](https://github.com/kotaru34/tethys-search/actions/runs/48910686958) all six layers and final result passed. No proof of route failure, no packet evidence. New candidate reports explicit interpreter/exec, DNS, TLS, curl/SOCKS, HTTP, schema and exit validation classes; distinct same-profile RFC 2606 control only on inconclusive metadata, per-profile search/onion only if that profile's exit verified. No raw network information, retry loop, configuration change or profile admission. Require exact CI and fresh read-only baseline; do not initiate tunnel loss on incomplete baseline.
+
+## Prior checkpoint
+
 # C004 — current profile review candidate after accepted C009 workload
 
 2026-12-12: operator receipt at d3d094a2c338f8225b90ab90c0d9f77d09aeec7e reports bounded_workload_and_staged_recovery_observed. All 37 recorded booleans true; 43.56s, 175 samples; RAM 4748→4678 MiB, disk 16980 MiB, memory PSI and OOM delta zero. Cache hit 90 ms without charge, seventh local PDF denied with 17s remaining; staging rollback/forward and cleanup passed. [Exact CI 48909888653](https://github.com/kotaru34/tethys-search/actions/runs/48909888653) all six layers and result confirmed. No independent live Sentinel check or VM restore. Production ef8e35e unchanged.

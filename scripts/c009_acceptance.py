@@ -31,7 +31,8 @@ ALLOWED={"CHECKPOINT.md","README.md","docs/roadmap.md","docs/c009-c010-acceptanc
          "deploy/open-webui/registry_check.py","tests/test_c009_core_registry.py",
          "scripts/c009_workload.py","src/tethys_quality/acceptance_workload.py","tests/test_c009_workload.py",
          "scripts/c004_profile_review.py","src/tethys_quality/profile_review.py",
-         "tests/test_c004_profile_review.py","docs/c004-profile-review.md"}
+         "tests/test_c004_profile_review.py","docs/c004-profile-review.md",
+         "scripts/c004_external_observe.py","tests/evidence/test_c004_probe_diagnostics.py"}
 
 def snapshot():
     return {
