@@ -62,12 +62,12 @@ def _simple_result(raw, operation, profile):
     if type(row.get("attachment_count")) is int:
         out["attachment_count"] = row["attachment_count"]
     if status == "partial":
-        out["note"] = "Some results or sources were unavailable."
+        out["note"] = "Partial results; some evidence was missing or incomplete."
     if status in ("blocked", "unavailable", "rate_limited", "unsupported"):
         out.setdefault("message", "The requested operation could not complete; do not repeat unchanged or switch profile automatically.")
     if operation == "search":
         keys = ("title", "url", "snippet", "description", "image_url", "source_url",
-                "video_url", "published", "published_date", "duration", "author")
+                "video_url", "publishedDate", "published", "published_date", "duration", "length", "author", "playback_verified")
         out["results"] = _simple_rows(row.get("results"), keys)
         refs = _simple_rows(row.get("video_page_references"), keys, 5)
         if refs:
@@ -85,7 +85,7 @@ def _simple_result(raw, operation, profile):
                 out[key] = row[key]
     elif operation == "pdf":
         out.update(_simple_fields(row, ("title", "page_count", "text", "markdown",
-                                        "truncated", "ocr_used"), 48000))
+                                        "truncated", "ocr_performed", "ocr_required", "text_layer"), 48000))
         if isinstance(row.get("pages"), list):
             pages = _simple_rows(row["pages"], ("page", "page_number", "text", "markdown"), 100, 16000)
             remaining = 48000
@@ -106,13 +106,26 @@ def _simple_result(raw, operation, profile):
     elif operation == "reverse_image":
         keys = ("title", "source_url", "url", "image_url", "description", "provider",
                 "match_type", "similarity", "episode", "from", "to", "anilist",
-                "timestamp", "filename")
+                "timestamp", "filename", "provider_similarity_percent", "association_quality")
         for key in ("matches", "source_evidence"):
-            hits = _simple_rows(row.get(key), keys, 8)
+            hits = []
+            for item in (row.get(key) if isinstance(row.get(key), list) else [])[:8]:
+                lead = _simple_fields(item, keys)
+                if not lead:
+                    continue
+                evidence = _simple_rows(item.get("evidence"),
+                    ("provider", "match_type", "provider_similarity_percent", "link_basis"), 3)
+                if evidence:
+                    lead["evidence"] = evidence
+                hits.append(lead)
             if hits:
                 out[key] = hits
+        hints = _simple_rows(row.get("image_hints"), ("title", "provider"), 3)
+        if hints:
+            out["unlinked_hints"] = hints
         if isinstance(row.get("visual_lead_quality"), str):
             out["quality"] = row["visual_lead_quality"]
+        out.update(_simple_fields(row, ("provider", "identity_verified")))
         out["note"] = "Provider matches are leads, not independently verified identity."
     if row.get("attachment_cleanup") == "ttl_pending":
         out["attachment_cleanup"] = "ttl_pending"
