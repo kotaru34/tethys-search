@@ -399,3 +399,7 @@ class AssociationQualityTests(unittest.TestCase):
                                {"url":"https://source.example.com/photo.jpg","title":"File"},
                                {"url":"https://source.example.com/page","title":"Page"}]}}),"duplicate")
         self.assertEqual([x["source_url"] for x in raw["matches"]],["https://source.example.com/page"])
+
+    def test_yandex_market_source_not_rejected_as_wrapper(self):
+        raw=yandex_results(page({"cbirMarketProducts":{"products":[{"url":"https://market.yandex.ru/product--fixture/123","title":"Fixture"}]}}),"product")
+        self.assertEqual(raw["matches"][0]["source_url"],"https://market.yandex.ru/product--fixture/123")

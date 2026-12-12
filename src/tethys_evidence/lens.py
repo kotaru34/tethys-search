@@ -74,6 +74,8 @@ class LensParser(HTMLParser):
         self.known_cards=0
         self.visual_containers=0
         self.related_cards=0
+        self.visual_depths=[]
+        self.outside_cards=0
         self.exact_card=None
         self.exact_title_depth=None
     def handle_starttag(self,tag,attrs):
@@ -83,6 +85,7 @@ class LensParser(HTMLParser):
             raise FetchError("visual_schema_changed")
         if {"vEWxFf","RCxtQc","my5z3d"}<=cls:
             self.visual_containers+=1
+            self.visual_depths.append(len(self.stack))
         if tag=="a" and "Kg0xqe" in cls:
             self.related_cards+=1
         if tag=="script":
@@ -115,10 +118,16 @@ class LensParser(HTMLParser):
                 if self.exact_card["href"] is None:
                     self.exact_card["href"]=href
             elif cls.intersection(("LBcIee","ngTNl")):
-                self.known_cards+=1
-                self.anchor={"href":href,"kind":"duplicate" if "ngTNl" in cls else "visual_similarity","depth":len(self.stack)}
-                self.title=[]
-                self.title_depth=None
+                # The public parser scopes visual links to the known card
+                # container and exact links to the exact-card wrapper.
+                # Related-search links are not image result cards.
+                if "LBcIee" in cls and "ngTNl" not in cls and "Kg0xqe" not in cls and self.visual_depths and self.exact_card is None and self.anchor is None:
+                    self.known_cards+=1
+                    self.anchor={"href":href,"kind":"visual_similarity","depth":len(self.stack)}
+                    self.title=[]
+                    self.title_depth=None
+                else:
+                    self.outside_cards+=1
         if self.anchor is not None and cls.intersection(("Yt787","ZhosBf")):
             self.title_depth=len(self.stack)
         if tag=="title":
@@ -156,6 +165,7 @@ class LensParser(HTMLParser):
                 self.rows.append((self.exact_card["href"],"duplicate",clean_text(" ".join(self.exact_card["title"]))))
             self.exact_card=None
             self.exact_title_depth=None
+        self.visual_depths=[d for d in self.visual_depths if d<i]
         del self.stack[i:]
 
 def parse_page(raw,diagnostic=None):
@@ -166,7 +176,7 @@ def parse_page(raw,diagnostic=None):
     parser.close()
     if diagnostic is not None:
         diagnostic.update({"body_bytes":len(raw),"scripts":parser.scripts,"known_cards":parser.known_cards,
-                           "visual_containers":parser.visual_containers,"related_cards":parser.related_cards,
+                           "visual_containers":parser.visual_containers,"related_cards":parser.related_cards,"outside_cards":parser.outside_cards,
                            "parsed_rows":len(parser.rows),"titled_rows":sum(bool(r[2]) for r in parser.rows),
                            "product_tab":TAB["product"] in parser.tabs,"visual_tab":TAB["visual_similarity"] in parser.tabs,
                            "duplicate_tab":TAB["duplicate"] in parser.tabs})
