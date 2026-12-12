@@ -22,3 +22,7 @@ the existing tethys_search tool via Workspace, then run scripts/c009_core_regist
 at the same exact pin and test explicit Private/Tor searches in a new chat.
 Real router outage evidence is deferred per operator constraint; design-level
 approval rests on the read-only router audit and synthetic XFRM CI.
+
+## Live Search acceptance
+
+2026-12-12: operator receipt at 1239113d1042d6a98189c2af3e079bf1203aa882 returned profile_gateway_ready_native_update_pending. All 17 checks true; private local 2 results/10840 ms, Tor authenticated TLS 2 results/6143 ms, Standard search passed, all three exit metadata states as expected, operator OCR complete, seal current. Exact offline and six-layer CI independently verified successful (48914749270, 48914749305). Current Search production is 1239113d. Next: Core profile smoke and native 0.6.0 import/registry/chat acceptance. Actual router fault deferred as documented.

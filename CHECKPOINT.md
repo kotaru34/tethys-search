@@ -1,3 +1,9 @@
+# C004 — profile gateway live accepted; Core update pending
+
+2026-12-12: operator receipt at 1239113d1042d6a98189c2af3e079bf1203aa882 returned profile_gateway_ready_native_update_pending. All 17 checks true; private local 2 results/10840 ms, Tor authenticated TLS 2 results/6143 ms, Standard search passed, all three exit metadata states as expected, operator OCR complete, seal current. Exact offline and six-layer CI independently verified successful (48914749270, 48914749305). Current Search production is 1239113d. Next: Core profile smoke and native 0.6.0 import/registry/chat acceptance. Actual router fault deferred as documented.
+
+## Prior checkpoint
+
 # C004 — migration and Core profile smoke candidate
 
 The profile migration and 0.6.0 registry checks are prepared. Added a dedicated fixed-public-query Core container smoke (`c006_c007_owui_product_check.py --profiles`) and stricter result provenance, plus TLS consent denial and service checks in migration. Exact release gate required before live apply. [Migration](docs/c004-profile-migration.md).
