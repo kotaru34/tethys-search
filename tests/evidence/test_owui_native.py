@@ -56,6 +56,13 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         r=await self.call("search",profile="private",category="onion",query="public library")
         self.assertEqual((r["status"],r["profile"]),("invalid_request","private"))
         self.client.execute.assert_not_called()
+    async def test_obsolete_onion_and_wrong_profile(self):
+        for role in ("standard","tor"):
+            r=await self.call("fetch",profile=role,url="http://"+"a"*16+".onion/")
+            self.assertEqual((r["error"],r["profile"]),("obsolete_onion_v2",role))
+        r=await self.call("fetch",url="http://"+"a"*56+".onion/")
+        self.assertEqual(r["error"],"onion_requires_tor")
+        self.client.execute.assert_not_called()
     async def test_native_search_and_only_one_function(self):
         self.assertEqual([x for x in dir(self.tool) if not x.startswith("_") and callable(getattr(self.tool,x))],["search_web"])
         r=await self.call("search",query="FRRouting",category="tech")

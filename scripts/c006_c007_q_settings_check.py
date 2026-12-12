@@ -58,7 +58,7 @@ def main():
         assert set(pool)==set(configured_engines(after))
         assert all(not pool[e].get("disabled") and not pool[e].get("inactive") for e in EXTRA_ENGINES)
         assert ("ahmia" in pool)==(profile=="tor")
-        assert merged["outgoing"]["using_tor_proxy"]==(profile=="tor")
+        assert merged["outgoing"].get("using_tor_proxy",False)==(profile=="tor")
         assert not merged["server"]["image_proxy"]
         if profile=="tor":
             assert merged["outgoing"]["proxies"]["all://"][0].startswith("socks5h://")

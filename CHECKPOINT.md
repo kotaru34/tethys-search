@@ -1,3 +1,9 @@
+# C004 — live quality/lookup accepted; parity candidate correction
+
+Operator receipt at 9f3793c: profile_lookup_ready_native_update_pending, all 15 checks true; Private wiki 2 excerpts/5308 ms, Tor science 3 excerpts/5060 ms. Bing diagnostic returned 10 candidates, target domain rank 1 before filtering and no survivors; this does not establish topical relevance and needs a better precision/recall diagnostic. Operator observed obsolete onion v2 fetch and missing Ahmia in existing API. Parity candidate fixes explicit onion category guidance and local v2 diagnostics; Tor fetch admission remains pending. Prior CI 48918524428 failed only on absent optional Private using_tor_proxy key in the offline merge test; corrected. Production Search is 9f3793c, native registry update pending verification.
+
+## Prior checkpoint
+
 # C004 — parity candidate CI fixture correction
 
 431a7d6 Private isolated pinned-image boot succeeded with 17 engines and all seven additions enabled. Tor isolated boot exited; pinned network.py confirms using_tor_proxy requires external check.torproject.org verification. Retain the actual production proxy check, use exact upstream merge for Tor offline, and require guest Tor boot evidence later. Shell installer missing shared category module corrected. 0.6.1 at 9f3793c remains green and ready for the prior migration.
