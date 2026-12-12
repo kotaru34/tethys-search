@@ -1,6 +1,6 @@
 # Tethys Search
 
-**Current focus:** [C006 profile reverse-image acceptance](docs/c006-profile-visual.md) and [C009/C010 handoff](docs/c009-c010-acceptance.md). Live Search 5320c38d: Private/Tor search, document lookup, fetch, Yandex and IQDB accepted; Tor trace.moe returned HTTP 403. Native 0.8.0 release available; actual chat acceptance pending. See CHECKPOINT.md for exact evidence.
+**Current focus:** [C006 profile reverse-image acceptance](docs/c006-profile-visual.md) and [C009/C010 handoff](docs/c009-c010-acceptance.md). Live Search 5320c38d: Private/Tor search, document lookup, fetch, Yandex and IQDB accepted; Tor trace.moe returned HTTP 403. Native 0.8.0 release available; actual chat Tor fetch observed; onion search empty-result review pending. See CHECKPOINT.md for exact evidence.
 
 **Isolated C006/C007 quality candidate:** [quality batch](docs/c006-c007-quality-batch.md), [live C008 evidence](docs/acceptance/C008Product.md). Based directly on the deployed product pin 95de012; no later thumbnail changes. Native URL chat works after the 0.1.0→0.5.0 correction. Quality code deployed at ef8e35e per the operator receipt; see CHECKPOINT.md.
 
