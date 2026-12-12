@@ -14,6 +14,7 @@ import urllib.parse
 from .policy import language,query_text,repo_name
 from .measure import normalize
 from .rank import compact_rows
+from .profile_relevance import screen
 
 PROFILES=("private","tor")
 POOLS={
@@ -66,10 +67,12 @@ def execute(row,request,*,admitted=()):
         # Shared clearnet normalization rejects onion/literal/local URLs.
         # Set provenance on normalized rows, not on arbitrary backend fields.
         rows=[dict(x,profile=profile) for x in rows]
+        candidate_count=len(rows)
+        rows,quality=screen(rows,q)
         results=compact_rows(rows,q,limit,category=category,max_chars=budget)
-        status="insufficient" if rows and not results else meta["status"]
-        return meta|{"profile":profile,"status":status,"category":category,"language":params["language"],
-                     "results":results,"ranking":"shared_q10","candidate_count":len(rows),"returned_count":len(results)}
+        status=("insufficient" if candidate_count and not results else "partial" if quality["weak_bing_rows"] else meta["status"])
+        return meta|quality|{"profile":profile,"status":status,"category":category,"language":params["language"],
+                     "results":results,"ranking":"shared_q10","candidate_count":candidate_count,"returned_count":len(results)}
     except (OSError,ValueError,RuntimeError,TypeError,KeyError,AttributeError,RecursionError,http.client.HTTPException):
         return error(profile,"unavailable","profile_search_failed")
 

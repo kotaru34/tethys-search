@@ -30,3 +30,5 @@ approval rests on the read-only router audit and synthetic XFRM CI.
 ## Live Core acceptance
 
 2026-12-12: Core generated native 0.6.0 smoke at production 1239113d1042d6a98189c2af3e079bf1203aa882 returned owui_client_ready; all six checks true. Private partial 1 result/4177 ms; Tor ok 2 results/5888 ms. Media unsupported and PDF blocked in both profiles. Open WebUI version verified. Candidate source SHA-256 4851bb4ec936a73a62e5a6f573394a5be4468e6dd884bf911e3d87f9446b536f. Operator receipt; actual Workspace registry update and chat verification pending.
+
+Real native Tor chat observed; relevance issues documented in [quality review](c004-profile-quality.md).

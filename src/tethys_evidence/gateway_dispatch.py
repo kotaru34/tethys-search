@@ -235,7 +235,7 @@ class Gateway:
                     raise ValueError("backend_profile_mismatch")
                 return envelope(result["status"],profile,"backend_"+result["status"])
             out=envelope(result["status"],profile)
-            for k in PUBLIC_FIELDS["search_live"]:
+            for k in (*PUBLIC_FIELDS["search_live"],"weak_bing_rows"):
                 if k in result:
                     out[k]=public_value(result[k])
             hits=out.get("results",[])
@@ -245,6 +245,8 @@ class Gateway:
             out["returned_count"]=len(out["results"])
             if result.get("status") not in ("ok","partial","no_results","insufficient"):
                 out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","c005_busy") else "backend_"+result["status"]
+            if out.get("status")=="insufficient" and out.get("weak_bing_rows",0):
+                out["error"]="low_relevance"
             out.update(budget=self.budget(principal),cache_hit=False)
             if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>MAX_RESPONSE:
                 raise ValueError("response_budget")
