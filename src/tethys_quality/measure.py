@@ -32,16 +32,18 @@ BASELINE={
 # Avoid retesting previously blocked Brave/DDG media without a new hypothesis.
 BLOCK_MARKERS=("captcha","too many requests","rate limit","429","403","access denied","blocked","suspended")
 
-def public_reference(raw):
+def public_reference(raw,*,onion_only=False):
     try:
         if isinstance(raw,str) and raw.startswith("//"):
             raw="https:"+raw
-        t=target(raw,"standard")
-        return t.url if not t.literal and not t.onion else None
+        t=target(raw,"tor" if onion_only else "standard")
+        return t.url if not t.literal and t.onion==onion_only else None
     except (ValueError,TypeError,FetchError):
         return None
 
-def normalize(payload,allowed,category="standard",market=None):
+def normalize(payload,allowed,category="standard",market=None,*,onion_only=False):
+    if onion_only and (category!="onion" or set(allowed)!={"ahmia"}):
+        raise ValueError("onion_category_scope")
     if not isinstance(payload,dict) or not isinstance(payload.get("results"),list):
         raise ValueError("search_schema")
     seen=set()
@@ -57,7 +59,7 @@ def normalize(payload,allowed,category="standard",market=None):
         if not names or not names<=allowed:
             foreign+=1
             continue
-        url=public_reference(hit.get("url"))
+        url=public_reference(hit.get("url"),onion_only=onion_only)
         image=public_reference(hit.get("img_src")) if category=="image" else None
         key=(url_key(url),url_key(image)) if image else url_key(url)
         title=clean_text(hit.get("title"),300)

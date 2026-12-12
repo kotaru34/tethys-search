@@ -45,3 +45,5 @@ C004 quality candidate: first-word noise guard, English/German/Ukrainian regress
 C004 lookup candidate: native 0.6.1, profile-safe validation errors, profile lookup broker/gateway/client and science snippet regressions. Exact gate required; C005 source pin unchanged.
 
 Combined profile quality migration: exact source/manifest transition preserves prior seal and C005, one benign Bing comparison, Private/Tor lookup guest checks and native 0.6.1 profile smoke; require this exact release gate before apply.
+
+Profile parity server candidate includes existing Bing Images/Ahmia inventory plus expanded video/package pool renderer and regression tests. Exact CI required; no worker settings applied.

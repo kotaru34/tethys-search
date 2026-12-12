@@ -248,7 +248,7 @@ class Gateway:
             if not lookup:
                 out["returned_count"]=len(out[key])
             if result.get("status") not in ("ok","partial","no_results","insufficient","ambiguous"):
-                out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","profile_lookup_scope","c005_busy") else "backend_"+result["status"]
+                out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","profile_lookup_scope","profile_provider_not_configured","c005_busy") else "backend_"+result["status"]
             if out.get("status")=="insufficient" and out.get("weak_bing_rows",0):
                 out["error"]="low_relevance"
             out.update(budget=self.budget(principal),cache_hit=False)

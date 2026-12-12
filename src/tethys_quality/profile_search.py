@@ -1,9 +1,4 @@
-"""Candidate private/Tor text search compiler, runner and root-only transport.
-
-Not wired into the production gateway. Explicit trusted admission is required;
-no provider/transport substitution, no fetch, no uploads, no cached fallback.
-The accepted C004 worker inventory is smaller than the Standard engine pool.
-"""
+"""Profile-bound search and lookup over the C004 worker transport."""
 import http.client
 import hashlib
 import re
@@ -16,6 +11,8 @@ from .policy import language,query_text,repo_name
 from .measure import normalize
 from .rank import compact_rows
 from .profile_relevance import screen
+from .profile_engines import EXTRA_POOLS, EXTRA_ENGINES, configured_engines
+from tethys_remote.profile_catalog import profile_category_allowed
 
 PROFILES=("private","tor")
 POOLS={
@@ -26,9 +23,15 @@ POOLS={
     "science":("arxiv",),
     "news":("bing news",),
     "community":("hackernews",),
-}
+    "image":("bing images",),
+    "onion":("ahmia",),
+}|EXTRA_POOLS
+VIDEO_SCOPES={"all":POOLS["video"],"youtube":("youtube",),"federated":("sepiasearch",)}
+
+class ProviderNotConfigured(ValueError):
+    pass
 MAX_REPLY=4*1024*1024
-FIELDS={"operation","profile","query","category","language","max_results","max_chars"}
+FIELDS={"operation","profile","query","category","language","max_results","max_chars","video_scope"}
 
 def error(profile,status,code):
     return {"profile":profile,"status":status,"error":code}
@@ -38,8 +41,11 @@ def compile_search(row):
         raise ValueError("profile_search_arguments")
     profile=row.get("profile")
     category=row.get("category","standard")
-    if profile not in PROFILES or category not in POOLS:
+    if profile not in PROFILES or not profile_category_allowed(profile,"search",category):
         raise ValueError("profile_search_scope")
+    scope=row.get("video_scope","all")
+    if scope not in VIDEO_SCOPES or ("video_scope" in row and category!="video"):
+        raise ValueError("invalid_video_scope")
     q=query_text(row.get("query"))
     limit=row.get("max_results",10)
     budget=row.get("max_chars",12000)
@@ -47,7 +53,8 @@ def compile_search(row):
         raise ValueError("profile_search_arguments")
     lang=language(row.get("language","auto"))
     query="repo:"+repo_name(q) if category=="git" and repo_name(q) else q
-    params={"q":query,"format":"json","language":lang,"engines":",".join(POOLS[category]),"safesearch":"1"}
+    pool=VIDEO_SCOPES[scope] if category=="video" else POOLS[category]
+    params={"q":query,"format":"json","language":lang,"engines":",".join(pool),"safesearch":"1"}
     return profile,category,q,limit,budget,params
 
 def execute(row,request,*,admitted=()):
@@ -64,22 +71,38 @@ def execute(row,request,*,admitted=()):
         code,mime,raw=request(profile,params)
         if code!=200 or mime!="application/json" or type(raw) is not bytes or not 1<=len(raw)<=MAX_REPLY:
             raise ValueError("profile_response")
-        rows,meta=normalize(json.loads(raw),set(POOLS[category]),category)
-        # Shared clearnet normalization rejects onion/literal/local URLs.
+        rows,meta=normalize(json.loads(raw),set(params["engines"].split(",")),category,onion_only=category=="onion")
         # Set provenance on normalized rows, not on arbitrary backend fields.
         rows=[dict(x,profile=profile) for x in rows]
         candidate_count=len(rows)
         rows,quality=screen(rows,q)
+        if category=="image":
+            rows=[r for r in rows if r.get("image_url")]
+        if category=="video":
+            from .video import youtube,within_site,requested_site,relevance
+            scope=row.get("video_scope","all")
+            site=requested_site(q)
+            if scope=="youtube":
+                rows=[r for r in rows if youtube(r["url"])]
+            if site:
+                rows=[r for r in rows if within_site(r["url"],site)]
+            strong=[r for r in rows if relevance(r,q)>=0.5]
+            quality.update(video_scope=scope,weak_video_rows=len(rows)-len(strong))
+            rows=sorted(strong or [r for r in rows if relevance(r,q)>0],key=lambda r:relevance(r,q),reverse=True)
         results=compact_rows(rows,q,limit,category=category,max_chars=budget)
         status=("insufficient" if candidate_count and not results else "partial" if quality["weak_bing_rows"] else meta["status"])
         return meta|quality|{"profile":profile,"status":status,"category":category,"language":params["language"],
                      "results":results,"ranking":"shared_q10","candidate_count":candidate_count,"returned_count":len(results)}
+    except ProviderNotConfigured:
+        return error(profile,"unavailable","profile_provider_not_configured")
     except (OSError,ValueError,RuntimeError,TypeError,KeyError,AttributeError,RecursionError,http.client.HTTPException):
         return error(profile,"unavailable","profile_search_failed")
 
 def compile_lookup(row):
     if not isinstance(row,dict) or row.get("operation")!="quick_lookup" or not set(row)<=FIELDS|{"fetch_top","refresh"}:
         raise ValueError("profile_lookup_arguments")
+    if not profile_category_allowed(row.get("profile"),"quick_lookup",row.get("category","standard")) or "video_scope" in row:
+        raise ValueError("profile_lookup_scope")
     if type(row.get("fetch_top",0)) is not int or row.get("fetch_top",0)!=0:
         raise ValueError("profile_lookup_fetch_unavailable")
     if "refresh" in row and type(row["refresh"]) is not bool:
@@ -156,12 +179,23 @@ def root_request(c,profile,params,*,connection=http.client.HTTPConnection,diagno
         raise ValueError("profile_transport_denied")
     if not isinstance(params,dict) or set(params)!={"q","format","language","engines","safesearch"}:
         raise ValueError("profile_transport_fields")
-    allowed={",".join(x) for x in POOLS.values()}
+    allowed={",".join(x) for x in (*POOLS.values(),*VIDEO_SCOPES.values())}
     # Trusted local diagnostic only; not a model argument or extra provider.
     if diagnostic is True:
         allowed={"bing"}
     if params["format"]!="json" or params["safesearch"]!="1" or params["engines"] not in allowed:
         raise ValueError("profile_transport_fields")
+    requested=set(params["engines"].split(","))
+    if "ahmia" in requested and profile!="tor":
+        raise ValueError("onion_requires_tor")
+    # The expanded pools require the reviewed settings migration. Existing
+    # pools remain compatible with the original sealed C004 inventory.
+    if requested.intersection(EXTRA_ENGINES):
+        path=c.c4rt.STATE/profile/"settings/settings.yml"
+        with path.open("rb") as stream:
+            data=stream.read(65537)
+        if len(data)>65536 or not requested<=set(configured_engines(data.decode("utf-8"))):
+            raise ProviderNotConfigured("profile_provider_not_configured")
     before=runtime_binding(c,profile)
     endpoint=c.c4cfg.HOST[profile][2]
     body=urllib.parse.urlencode(params).encode("ascii")

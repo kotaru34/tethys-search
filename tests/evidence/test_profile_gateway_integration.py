@@ -35,7 +35,7 @@ class ProfileGatewayIntegration(unittest.TestCase):
                 self.assertEqual(self.backend.call_args.args[0]["profile"],profile)
         self.assertEqual(self.backend.call_count,4)
     def test_scope_and_roles(self):
-        for r in (row(operation="fetch"),row(operation="pdf"),row(category="image"),row(refresh=True),row(engines="bing"),row(query="!google x")):
+        for r in (row(operation="fetch"),row(operation="pdf"),row(category="onion"),row(refresh=True),row(engines="bing"),row(query="!google x")):
             self.assertEqual(self.call(r)["status"],"unsupported")
         self.assertEqual(self.call(row(),role="consent")["status"],"blocked")
         self.backend.assert_not_called()
@@ -53,7 +53,7 @@ class ProfileGatewayIntegration(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_backend(r)
         self.assertEqual(validate_backend(r,profile_search=("private",)),r)
-        for bad in (r|{"profile":"tor"},r|{"operation":"search_live"},r|{"category":"video"}):
+        for bad in (r|{"profile":"tor"},r|{"operation":"search_live"},r|{"category":"onion"}):
             with self.assertRaises(ValueError):
                 validate_backend(bad,profile_search=("private",))
     def test_admission_seal(self):

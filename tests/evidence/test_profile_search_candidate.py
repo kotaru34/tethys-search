@@ -25,7 +25,7 @@ class ProfileSearchCandidateTest(unittest.TestCase):
             request.assert_called_once()
     def test_unsupported_operation_fields_category_and_bangs(self):
         request=Mock()
-        for kw in ({"operation":"fetch"},{"operation":"quick_lookup"},{"category":"image"},
+        for kw in ({"operation":"fetch"},{"operation":"quick_lookup"},{"category":"unknown"},
                    {"category":"onion"},{"market":"amazon_de"},{"query":"!google secret"},
                    {"engines":"google"},{"max_results":True},{"refresh":True}):
             self.assertEqual(execute(self.row(**kw),request,admitted=("private",))["status"],"unsupported")
