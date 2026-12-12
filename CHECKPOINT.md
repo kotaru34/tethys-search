@@ -1,3 +1,9 @@
+# C009 — registered 0.7.0 version confirmed; source comparison pending
+
+Operator follow-up registry receipt: active and stored spec true, version_0_7_0 now true, exact and normalized source still false. The specific difference is unknown. Added optional read-only --diagnose comparison with expected generated source inside Core; bounded output gives hashes, counts, line coordinates, whitespace and AST comparison flags. AST equivalence is diagnostic only; existing exact-source acceptance unchanged. Generated tool source remains the accepted 0.7.0 artifact. Search runtime unchanged.
+
+## Prior checkpoint
+
 # C005 — Core generated 0.7.0 smoke accepted with media review; registry update pending
 
 2026-12-12 Core operator receipt at d3c618a: generated native source SHA-256 92c1ada54f6793cc9d8c528148caa925935bb8cd589a516be89e22c0bebd38d8, actual Open WebUI version verified, 12/13 checks true, owui_client_ready_media_review. Private image 3 hits/4535 ms; Tor image unavailable/4744 ms. Private fetch 2975 chars/8609 ms; Tor fetch 2975 chars/19316 ms; Tor Project onion 1224 chars/9292 ms; Ahmia 3 results/6012 ms; Tor science lookup 3 excerpts/4690 ms. Both wiki searches passed. Registry check found active same-ID tool and stored spec, but source hash, newline-normalized hash and 0.7.0 version did not match. Registered version is not identified by the receipt; no claim that Yuki uses the new source. Next: explicitly update existing tool editor with exact artifact Python source and recheck registry, then live chat. Search runtime remains db0ed9f. Tor image cause not established.

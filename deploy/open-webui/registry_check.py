@@ -4,6 +4,7 @@ No app import, migrations, stored-code execution, credentials, chat data,
 registry mutation or network request. SQLite may use its normal WAL read
 coordination. Custom database configuration is intentionally unsupported.
 """
+import ast
 import hashlib
 import importlib.metadata
 import json
@@ -56,12 +57,48 @@ def database_path(env, data=DATA):
     need(db.resolve()==db and stat.S_ISREG(db.lstat().st_mode),"database_path")
     return db
 
+REQUEST_LIMIT=6*LIMIT+2048
+
 def parse_expected(raw):
-    need(1<=len(raw)<=2048,"request_budget")
+    need(1<=len(raw)<=REQUEST_LIMIT,"request_budget")
     row=json.loads(raw)
-    need(isinstance(row,dict) and set(row)=={"exact","normalized"} and
-         all(isinstance(v,str) and re.fullmatch(r"[a-f0-9]{64}",v) for v in row.values()),"expected_schema")
+    need(isinstance(row,dict) and set(row) in ({"exact","normalized"},{"exact","normalized","source"}) and
+         all(isinstance(row[k],str) and re.fullmatch(r"[a-f0-9]{64}",row[k]) for k in ("exact","normalized")),"expected_schema")
+    if "source" in row:
+        source=row["source"]
+        need(isinstance(source,str) and 1<=len(source.encode("utf-8"))<=LIMIT and
+             digest(source)==row["exact"] and digest(normalized(source))==row["normalized"],"expected_schema")
     return row
+
+def source_diagnostics(stored,expected):
+    """Report only hashes, lengths, comparison flags and line coordinates."""
+    a,b=normalized(expected),normalized(stored)
+    left,right=a.split("\n"),b.split("\n")
+    prefix=0
+    while prefix<min(len(left),len(right)) and left[prefix]==right[prefix]:
+        prefix+=1
+    suffix=0
+    while suffix<min(len(left),len(right))-prefix and left[-1-suffix]==right[-1-suffix]:
+        suffix+=1
+    out={"stored_sha256":digest(stored),"expected_sha256":digest(expected),
+         "stored_bytes":len(stored.encode("utf-8")),"expected_bytes":len(expected.encode("utf-8")),
+         "stored_lines":len(right),"expected_lines":len(left),
+         "first_different_line":prefix+1 if left!=right else None,
+         "expected_differing_lines":len(left)-prefix-suffix,
+         "stored_differing_lines":len(right)-prefix-suffix,
+         "common_suffix_lines":suffix,
+         "outer_whitespace_equivalent":a.strip()==b.strip(),
+         "trailing_space_equivalent":"\n".join(x.rstrip(" \t") for x in left).strip()==
+                                     "\n".join(x.rstrip(" \t") for x in right).strip(),
+         "stored_bom":stored.startswith("\ufeff"),"ast_equivalent":False,
+         "stored_syntax_valid":False}
+    try:
+        stored_tree=ast.parse(stored)
+        out["stored_syntax_valid"]=True
+        out["ast_equivalent"]=ast.dump(stored_tree,include_attributes=False)==ast.dump(ast.parse(expected),include_attributes=False)
+    except (SyntaxError,ValueError,TypeError,RecursionError,MemoryError):
+        pass
+    return out
 
 def spec_check(raw):
     if not isinstance(raw,str):
@@ -109,7 +146,10 @@ def inspect_registry(path, expected):
         checks["stored_spec"]=spec_check(specs)
     ready=all(checks[k] for k in ("registered","active","version_0_7_0","stored_spec")) and (
         checks["exact_source"] or checks["editor_newline_equivalent"])
-    return {"status":"registered_source_verified" if ready else "registry_review_required","checks":checks}
+    result={"status":"registered_source_verified" if ready else "registry_review_required","checks":checks}
+    if "source" in expected and row is not None and isinstance(row[0],str) and 1<=len(row[0].encode("utf-8"))<=LIMIT:
+        result["source_diagnostics"]=source_diagnostics(row[0],expected["source"])
+    return result
 
 def main():
     report={"checkpoint":"C009CoreRegistry","status":"registry_review_required",
@@ -117,7 +157,7 @@ def main():
     try:
         need(installed_version()=="0.13.4","unsupported_open_webui_version")
         report["version_verified"]=True
-        expected=parse_expected(sys.stdin.buffer.read(2049))
+        expected=parse_expected(sys.stdin.buffer.read(REQUEST_LIMIT+1))
         report.update(inspect_registry(database_path(os.environ),expected))
     except Exception as exc:
         report["error_type"]=type(exc).__name__

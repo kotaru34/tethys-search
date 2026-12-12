@@ -24,6 +24,7 @@ def digest(text):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--revision",required=True)
+    parser.add_argument("--diagnose",action="store_true")
     a=parser.parse_args()
     report={"checkpoint":"C009CoreRegistry","revision":a.revision,
             "status":"registry_review_required"}
@@ -34,6 +35,8 @@ def main():
              "checkout_dirty_or_wrong_pin")
         code,_=build()
         expected={"exact":digest(code),"normalized":digest(code.replace("\r\n","\n").rstrip("\n"))}
+        if a.diagnose:
+            expected["source"]=code
         helper=(ROOT/"deploy/open-webui/registry_check.py").read_text()
         need(len(helper.encode())<=256*1024,"helper_budget")
         p=sp.run(["docker","inspect","--format","{{json .State.Running}}","open-webui"],

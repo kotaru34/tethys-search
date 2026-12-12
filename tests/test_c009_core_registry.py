@@ -45,6 +45,24 @@ class RegistryCheckTest(unittest.TestCase):
         self.assertFalse(row["checks"]["exact_source"])
         self.update("content",self.code+"# changed\n")
         self.assertEqual(registry.inspect_registry(self.db,self.expected)["status"],"registry_review_required")
+    def test_diagnostics_distinguish_layout_from_code(self):
+        expected=self.expected|{"source":self.code}
+        self.assertEqual(registry.parse_expected(json.dumps(expected).encode()),expected)
+        self.update("content",self.code+"# editor comment\n")
+        row=registry.inspect_registry(self.db,expected)
+        self.assertEqual(row["status"],"registry_review_required")
+        d=row["source_diagnostics"]
+        self.assertTrue(d["ast_equivalent"])
+        self.assertTrue(d["stored_syntax_valid"])
+        self.assertNotIn("editor comment",json.dumps(row))
+        self.update("content",self.code.replace("never execute","different code"))
+        row=registry.inspect_registry(self.db,expected)
+        self.assertFalse(row["source_diagnostics"]["ast_equivalent"])
+        self.assertNotIn("different code",json.dumps(row))
+        self.update("content",self.code+"\n(")
+        self.assertFalse(registry.inspect_registry(self.db,expected)["source_diagnostics"]["stored_syntax_valid"])
+        with self.assertRaises(ValueError):
+            registry.parse_expected(json.dumps(expected|{"source":"wrong"}).encode())
     def test_old_version_and_disabled_and_stale_spec(self):
         self.update("content",self.code.replace("0.7.0","0.1.0"))
         self.assertFalse(registry.inspect_registry(self.db,self.expected)["checks"]["version_0_7_0"])
