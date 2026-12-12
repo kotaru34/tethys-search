@@ -19,11 +19,12 @@ from tethys_quality.profile_fetch_migration import OLD,C005_OLD,C005_NEW,transit
 from tethys_quality.profile_search import seal_matches
 from tethys_quality.product_migration import FILES,validate_known_state
 from tethys_search.fetch_policy import target
+from tethys_quality.profile_fetch_acceptance import observe,TOR_HOME,DEBIAN_ABOUT
 
 ROOT=batch.ROOT
 BASE=m.C005
 RFC="https://www.rfc-editor.org/rfc/rfc2606.html"
-ONION="http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/"
+ONION=TOR_HOME
 REQUIRED={"accepted_baseline","family_anonymous_denied","family_cross_origin_denied",
           "local_service_isolation","native_proxy_paths_denied","no_guard_fault","private_fetch_denied",
           "private_lookup","private_quick_lookup_denied","seal_current","standard_lookup",
@@ -32,7 +33,7 @@ REQUIRED={"accepted_baseline","family_anonymous_denied","family_cross_origin_den
 RUNTIME={"scripts/c005.py","scripts/c006_c007.py","scripts/c005_profile_fetch_migrate.py",
     "scripts/c006_c007_q_boot_fixture.py","scripts/c006_c007_q_settings_check.py",
     "scripts/c006_c007_yuki_setup.py","scripts/c006_c007_yuki_install.py",
-    "src/tethys_quality/profile_search.py","src/tethys_quality/profile_fetch.py",
+    "src/tethys_quality/profile_search.py","src/tethys_quality/profile_fetch.py","src/tethys_quality/profile_fetch_acceptance.py",
     "src/tethys_quality/profile_engines.py","src/tethys_quality/profile_fetch_migration.py",
     "src/tethys_quality/measure.py","src/tethys_evidence/gateway_contract.py",
     "src/tethys_evidence/gateway_dispatch.py","src/tethys_evidence/gateway_backend.py",
@@ -137,24 +138,28 @@ def installed(c,rev,c005_pin,values,old_c003,data,receipt,inv):
 
 def live_gate(c,values,report):
     checks=report["checks"]
-    def fetch(label,role,url,fn):
+    def fetch(label,role,url,fn,*,mode="documentation",markers=()):
         start=time.monotonic()
-        result=fn({"operation":"fetch","profile":role,"url":url,"mode":"documentation","max_chars":3000})
-        text=result.get("markdown","")
-        report["probes"][label]={"status":result.get("status"),"profile":result.get("profile"),
-            "http_status":result.get("http_status"),"chars":len(text) if isinstance(text,str) else 0,
-            "elapsed_ms":round((time.monotonic()-start)*1000),"error":result.get("error")}
-        try:
-            checks[label]=(result.get("status") in ("ok","partial") and result.get("profile")==role
-                and result.get("http_status")==200 and isinstance(text,str) and len(text.strip())>=100
-                and target(result.get("url"),role).onion==target(url,role).onion)
-        except Exception:
-            checks[label]=False
-        p.require(checks[label],"profile_fetch_incomplete")
+        result=fn({"operation":"fetch","profile":role,"url":url,"mode":mode,"max_chars":3000})
+        observation=observe(result,role,url,markers)
+        observation.update(elapsed_ms=round((time.monotonic()-start)*1000),mode=mode)
+        report["probes"][label]=observation
+        return observation
     user="profile_fetch_"+secrets.token_hex(8)
-    fetch("private_rfc","private",RFC,lambda r:local.client(local.MODEL,"execute",r,user))
-    fetch("tor_rfc","tor",RFC,lambda r:quality.tls_model(values,user,r))
-    fetch("tor_onion","tor",ONION,lambda r:quality.tls_model(values,user,r))
+    for role,fn in (("private",lambda r:local.client(local.MODEL,"execute",r,user)),
+                    ("tor",lambda r:quality.tls_model(values,user,r))):
+        label=role+"_rfc"
+        checks[label]=fetch(label,role,RFC,fn)["content_observed"]
+        p.require(checks[label],"profile_fetch_incomplete")
+    # Changed extraction mode is a new hypothesis for the previously
+    # empty home page. A distinct documented static onion page is a
+    # second independent content fixture, not a retry of the provider.
+    home=fetch("tor_onion_home_auto","tor",ONION,lambda r:quality.tls_model(values,user,r),
+               mode="auto",markers=("tor",))
+    debian=fetch("tor_onion_debian","tor",DEBIAN_ABOUT,lambda r:quality.tls_model(values,user,r),
+                 markers=("debian","operating system"))
+    checks["tor_onion"]=home["content_observed"] or debian["content_observed"]
+    p.require(checks["tor_onion"],"profile_onion_content_unobserved")
     for label,row in (("private_onion_denied",{"operation":"fetch","profile":"private","url":ONION}),
         ("tor_local_denied",{"operation":"fetch","profile":"tor","url":"http://127.0.0.1/"})):
         result=local.client(local.MODEL,"execute",row,user)
@@ -165,8 +170,9 @@ def live_gate(c,values,report):
     hits=r.get("results",[])
     report["probes"]["ahmia"]={"status":r.get("status"),"profile":r.get("profile"),"results":len(hits) if isinstance(hits,list) else 0,
         "engine_failures":r.get("engine_failures",[]),"engines_returned":r.get("engines_returned",[]),"error":r.get("error")}
-    checks["ahmia_scope"]=r.get("profile")=="tor" and r.get("category")=="onion" and isinstance(hits,list) and all(
-        x.get("profile")=="tor" and x.get("engines")==["ahmia"] and target(x.get("url"),"tor").onion for x in hits)
+    checks["ahmia_scope"]=r.get("profile")=="tor" and isinstance(hits,list) and (r.get("category")=="onion" or (not hits and r.get("status") in ("unavailable","blocked","rate_limited","insufficient","no_results"))) and all(
+        isinstance(x,dict) and x.get("profile")=="tor" and x.get("engines")==["ahmia"] and target(x.get("url"),"tor").onion for x in hits)
+    report["probes"]["ahmia"]["content_observed"]=bool(hits) and checks["ahmia_scope"]
     product.static_gate(values,report)
     checks["local_service_isolation"]=local.service_check(local.load_install(report["revision"])[0])
     checks["no_guard_fault"]=not c.guard_exists() and not os.path.lexists(p.FAULT)

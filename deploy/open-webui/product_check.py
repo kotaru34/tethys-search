@@ -70,7 +70,7 @@ def summary(result,mode="standard"):
         safe={}
         if isinstance(row.get("status"),str) and row["status"] in STATUSES:
             safe["status"]=row["status"]
-        for k in ("elapsed_ms","results","evidence","video_page_references","page_count","http_status"):
+        for k in ("elapsed_ms","results","evidence","video_page_references","page_count","http_status","chars"):
             if type(row.get(k)) is int and 0<=row[k]<=1000000:
                 safe[k]=row[k]
         probes[label]=safe

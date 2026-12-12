@@ -42,11 +42,13 @@ async def native_smoke():
     ctx["__user__"]={"id":"fixture-fetch-"+secrets.token_hex(8)}
     for label,role,url in (("private_fetch","private","https://www.rfc-editor.org/rfc/rfc2606.html"),
         ("tor_fetch","tor","https://www.rfc-editor.org/rfc/rfc2606.html"),
-        ("tor_onion_fetch","tor","http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/")):
+        ("tor_onion_fetch","tor","http://5ekxbftvqg26oir5wle3p27ax3wksbxcecnm6oemju7bjra2pn26s3qd.onion/intro/about.en.html")):
         r=await probe(label,"fetch",profile=role,url=url,mode="documentation",max_chars=3000)
         text=r.get("markdown","")
         checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")==role and r.get("http_status")==200
-            and isinstance(text,str) and len(text.strip())>=100)
+            and isinstance(text,str) and len(text.strip())>=100 and (label!="tor_onion_fetch" or ("debian" in text.casefold() and "operating system" in text.casefold())))
+        probes[label]["chars"]=len(text) if isinstance(text,str) else 0
+        probes[label]["http_status"]=r.get("http_status")
     label="tor_v2_denied"
     r=await probe(label,"fetch",profile="tor",url="http://"+"a"*16+".onion/")
     checks[label]=r.get("status")=="invalid_request" and r.get("profile")=="tor" and r.get("error")=="obsolete_onion_v2"

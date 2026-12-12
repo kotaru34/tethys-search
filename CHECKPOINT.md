@@ -1,3 +1,9 @@
+# C005 — live fetch observed, onion extraction incomplete; revised acceptance
+
+Operator receipt da0587e: Private RFC HTTP 200, 2975 chars / 8651 ms; Tor RFC HTTP 200, 2975 chars / 9312 ms; Tor Project onion root HTTP 200, no_extracted_text / 9831 ms in documentation mode. Automatic rollback restored exact C005 pin, gateway state and seal. Exact prior CI passed (48920273905). Root cause of empty extraction not established. New candidate tests root in auto mode plus official Debian About page; at least one must return real identified content. Ahmia actual results separately reported; no results do not negate verified fetch transport. Production remains 9f3793c until successful migration.
+
+## Prior checkpoint
+
 # C005 — profile fetch migration candidate
 
 55cf184 implemented profile fetch and passed five of six product layers; evidence found a residual Standard-only check. Fixed the contract at the intended entry point and restored the attachment grant check. Added exact C005 pin/receipt and gateway migration from live 9f3793c with preserved runtime seal, rollback, private/Tor RFC and official v3 onion smoke, and a single Ahmia observation. Existing image/onion engines need no C004 restart; video/package settings expansion remains separate. Exact CI required before apply.
