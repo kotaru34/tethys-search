@@ -225,7 +225,12 @@ def load_install(revision):
     require(trusted(MANIFEST).st_size<=8192 and trusted(CONFIG).st_size<=4096,"manifest_budget")
     manifest=json.loads(MANIFEST.read_bytes())
     cfg=json.loads(CONFIG.read_bytes())
-    require(isinstance(manifest,dict) and isinstance(cfg,dict) and manifest.get("revision")==revision and cfg=={"revision":revision,**identities()},"installed_revision")
+    require(isinstance(manifest,dict) and isinstance(cfg,dict) and manifest.get("revision")==revision,"installed_revision")
+    expected={"revision":revision,**identities()}
+    if "profile_search" in cfg:
+        from tethys_quality.profile_search import validate_admission
+        expected["profile_search"]=validate_admission(cfg["profile_search"])
+    require(cfg==expected,"installed_revision")
     require(set(manifest.get("units",{}))==set(UNITS) and digest(CONFIG.read_bytes())==manifest.get("config_sha256"),"installed_manifest")
     for name in UNITS:
         path=UNIT_DIR/name

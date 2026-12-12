@@ -1,3 +1,9 @@
+# C004 — profile migration candidate and CI corrections
+
+09d23f8 product CI 48914235259: four layers passed, evidence/toolkit failed on three obsolete or malformed test expectations after client profile routing changed. This candidate corrects the test contract, prepares a guarded revision-only migration with local profile seal, explicit old-state backup, fixed public gateway smoke and rollback; updates registry check to 0.6.0. Exact CI required before apply. See [migration](docs/c004-profile-migration.md).
+
+## Prior checkpoint
+
 # C004/C008 — restricted model gateway integration candidate
 
 Exact six-layer product CI for b1920ea [48913111613](https://github.com/kotaru34/tethys-search/actions/runs/48913111613) passed. Private/Tor search now has opt-in gateway, root broker, runtime seal, native client 0.6.0 and end-to-end mocked role/profile contract tests. See [integration](docs/c004-profile-gateway.md). Production is still ef8e35e/native 0.5.0. Next exact CI and coordinated migration, including local seal and public profile smoke; no actual router outage claimed.

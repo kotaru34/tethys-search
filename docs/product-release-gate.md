@@ -35,3 +35,5 @@ C004 router mechanism regression is separate CI (c004-router-xfrm.yml), with act
 Restricted C004 profile search backend is an unconnected candidate. Exact CI exercises the closed contract, profile binding, no fallback, bounded transport and failure/drift. No deployed admission, actual private payload or router outage claim.
 
 Restricted gateway/native 0.6.0 candidate: require exact six-layer product CI and separate local migration acceptance before any profile admission. Previous b1920ea product gate 48913111613 passed.
+
+Profile migration candidate includes offline transition/rollback and revised client smoke. Exact release gate must pass before applying. 09d23f8 evidence/toolkit failures were investigated and corrected.

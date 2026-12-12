@@ -167,7 +167,15 @@ def runtime_seal(c):
             if link.get("ifname")==v["nic"] for x in link.get("addr_info",[]) if x.get("family")=="inet"]
     if actual!=[v["address"]]:
         raise ValueError("profile_runtime_unverified")
-    local={"configuration":v,"workers":workers,"namespaces":names,"nft":digest,
+    settings={}
+    for role in PROFILES:
+        path=rt.STATE/role/"settings/settings.yml"
+        st=path.lstat()
+        import stat
+        if not stat.S_ISREG(st.st_mode) or st.st_mode&0o022 or not 1<=st.st_size<=65536:
+            raise ValueError("profile_runtime_unverified")
+        settings[role]=hashlib.sha256(path.read_bytes()).hexdigest()
+    local={"configuration":v,"workers":workers,"namespaces":names,"nft":digest,"settings":settings,
            "addresses":addresses,"routes":routes,"boot":Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
     return hashlib.sha256(json.dumps(local,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 

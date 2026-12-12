@@ -72,10 +72,11 @@ class ToolTests(unittest.TestCase):
         self.model.search_web.assert_called_once_with("u","c",{"operation":"search","profile":"standard","query":"Linux","max_results":2})
         self.consent.add_attachment.assert_not_called()
     def test_nonstandard_not_downgraded(self):
+        self.model.search_web.return_value={"status":"blocked","profile":"tor"}
         r=self.tool.execute({"operation":"search","profile":"tor","query":"Linux"},user="u",chat="c")
         self.assertEqual(r["profile"],"tor")
         self.assertEqual(r["status"],"blocked")
-        self.model.search_web.assert_not_called()
+        self.model.search_web.assert_called_once_with("u","c",{"operation":"search","profile":"tor","query":"Linux","max_results":5})
     def test_pdf_lifecycle(self):
         self.tool.execute({"operation":"pdf"},user="u",chat="c",attachment=b"%PDF",mime="application/pdf")
         self.consent.add_attachment.assert_called_once_with("u","c","application/pdf",b"%PDF")

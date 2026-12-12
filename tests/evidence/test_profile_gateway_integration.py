@@ -76,7 +76,7 @@ class ProfileGatewayIntegration(unittest.TestCase):
         client.model.search_web.return_value=result("standard")
         self.assertEqual(client.execute(row(),user="u",chat="c")["error"],"backend_profile_mismatch")
         self.assertEqual(client.model.search_web.call_count,2)
-        self.assertEqual(client.execute(row(operation="pdf"),user="u",chat="c")["status"],"blocked")
+        self.assertEqual(client.execute({"operation":"pdf","profile":"private"},user="u",chat="c")["status"],"blocked")
         client.consent.add_attachment.assert_not_called()
 
 if __name__=="__main__":

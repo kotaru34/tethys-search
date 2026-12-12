@@ -27,7 +27,7 @@ async def native_smoke():
                 probes[label][k]=result[k]
         return result
     for profile in ("private","tor"):
-        r=await probe(profile,"search",profile=profile,query="fixture")
+        r=await probe(profile,"pdf",profile=profile)
         checks[profile+"_blocked"]=r.get("status")=="blocked" and r.get("profile")==profile
     r=await probe("tech","search",query="FRRouting BGP configuration documentation",category="tech",language="en",max_results=5)
     checks["native_tech"]=r.get("status") in ("ok","partial") and r.get("ranking")=="shared_q10" and r.get("language")=="en" and 1<=len(r.get("results",[]))<=5

@@ -72,7 +72,7 @@ def smoke(client):
                 probes[label][key]=r[key]
         return r
     for p in ("private","tor"):
-        r=run(p,{"operation":"search","query":"fixture","profile":p})
+        r=run(p,{"operation":"pdf","profile":p})
         checks[p+"_denied"]=r.get("status")=="blocked" and r.get("profile")==p
     r=run("visual_no_consent",{"operation":"reverse_image","mode":"product"},Context(context.user,context.chat,(Attachment("image/png",b"fixture"),)))
     checks["visual_requires_intent"]=r.get("status")=="blocked"
