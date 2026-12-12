@@ -206,8 +206,10 @@ class SearchWeb:
                     return error("profile_transport_failed",result["status"],profile)
                 return error("backend_profile_mismatch","unavailable",profile)
             hits=result.get("results",[])
-            if not isinstance(hits,list) or any(not isinstance(x,dict) or x.get("profile")!=profile for x in hits):
+            if (result.get("status") in ("ok","partial","no_results","insufficient") and "results" not in result) or not isinstance(hits,list) or any(not isinstance(x,dict) or x.get("profile")!=profile for x in hits):
                 return error("backend_profile_mismatch","unavailable",profile)
+            if result.get("ranking")=="shared_q10":
+                return dict(result,results=hits[:request["max_results"]],returned_count=min(len(hits),request["max_results"]))
             return compact(result,request,request["max_results"])
         if op not in ("pdf","reverse_image"):
             if attachment is not None:

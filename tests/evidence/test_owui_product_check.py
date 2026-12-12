@@ -57,3 +57,10 @@ class ProductCheckTests(unittest.TestCase):
             package.write_text('{"name":"fixture"}')
             with self.assertRaisesRegex(ValueError,"version_metadata"):
                 check.installed_version(package)
+
+    def test_profile_smoke_summary(self):
+        r={"checks":dict.fromkeys(check.PROFILE_CHECKS,True),"probes":{"private_search":{"status":"ok","results":1,"url":"https://example.org/private"}}}
+        self.assertEqual(check.summary(r,"profiles")["status"],"owui_client_ready")
+        self.assertEqual(check.summary(r,"profiles")["probes"]["private_search"],{"status":"ok","results":1})
+        r["checks"]["tor_search"]=False
+        self.assertEqual(check.summary(r,"profiles")["status"],"owui_smoke_failed")

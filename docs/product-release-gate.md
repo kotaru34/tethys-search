@@ -37,3 +37,5 @@ Restricted C004 profile search backend is an unconnected candidate. Exact CI exe
 Restricted gateway/native 0.6.0 candidate: require exact six-layer product CI and separate local migration acceptance before any profile admission. Previous b1920ea product gate 48913111613 passed.
 
 Profile migration candidate includes offline transition/rollback and revised client smoke. Exact release gate must pass before applying. 09d23f8 evidence/toolkit failures were investigated and corrected.
+
+Core profile smoke mode adds dedicated profile checks to the existing native product-check path, retaining legacy Standard regression. Migration now validates both authenticated bridge roles. Require exact release gate before operator apply.

@@ -32,9 +32,9 @@ RUNTIME={"src/tethys_evidence/gateway_backend.py","src/tethys_evidence/gateway_d
          "scripts/c004_profile_migrate.py","scripts/c004_profile_review.py",
          "scripts/c004_external_observe.py","scripts/c004_router_xfrm_fixture.py",
          "scripts/c009_acceptance.py","scripts/c009_workload.py","scripts/c009_core_registry.py",
-         "scripts/build_owui_tool.py","scripts/c004_core_profile_check.py",
+         "scripts/build_owui_tool.py","scripts/c006_c007_owui_product_check.py",
          "deploy/open-webui/native_adapter.py","deploy/open-webui/native_smoke.py",
-         "deploy/open-webui/registry_check.py","deploy/open-webui/profile_smoke.py"}
+         "deploy/open-webui/registry_check.py","deploy/open-webui/profile_smoke.py","deploy/open-webui/product_check.py"}
 
 def directory(rev):
     return product.STATE/("C004ProfileGateway-"+rev[:12]+"-state")
@@ -113,7 +113,6 @@ def switch(c,rev,before,after,inv):
 def live_gate(c,values,report):
     # One fixed public query per profile; no retries. Real Unix gateway
     # and authenticated HTTPS bridge are distinct observations.
-    from tethys_remote.client import RemoteClient
     user="profile_"+secrets.token_hex(8)
     checks=report["checks"]
     def query(role):
@@ -122,7 +121,8 @@ def live_gate(c,values,report):
         hits=r.get("results",[])
         return (r.get("status") in ("ok","partial") and r.get("profile")==role and
                 isinstance(hits,list) and 1<=len(hits)<=3 and
-                all(x.get("profile")==role and "wikipedia" in x.get("engines",[]) for x in hits))
+                all(isinstance(x,dict) and x.get("profile")==role for x in hits) and
+                any("wikipedia" in x.get("engines",[]) for x in hits))
     def probe(label,role,fn):
         start=time.monotonic()
         r=fn(query(role))
@@ -140,13 +140,13 @@ def live_gate(c,values,report):
     host=values[0]
     ctx=ssl.create_default_context(cafile=str(remote.STATE/"ca.pem"))
     ctx.minimum_version=ssl.TLSVersion.TLSv1_2
-    password=remote.credentials()["model"]
-    def tls(req):
+    passwords=remote.credentials()
+    def tls(req,role="model",action="execute"):
         conn=http.client.HTTPSConnection(host,18444,timeout=385,context=ctx,source_address=("127.0.0.1",0))
         try:
             headers={"Host":host,"Content-Type":"application/json","Connection":"close",
-                     "Authorization":"Basic "+base64.b64encode(("c008-model:"+password).encode()).decode()}
-            conn.request("POST","/v1/tool",body=p.canonical({"action":"execute","user":user,"chat":"fixture","request":req}),headers=headers)
+                     "Authorization":"Basic "+base64.b64encode(("c008-"+role+":"+passwords[role]).encode()).decode()}
+            conn.request("POST","/v1/tool" if role=="model" else "/v1/consent",body=p.canonical({"action":action,"user":user,"chat":"fixture","request":req}),headers=headers)
             res=conn.getresponse()
             raw=res.read(256*1024+1)
             p.require(res.status==200 and len(raw)<=256*1024,"profile_tls_response")
@@ -154,6 +154,9 @@ def live_gate(c,values,report):
         finally:
             conn.close()
     probe("tor_tls","tor",tls)
+    time.sleep(5.1)
+    denied=tls({"profile":"private"},"consent","attachment_add")
+    checks["tls_consent_profile_denied"]=denied.get("status")=="blocked"
     for role in ("private","tor"):
         denied=local.client(local.MODEL,"execute",{"operation":"pdf","profile":role},user)
         checks[role+"_pdf_denied"]=denied.get("status") in ("blocked","unsupported") and denied.get("profile")==role
@@ -164,6 +167,7 @@ def live_gate(c,values,report):
     checks["standard_search"]=r.get("status") in ("ok","partial") and r.get("profile")=="standard" and bool(r.get("results"))
     product.static_gate(values,report)
     checks["local_service_isolation"]=local.service_check(local.load_install(report["revision"])[0])
+    checks["remote_service_isolation"]=remote.services_ok()
     checks["no_guard_fault"]=not c.guard_exists() and not os.path.lexists(p.FAULT)
     p.require(all(checks.values()),"profile_acceptance_failed")
 

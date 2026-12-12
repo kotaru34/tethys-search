@@ -21,6 +21,8 @@ NAMES={"client.json":8192,"ca.pem":65536,"model.secret":128,"consent.secret":128
 STATUSES={"ok","partial","ambiguous","no_results","insufficient","invalid_request","blocked","rate_limited","unavailable","unsupported","rejected","conflicting"}
 CHECKS={"private_blocked","tor_blocked","native_tech","image","video","lookup","fetch","pdf_roundtrip","visual_url_denial"}
 LABELS={"private","tor","tech","image","video","lookup","fetch","pdf","visual_url_denial"}
+PROFILE_CHECKS={"private_search","tor_search","private_pdf_denied","tor_pdf_denied","private_media_denied","tor_media_denied"}
+PROFILE_LABELS=PROFILE_CHECKS
 
 def need(ok,code):
     if not ok:
@@ -50,19 +52,21 @@ def check_config(path):
 def parse(raw):
     need(1<=len(raw)<=LIMIT,"bundle_size")
     row=json.loads(raw)
-    need(isinstance(row,dict) and set(row)=={"code","smoke"},"bundle_schema")
-    for name in row:
+    need(isinstance(row,dict) and set(row) in ({"code","smoke"},{"code","smoke","mode"}) and row.get("mode","standard") in ("standard","profiles"),"bundle_schema")
+    for name in ("code","smoke"):
         need(isinstance(row[name],str) and 1<=len(row[name].encode())<=256*1024,"code_budget")
         compile(row[name],"tethys_"+name,"exec")
     return row
 
-def summary(result):
+def summary(result,mode="standard"):
     need(isinstance(result,dict) and isinstance(result.get("checks"),dict) and isinstance(result.get("probes"),dict),"smoke_schema")
     checks=result["checks"]
-    need(set(checks)<=CHECKS and all(type(v) is bool for v in checks.values()),"smoke_schema")
+    expected=PROFILE_CHECKS if mode=="profiles" else CHECKS
+    labels=PROFILE_LABELS if mode=="profiles" else LABELS
+    need(set(checks)<=expected and all(type(v) is bool for v in checks.values()),"smoke_schema")
     probes={}
     for label,row in result["probes"].items():
-        need(label in LABELS and isinstance(row,dict),"smoke_schema")
+        need(label in labels and isinstance(row,dict),"smoke_schema")
         safe={}
         if isinstance(row.get("status"),str) and row["status"] in STATUSES:
             safe["status"]=row["status"]
@@ -70,9 +74,9 @@ def summary(result):
             if type(row.get(k)) is int and 0<=row[k]<=1000000:
                 safe[k]=row[k]
         probes[label]=safe
-    core=CHECKS-{"image","video"}
+    core=expected if mode=="profiles" else expected-{"image","video"}
     complete=core<=set(checks) and all(checks[k] for k in core)
-    status="owui_client_ready" if complete and set(checks)==CHECKS and all(checks.values()) else "owui_client_ready_media_review" if complete else "owui_smoke_failed"
+    status="owui_client_ready" if complete and set(checks)==expected and all(checks.values()) else "owui_client_ready_media_review" if complete else "owui_smoke_failed"
     return {"status":status,"checks":checks,"probes":probes}
 
 def run(row,path=CONFIG):
@@ -87,7 +91,7 @@ def run(row,path=CONFIG):
             mod.CONFIG_DIR=path
             exec(compile(row["smoke"],"native_smoke.py","exec"),mod.__dict__)
             result=asyncio.run(mod.native_smoke())
-        return summary(result)
+        return summary(result,row.get("mode","standard"))
     finally:
         sys.modules.pop(mod.__name__,None)
 

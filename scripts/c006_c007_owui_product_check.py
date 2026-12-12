@@ -26,6 +26,7 @@ def git(*args):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--revision",required=True)
+    parser.add_argument("--profiles",action="store_true")
     args=parser.parse_args()
     report={"checkpoint":"C008ProductNativeCheck","revision":args.revision,"status":"owui_smoke_failed"}
     try:
@@ -33,7 +34,8 @@ def main():
         need(re.fullmatch(r"[a-f0-9]{40}",args.revision) is not None,"revision_format")
         need(git("rev-parse","HEAD")==args.revision and not git("status","--porcelain","--untracked-files=all"),"checkout_dirty_or_wrong_pin")
         code,_=build()
-        raw=json.dumps({"code":code,"smoke":smoke_source()},ensure_ascii=False,separators=(",",":")).encode()
+        smoke=(ROOT/"deploy/open-webui/profile_smoke.py").read_text() if args.profiles else smoke_source()
+        raw=json.dumps({"code":code,"smoke":smoke,"mode":"profiles" if args.profiles else "standard"},ensure_ascii=False,separators=(",",":")).encode()
         need(len(raw)<=512*1024,"bundle_size")
         p=sp.run(["docker","inspect","open-webui"],capture_output=True,timeout=20)
         need(p.returncode==0,"container_inspect")

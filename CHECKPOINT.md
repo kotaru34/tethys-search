@@ -1,3 +1,9 @@
+# C004 — migration and Core profile smoke candidate
+
+The profile migration and 0.6.0 registry checks are prepared. Added a dedicated fixed-public-query Core container smoke (`c006_c007_owui_product_check.py --profiles`) and stricter result provenance, plus TLS consent denial and service checks in migration. Exact release gate required before live apply. [Migration](docs/c004-profile-migration.md).
+
+## Prior checkpoint
+
 # C004 — profile migration candidate and CI corrections
 
 09d23f8 product CI 48914235259: four layers passed, evidence/toolkit failed on three obsolete or malformed test expectations after client profile routing changed. This candidate corrects the test contract, prepares a guarded revision-only migration with local profile seal, explicit old-state backup, fixed public gateway smoke and rollback; updates registry check to 0.6.0. Exact CI required before apply. See [migration](docs/c004-profile-migration.md).

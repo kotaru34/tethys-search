@@ -239,7 +239,7 @@ class Gateway:
                 if k in result:
                     out[k]=public_value(result[k])
             hits=out.get("results",[])
-            if not isinstance(hits,list) or any(not isinstance(x,dict) or x.get("profile")!=profile for x in hits):
+            if (result.get("status") in ("ok","partial","no_results","insufficient") and "results" not in out) or not isinstance(hits,list) or any(not isinstance(x,dict) or x.get("profile")!=profile for x in hits):
                 raise ValueError("backend_profile_mismatch")
             out["results"]=hits[:limit]
             out["returned_count"]=len(out["results"])
