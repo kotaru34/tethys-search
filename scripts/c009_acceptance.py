@@ -29,7 +29,9 @@ ALLOWED={"CHECKPOINT.md","README.md","docs/roadmap.md","docs/c009-c010-acceptanc
          "scripts/c009_acceptance.py","src/tethys_quality/final_acceptance.py",
          "tests/test_c009_acceptance.py","scripts/c009_core_registry.py",
          "deploy/open-webui/registry_check.py","tests/test_c009_core_registry.py",
-         "scripts/c009_workload.py","src/tethys_quality/acceptance_workload.py","tests/test_c009_workload.py"}
+         "scripts/c009_workload.py","src/tethys_quality/acceptance_workload.py","tests/test_c009_workload.py",
+         "scripts/c004_profile_review.py","src/tethys_quality/profile_review.py",
+         "tests/test_c004_profile_review.py","docs/c004-profile-review.md"}
 
 def snapshot():
     return {

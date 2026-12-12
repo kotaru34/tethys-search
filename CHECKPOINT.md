@@ -1,3 +1,11 @@
+# C004 — current profile review candidate after accepted C009 workload
+
+2026-12-12: operator receipt at d3d094a2c338f8225b90ab90c0d9f77d09aeec7e reports bounded_workload_and_staged_recovery_observed. All 37 recorded booleans true; 43.56s, 175 samples; RAM 4748→4678 MiB, disk 16980 MiB, memory PSI and OOM delta zero. Cache hit 90 ms without charge, seventh local PDF denied with 17s remaining; staging rollback/forward and cleanup passed. [Exact CI 48909888653](https://github.com/kotaru34/tethys-search/actions/runs/48909888653) all six layers and result confirmed. No independent live Sentinel check or VM restore. Production ef8e35e unchanged.
+
+C004 review candidate: actual namespaces/routes/nft inventory, same-runtime binding, public distinct exits, fixed private/Tor search and one official onion fixture, optional manually controlled external loss/recovery sequence. No router mutation, provider admission or packet proof. Require exact CI, then run read-only baseline first. See [C004 profile review](docs/c004-profile-review.md). Keep raw topology and capture outside Git.
+
+## Prior checkpoint
+
 # C009 — Standard observation accepted; extended workload/recovery candidate
 
 2026-12-12: operator receipt at 8c7b83de33133f05856088d227ed0ff0cbeaf41b: standard_observed_external_gates_pending; 12/12 checks, 3/3 resource checks, 32 direct Standard results/1826 ms and 3 model gateway results/2620 ms, intervals overlap. RAM 4769→minimum 4725 MiB, disk 16981 MiB, 12 samples, memory PSI zero, OOM delta zero. Exact six layers + final CI result [48909128324](https://github.com/kotaru34/tethys-search/actions/runs/48909128324) independently checked. No independent live Sentinel check. Production ef8e35e unchanged.

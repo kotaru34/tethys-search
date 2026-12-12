@@ -21,3 +21,5 @@ Run the same exact six-layer CI on the acceptance checkout. This verifies regres
 The independent Core registry reader is covered by real disposable SQLite tests in Offline, not a live registry check. Re-run the exact gate after this addition.
 
 Extended C009 workload/recovery candidate requires fresh exact gate; pure tests cover resource stop, exact budget/cache evidence and real temporary staged byte rollback/forward. No live workload or independent backup restore established by CI.
+
+C004 current profile review candidate: pure route, scoped nft inventory/counter normalization, search/onion evidence and phase classifier tests. Exact acceptance CI required; no live profile, external router or packet acceptance in CI.
