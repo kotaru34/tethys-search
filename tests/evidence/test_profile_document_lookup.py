@@ -1,0 +1,43 @@
+import unittest
+from unittest.mock import Mock,patch
+from tethys_quality.profile_search import execute_lookup,compile_lookup
+from tethys_evidence.gateway_local import LocalGateway
+from tethys_evidence.gateway_backend import validate_backend
+from test_profile_lookup import row,response
+
+class DocumentLookupTests(unittest.TestCase):
+    def test_reads_real_passage_with_provenance(self):
+        for role in ("private","tor"):
+            request=Mock(return_value=response())
+            document=Mock(return_value={"status":"ok","profile":role,"url":"https://arxiv.org/abs/2501.12345",
+                      "markdown":"Distributed storage systems replicate data. Distributed storage permits recovery from a failed node."})
+            out=execute_lookup(row(profile=role,fetch_top=1),request,admitted=(role,),fetch_document=document)
+            self.assertEqual(out["status"],"ok")
+            self.assertEqual(out["lookup_mode"],"document_enriched")
+            self.assertEqual(out["fetched_documents"],1)
+            self.assertEqual(out["evidence"][0]["kind"],"document")
+            self.assertEqual(out["evidence"][0]["profile"],role)
+            self.assertEqual(out["evidence"][0]["engines"],["arxiv"])
+            document.assert_called_once_with(role,"https://arxiv.org/abs/2501.12345")
+    def test_failure_retains_preview_and_mismatch_fails_closed(self):
+        for bad in ({"status":"blocked","profile":"tor"},{"status":"ok","profile":"tor","url":"https://arxiv.org/abs/2501.12345","markdown":""}):
+            r=execute_lookup(row(fetch_top=1),Mock(return_value=response()),admitted=("tor",),fetch_document=Mock(return_value=bad))
+            self.assertEqual(r["status"],"partial")
+            self.assertEqual(r["fetched_documents"],0)
+            self.assertEqual(r["evidence"][0]["kind"],"snippet")
+        r=execute_lookup(row(fetch_top=1),Mock(return_value=response()),admitted=("tor",),fetch_document=Mock(return_value={"status":"ok","profile":"standard"}))
+        self.assertEqual(r["error"],"backend_profile_mismatch")
+        self.assertNotIn("evidence",r)
+    def test_gateway_and_broker_admission(self):
+        backend=Mock(return_value={"status":"ok","profile":"tor","evidence":[],"fetched_documents":1})
+        for enabled in (False,True):
+            gw=LocalGateway(backend,profile_search=("tor",),profile_fetch=("tor",) if enabled else ())
+            out=gw.handle("model",{"action":"execute","user":"u","chat":"c","request":row(fetch_top=1)})
+            self.assertEqual(out["status"],"ok" if enabled else "blocked")
+        backend.assert_called_once()
+        with self.assertRaises(ValueError):
+            validate_backend(row(operation="profile_lookup_live",fetch_top=1),profile_search=("tor",))
+        validate_backend(row(operation="profile_lookup_live",fetch_top=1),profile_search=("tor",),profile_fetch=("tor",))
+        for value in (True,3,-1):
+            with self.assertRaises(ValueError):
+                compile_lookup(row(fetch_top=value))

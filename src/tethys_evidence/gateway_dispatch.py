@@ -32,7 +32,7 @@ STATUS=("ok","partial","no_results","insufficient","ambiguous","conflicting","bl
 # provider payloads, byte fields and operator details.
 PUBLIC_FIELDS={
     "search_live":("results","category","language","ranking","candidate_count","returned_count","foreign_rows","unresponsive_engines","errors","engines_returned","engine_failures","blocked_engines","market","outside_market_rows","result_kind","availability_verified","identity_verified","video_page_references","video_scope","weak_video_rows"),
-    "quick_lookup_live":("engine_failures","lookup_mode","lookup_ms","topics_omitted","weak_sources_omitted","competing_contexts","evidence_url_count","evidence_quality","next_step","engines_returned","blocked_engines","search_errors","language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","unresponsive_engines"),
+    "quick_lookup_live":("engine_failures","lookup_mode","lookup_ms","topics_omitted","weak_sources_omitted","competing_contexts","evidence_url_count","evidence_quality","next_step","engines_returned","blocked_engines","search_errors","language","evidence","evidence_chars","possible_numeric_disagreement","search_sources","snippet_sources","structured_sources","search_status","structured_provenance","fetched_documents","fetch_attempted","fetch_requested","fetch_errors","unresponsive_engines"),
     "fetch_live":("url","title","markdown","content_type","http_status","truncated","extraction_method","method","warnings","redirects","media_assets","canonical_url","canonical_verified","canonical_provenance","cache_ttl_seconds"),
     "pdf_text":("pages","page_count","truncated","text_chars","chars","ocr_performed","ocr_required","text_layer","empty_text_pages","pages_examined","ocr_status","ocr_attempted_pages","ocr_pages","ocr_pending_pages","ocr_languages"),
     "reverse_image":("provider","matches","http_status"),
@@ -224,6 +224,8 @@ class Gateway:
         lookup=row.get("operation")=="quick_lookup"
         try:
             _,_,_,limit,_,_=(compile_lookup if lookup else compile_search)(row)
+            if lookup and row.get("fetch_top",0) and profile not in self.profile_fetch:
+                return envelope("blocked",profile,"profile_lookup_fetch_unavailable")
         except (ValueError,TypeError):
             return envelope("unsupported",profile,"profile_lookup_scope" if lookup else "profile_search_scope")
         if not self.active.acquire(blocking=False):
@@ -253,7 +255,7 @@ class Gateway:
             if not lookup:
                 out["returned_count"]=len(out[key])
             if result.get("status") not in ("ok","partial","no_results","insufficient","ambiguous"):
-                out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","profile_lookup_scope","profile_provider_not_configured","c005_busy") else "backend_"+result["status"]
+                out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","profile_lookup_scope","profile_lookup_fetch_unavailable","profile_provider_not_configured","c005_busy") else "backend_"+result["status"]
             if out.get("status")=="insufficient" and out.get("weak_bing_rows",0):
                 out["error"]="low_relevance"
             out.update(budget=self.budget(principal),cache_hit=False)

@@ -103,11 +103,11 @@ def compile_lookup(row):
         raise ValueError("profile_lookup_arguments")
     if not profile_category_allowed(row.get("profile"),"quick_lookup",row.get("category","standard")) or "video_scope" in row:
         raise ValueError("profile_lookup_scope")
-    if type(row.get("fetch_top",0)) is not int or row.get("fetch_top",0)!=0:
+    if type(row.get("fetch_top",0)) is not int or not 0<=row.get("fetch_top",0)<=2:
         raise ValueError("profile_lookup_fetch_unavailable")
     if "refresh" in row and type(row["refresh"]) is not bool:
         raise ValueError("profile_lookup_arguments")
-    budget=row.get("max_chars",1100)
+    budget=row.get("max_chars",1100 if row.get("fetch_top",0)==0 else 2400)
     if type(budget) is not int or not 300<=budget<=6000:
         raise ValueError("profile_lookup_arguments")
     search={k:v for k,v in row.items() if k not in ("fetch_top","refresh","max_chars")}
@@ -118,7 +118,7 @@ def compile_lookup(row):
         raise ValueError("profile_lookup_arguments")
     return profile,category,q,limit,budget,search
 
-def execute_lookup(row,request,*,admitted=()):
+def execute_lookup(row,request,*,admitted=(),fetch_document=None):
     profile=row.get("profile") if isinstance(row,dict) else None
     if profile not in PROFILES or profile not in admitted:
         return error(profile if profile in PROFILES else None,"blocked","profile_not_admitted")
@@ -126,10 +126,16 @@ def execute_lookup(row,request,*,admitted=()):
         profile,category,q,limit,budget,search=compile_lookup(row)
     except (ValueError,TypeError):
         return error(profile,"unsupported","profile_lookup_scope")
+    fetch_top=row.get("fetch_top",0)
+    if fetch_top and fetch_document is None:
+        return error(profile,"unsupported","profile_lookup_fetch_unavailable")
     from .quick import summarize
     start=time.monotonic()
     raw=execute(search,request,admitted=admitted)
     rows=raw.get("results",[])
+    if fetch_top:
+        from .profile_document_lookup import document_lookup
+        return document_lookup(raw,profile,category,q,limit,budget,fetch_top,fetch_document,start)
     result=summarize(rows,q,limit,budget)
     if not result["evidence"] and raw["status"] in ("unavailable","blocked","rate_limited","unsupported","invalid_request"):
         result["status"]=raw["status"]

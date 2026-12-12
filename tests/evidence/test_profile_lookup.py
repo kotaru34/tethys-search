@@ -49,5 +49,7 @@ class LookupTests(unittest.TestCase):
         client.model.search_web.return_value=execute_lookup(row(),Mock(return_value=response()),admitted=("tor",))
         self.assertEqual(client.execute(row(),user="u",chat="c")["status"],"ok")
         self.assertEqual(client.execute(row(category="image"),user="u",chat="c")["profile"],"tor")
-        self.assertEqual(client.execute(row(fetch_top=1),user="u",chat="c")["status"],"unsupported")
-        client.model.search_web.assert_called_once()
+        client.model.search_web.return_value={"status":"blocked","profile":"tor","error":"profile_lookup_fetch_unavailable"}
+        self.assertEqual(client.execute(row(fetch_top=1),user="u",chat="c")["status"],"blocked")
+        self.assertEqual(client.model.search_web.call_count,2)
+        self.assertEqual(client.model.search_web.call_args.args[2]["fetch_top"],1)

@@ -368,7 +368,16 @@ def run_locked(row):
                             raise ValueError("profile_runtime_unverified")
                         return response
                     lookup=op=="profile_lookup_live"
-                    result=(execute_lookup if lookup else execute)(dict(row,operation="quick_lookup" if lookup else "search"),guarded,admitted=tuple(admission["profiles"]))
+                    if lookup:
+                        from tethys_quality.profile_fetch import execute_fetch
+                        def fetch_document(role,url):
+                            return execute_fetch(c,{"operation":"profile_fetch_live","profile":role,"url":url,"mode":"documentation","max_chars":16000},admission)
+                        can_fetch=(requested in admission.get("fetch_profiles",[]) and git(C005_ROOT,"rev-parse","HEAD")==C005_FETCH_REV)
+                        result=execute_lookup(dict(row,operation="quick_lookup"),guarded,admitted=tuple(admission["profiles"]),fetch_document=fetch_document if can_fetch else None)
+                    else:
+                        result=execute(dict(row,operation="search"),guarded,admitted=tuple(admission["profiles"]))
+                    if not seal_matches(c,admission):
+                        result={"status":"blocked","profile":requested,"error":"profile_runtime_unverified"}
             elif op=="search_live":
                 result=search_live(row)
             elif op=="profile_fetch_live":

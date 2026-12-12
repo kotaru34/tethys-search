@@ -48,6 +48,7 @@ def validate_backend(row,*,profile_search=(),profile_fetch=()):
             compile_search(dict(row,operation="search"))
         else:
             compile_lookup(dict(row,operation="quick_lookup"))
+            require(not row.get("fetch_top",0) or row.get("profile") in profile_fetch)
     elif op=="profile_fetch_live":
         profile=row.get("profile")
         require(profile in ("private","tor") and profile in profile_fetch and profile in profile_search)
