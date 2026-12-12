@@ -1,3 +1,9 @@
+# C006 — live reverse-image profile activation accepted; Yandex attachment review
+
+2026-12-12 live C006ProfileVisual 5320c38d: 15/15 required checks true, profile_visual_ready_provider_review. Private IQDB 3 results/18018 ms; Tor IQDB 3/26073 ms; Private trace.moe 3/13284 ms; Tor trace.moe provider HTTP 403/19516 ms. Both Yandex trials stopped at Wikimedia image acquisition, not provider upload (7681/8403 ms). Both attachment lifecycle checks and profile isolation passed. Production Search 5320c38d; native 0.8.0 artifact 16596101202 from exact CI 48926000559 success; actual Core import not yet confirmed. Follow-up operator-only attachment trial uses the original Flickr URL for the same licensed Nalgene photo (Olgierd, CC BY 2.0; https://commons.wikimedia.org/wiki/File:Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg). Acquire within each selected namespace, then actual attachment add/grant/Yandex execute/remove via local Private and TLS Tor. One upload per profile only if acquisition succeeds; no repeat of trace.moe refusal. No installed revision or configuration changes. Native source remains 0.8.0.
+
+## Prior checkpoint
+
 # C006 — profile visual activation candidate
 
 C006 0.8.0 activation candidate: revision-only migration from accepted C007 8f3f788, retains C004 settings, C005 pin, seal and ingress, extends root-owned admission to visual_profiles. Runs six fixed public URL visual trials (three already admitted providers, each profile once) through local Private and real TLS Tor; validates profile/provenance and requires actual provider response evidence per profile, reports content separately and rolls back on contract/runtime gate failure. Separate image attachment vault lifecycle checks; actual attached-image upload not yet observed live in these profiles. All six CI layers passed at c19b31f5 before native/activation additions. Exact candidate CI required before apply.
