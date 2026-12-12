@@ -1,7 +1,7 @@
 name: C003-C008 exact product release gate
 on:
   push:
-    branches: [c003-c008-product-completion, c006-c007-quality]
+    branches: [c003-c008-product-completion, c006-c007-quality, c009-c010-acceptance]
     paths:
       - 'docs/product-release-gate.md'
       - '.github/workflows/product-release.yml'

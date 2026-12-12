@@ -13,3 +13,7 @@ The first exact gate at `439dc8f48e365cf3edab6f3bee053ca5a2f91f7e` passed all si
 ## C006/C007 narrow migration gate
 
 Algorithm-only release 165e5501b2ca6c5bd2bbf4c47c3aa1871ba8e74d passed all six workflows and final result ([48906473438](https://github.com/kotaru34/tethys-search/actions/runs/48906473438)). The new revision-only migration, its pure manifest transition and operator tests require a new exact gate. No production mutation. See [quality batch](c006-c007-quality-batch.md).
+
+## C009/C010 acceptance package
+
+Run the same exact six-layer CI on the acceptance checkout. This verifies regression tests, not the live C009 gates. The acceptance-only commit is not a runtime upgrade. See [C009/C010](c009-c010-acceptance.md).

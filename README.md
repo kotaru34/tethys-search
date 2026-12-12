@@ -1,6 +1,8 @@
 # Tethys Search
 
-**Isolated C006/C007 quality candidate:** [quality batch](docs/c006-c007-quality-batch.md), [live C008 evidence](docs/acceptance/C008Product.md). Based directly on the deployed product pin 95de012; no later thumbnail changes. Native URL chat works after the 0.1.0→0.5.0 correction. New quality code not deployed.
+**Current focus:** [C009/C010 acceptance and handoff](docs/c009-c010-acceptance.md). Operator-reported quality runtime accepted at ef8e35e; native 0.5.0. The acceptance checkout is not a production upgrade.
+
+**Isolated C006/C007 quality candidate:** [quality batch](docs/c006-c007-quality-batch.md), [live C008 evidence](docs/acceptance/C008Product.md). Based directly on the deployed product pin 95de012; no later thumbnail changes. Native URL chat works after the 0.1.0→0.5.0 correction. Quality code deployed at ef8e35e per the operator receipt; see CHECKPOINT.md.
 
 **C003–C008 completion candidate:** [CSE diagnosis](docs/c003-cse-diagnostics.md), [public image URL](docs/c006-url-visual.md), [family visual page](docs/c006-family-visual.md), [coordinated migration](docs/c006-product-migration.md), [external C004 observation](docs/c004-external-observation.md), [bounded thumbnail candidate](docs/c003-thumbnail-candidate.md), [exact release gate](docs/product-release-gate.md). Based on accepted Q20; not deployed.
 
