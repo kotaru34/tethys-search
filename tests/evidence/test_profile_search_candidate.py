@@ -58,6 +58,20 @@ class ProfileSearchCandidateTest(unittest.TestCase):
         self.assertEqual(result,(302,"text/html",b""))
         response.read.assert_not_called()
         conn.close.assert_called_once()
+    def test_bing_only_local_diagnostic_is_not_model_pool(self):
+        c=SimpleNamespace(c4cfg=SimpleNamespace(HOST={"tor":("host","192.0.2.5","192.0.2.6")}))
+        conn=Mock()
+        conn.getresponse.return_value.status=200
+        conn.getresponse.return_value.getheader.return_value="application/json"
+        conn.getresponse.return_value.read.return_value=b"{}"
+        factory=Mock(return_value=conn)
+        args=compile_search(self.row(profile="tor"))[5]|{"engines":"bing"}
+        with patch("tethys_quality.profile_search.os.geteuid",return_value=0),patch("tethys_quality.profile_search.runtime_binding",return_value=("fixed",)):
+            with self.assertRaisesRegex(ValueError,"profile_transport_fields"):
+                root_request(c,"tor",args,connection=factory)
+            factory.assert_not_called()
+            self.assertEqual(root_request(c,"tor",args,connection=factory,diagnostic=True),(200,"application/json",b"{}"))
+        factory.assert_called_once()
     def test_transport_refuses_drift_and_large_response(self):
         c=SimpleNamespace(c4cfg=SimpleNamespace(HOST={"tor":("host","192.0.2.5","192.0.2.6")}))
         conn=Mock()

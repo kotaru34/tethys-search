@@ -22,16 +22,17 @@ CASES=(("en","Debian installation storage documentation","auto","debian.org"),
 ALLOWED={"CHECKPOINT.md","README.md","docs/c004-profile-quality.md","docs/c004-profile-migration.md",
          "src/tethys_quality/profile_search.py","src/tethys_quality/profile_relevance.py",
          "src/tethys_evidence/gateway_dispatch.py","tests/evidence/test_profile_relevance.py",
+         "tests/evidence/test_profile_search_candidate.py","docs/product-release-gate.md",
          "scripts/c004_profile_quality_probe.py"}
 def probe(c,role,q,lang,target):
-    # Use the already admitted installed general pool; do not directly retry
-    # a refused engine or change the egress identity or provider session.
+    # Isolate the documented Bing quality symptom. DDG was refused in
+    # the operator chat and is deliberately excluded from this probe.
     from urllib.parse import urlsplit
     start=time.monotonic()
-    fields={"q":q,"format":"json","language":lang,"engines":"duckduckgo,bing,wikipedia","safesearch":"1"}
-    code,mime,raw=root_request(c,role,fields)
+    fields={"q":q,"format":"json","language":lang,"engines":"bing","safesearch":"1"}
+    code,mime,raw=root_request(c,role,fields,diagnostic=True)
     p.require(code==200 and mime=="application/json","profile_probe_response")
-    rows,meta=normalize(json.loads(raw),{"duckduckgo","bing","wikipedia"})
+    rows,meta=normalize(json.loads(raw),{"bing"})
     filtered,quality=screen(rows,q)
     def target_rank(items):
         for i,r in enumerate(items[:10],1):

@@ -39,3 +39,5 @@ Restricted gateway/native 0.6.0 candidate: require exact six-layer product CI an
 Profile migration candidate includes offline transition/rollback and revised client smoke. Exact release gate must pass before applying. 09d23f8 evidence/toolkit failures were investigated and corrected.
 
 Core profile smoke mode adds dedicated profile checks to the existing native product-check path, retaining legacy Standard regression. Migration now validates both authenticated bridge roles. Require exact release gate before operator apply.
+
+C004 quality candidate: first-word noise guard, English/German/Ukrainian regressions and diagnostic-only Bing selection. Exact release gate required before live quality comparison.

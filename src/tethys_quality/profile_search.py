@@ -90,7 +90,7 @@ def runtime_binding(c,profile):
         raise ValueError("profile_worker_not_running")
     return v,cid,fingerprint,ident,st["Pid"],st["StartedAt"]
 
-def root_request(c,profile,params,*,connection=http.client.HTTPConnection):
+def root_request(c,profile,params,*,connection=http.client.HTTPConnection,diagnostic=False):
     """Call the installed root-only veth listener by its fixed IPv4 address.
 
     Caller must hold the existing C005 lock and have verified the reviewed
@@ -102,7 +102,11 @@ def root_request(c,profile,params,*,connection=http.client.HTTPConnection):
         raise ValueError("profile_transport_denied")
     if not isinstance(params,dict) or set(params)!={"q","format","language","engines","safesearch"}:
         raise ValueError("profile_transport_fields")
-    if params["format"]!="json" or params["safesearch"]!="1" or params["engines"] not in {",".join(x) for x in POOLS.values()}:
+    allowed={",".join(x) for x in POOLS.values()}
+    # Trusted local diagnostic only; not a model argument or extra provider.
+    if diagnostic is True:
+        allowed={"bing"}
+    if params["format"]!="json" or params["safesearch"]!="1" or params["engines"] not in allowed:
         raise ValueError("profile_transport_fields")
     before=runtime_binding(c,profile)
     endpoint=c.c4cfg.HOST[profile][2]

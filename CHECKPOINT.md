@@ -1,6 +1,6 @@
 # C004 — real native chat observed; Bing relevance regression
 
-Operator screenshot confirms actual Tor calls, Bing first-word noise, DDG access denied/suspended, repeated calls. Candidate adds bounded Bing-only lexical screen and read-only same-response quality probe. See [quality review](docs/c004-profile-quality.md). Current deployed pin remains 1239113d; native source registry hash not yet independently checked. No private query or output recorded.
+Operator screenshot confirms actual Tor calls, Bing first-word noise, DDG access denied/suspended, repeated calls. Candidate adds bounded Bing-only lexical screen and read-only same-response quality probe; probe excludes previously refused DDG. See [quality review](docs/c004-profile-quality.md). Current deployed pin remains 1239113d; native source registry hash not yet independently checked. No private query or output recorded.
 
 ## Prior checkpoint
 

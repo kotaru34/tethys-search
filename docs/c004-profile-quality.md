@@ -35,3 +35,5 @@ automatically promote. Subsequent migration must retain existing
 profile seal and exact rollback; provider choice needs live quality
 evidence. The screenshot's repeated calls may be model-driven; the
 existing six-per-minute budget is distinct from relevance quality.
+
+The read-only probe isolates Bing Web with the existing root transport, explicitly excludes DDG after the observed refusal, and stops if Bing refuses. The model contract cannot select arbitrary engines. The two fixed cases sample different locales and topics, not a controlled locale A/B.
