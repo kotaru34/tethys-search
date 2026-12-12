@@ -73,6 +73,18 @@ async def native_smoke():
     label="tor_v2_denied"
     r=await probe(label,"fetch",profile="tor",url="http://"+"a"*16+".onion/")
     checks[label]=r.get("status")=="invalid_request" and r.get("profile")=="tor" and r.get("error")=="obsolete_onion_v2"
+    ctx["__user__"]={"id":"fixture-document-"+secrets.token_hex(8)}
+    for role in ("private","tor"):
+        label=role+"_document_lookup"
+        r=await probe(label,"quick_lookup",profile=role,category="wiki",query="FreeBSD",language="en",max_results=3,fetch_top=1)
+        evidence=r.get("evidence",[])
+        checks[label]=(r.get("status") in ("ok","partial") and r.get("profile")==role
+            and r.get("lookup_mode")=="document_enriched" and r.get("fetched_documents")==1
+            and isinstance(evidence,list) and bool(evidence)
+            and all(isinstance(x,dict) and x.get("profile")==role and isinstance(x.get("engines"),list) for x in evidence)
+            and any(x.get("kind")=="document" and isinstance(x.get("excerpt"),str) and "freebsd" in x["excerpt"].casefold() for x in evidence))
+        probes[label]["evidence"]=len(evidence) if isinstance(evidence,list) else 0
+        probes[label]["fetched_documents"]=r.get("fetched_documents")
     label="tor_invalid_profile_preserved"
     r=await probe(label,"quick_lookup",profile="tor",category="image",query="fixture")
     checks[label]=r.get("status")=="invalid_request" and r.get("profile")=="tor"

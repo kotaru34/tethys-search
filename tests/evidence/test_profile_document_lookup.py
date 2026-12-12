@@ -28,6 +28,27 @@ class DocumentLookupTests(unittest.TestCase):
         r=execute_lookup(row(fetch_top=1),Mock(return_value=response()),admitted=("tor",),fetch_document=Mock(return_value={"status":"ok","profile":"standard"}))
         self.assertEqual(r["error"],"backend_profile_mismatch")
         self.assertNotIn("evidence",r)
+    def test_two_fetch_budget_and_redirect_provenance(self):
+        import json
+        code,mime,raw=response()
+        payload=json.loads(raw)
+        payload["results"].append({"title":"Distributed storage nodes","content":"Distributed storage nodes replicate data.",
+                                  "url":"https://arxiv.org/abs/2502.12345","engine":"arxiv"})
+        request=Mock(return_value=(code,mime,json.dumps(payload).encode()))
+        def doc(role,url):
+            return {"status":"ok","profile":role,"url":url+"?ref=source",
+                    "markdown":"Distributed storage nodes replicate information across servers."}
+        document=Mock(side_effect=doc)
+        r=execute_lookup(row(fetch_top=2),request,admitted=("tor",),fetch_document=document)
+        self.assertEqual(r["fetch_attempted"],2)
+        self.assertEqual(r["fetched_documents"],2)
+        self.assertTrue(all(x["profile"]=="tor" and x["engines"]==["arxiv"] for x in r["evidence"]))
+        document.reset_mock()
+        with patch("tethys_quality.profile_document_lookup.time.monotonic",side_effect=[0,95,96]):
+            r=execute_lookup(row(fetch_top=2),request,admitted=("tor",),fetch_document=document)
+        self.assertEqual(r["fetch_attempted"],1)
+        self.assertIn("lookup_time_budget",r["fetch_errors"])
+        self.assertEqual(r["status"],"partial")
     def test_gateway_and_broker_admission(self):
         backend=Mock(return_value={"status":"ok","profile":"tor","evidence":[],"fetched_documents":1})
         for enabled in (False,True):

@@ -34,6 +34,12 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
             r=await self.call("quick_lookup",profile=role,category="image",query="FreeBSD")
             self.assertEqual((r["status"],r["profile"]),("invalid_request",role))
         self.client.execute.assert_not_called()
+    async def test_document_lookup_is_forwarded_with_profile(self):
+        for role in ("private","tor"):
+            self.client.execute.return_value={"status":"ok","profile":role,"evidence":[],"fetched_documents":1}
+            await self.call("quick_lookup",profile=role,category="wiki",query="FreeBSD",fetch_top=1)
+            self.assertEqual(self.client.execute.call_args.args[0]["fetch_top"],1)
+            self.assertEqual(self.client.execute.call_args.args[0]["profile"],role)
     async def test_science_lookup_is_forwarded_with_profile(self):
         self.client.execute.return_value={"status":"ok","profile":"tor","evidence":[]}
         r=await self.call("quick_lookup",profile="tor",category="science",query="distributed storage")

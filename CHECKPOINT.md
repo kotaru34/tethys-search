@@ -1,3 +1,9 @@
+# C007 — profile document lookup migration candidate
+
+C007 document lookup 0.7.1 candidate: exact accepted C004 9a1c4305 worker receipt/journal reconstruct gateway baseline; verify worker settings, fixed installed runtime, scoped network, C005 pin and existing seal. Revision-only activation and exact rollback; two actual same-profile FreeBSD document lookup probes (local Private / TLS Tor), require real document excerpts and provenance. Core smoke adds document lookup; native registry version metadata follows 0.7.1, no extra registry work requested. Exact release gate pending. Reverse image profile support not yet implemented.
+
+## Prior checkpoint
+
 # C004 — live expanded workers accepted; document lookup candidate
 
 Live 9a1c4305 C004ProfileWorkers accepted: 14/14 checks; 18 Private and 19 Tor engines, all eight additions enabled. Both image pools returned Bing and Commons; both video pools returned SepiaSearch and YouTube; both package pools returned all four indexes. All six queries had content, no engine failures, 4.609–5.428s. Standard/Private/Tor exits matched expected classifications; network preserved, fresh seal accepted. Search production 9a1c4305. Native 0.7.0 already registered. New 0.7.1 candidate adds same-profile document-enriched lookup using existing C005 fetch admission and shared deterministic passage ranking. Up to two documents, bounded time, distinct preview/document provenance and explicit failed fetch counts. Exact CI and migration pending; reverse-image profile transport remains separate.

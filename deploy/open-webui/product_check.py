@@ -21,7 +21,7 @@ NAMES={"client.json":8192,"ca.pem":65536,"model.secret":128,"consent.secret":128
 STATUSES={"ok","partial","ambiguous","no_results","insufficient","invalid_request","blocked","rate_limited","unavailable","unsupported","rejected","conflicting"}
 CHECKS={"private_blocked","tor_blocked","native_tech","image","video","lookup","fetch","pdf_roundtrip","visual_url_denial"}
 LABELS={"private","tor","tech","image","video","lookup","fetch","pdf","visual_url_denial"}
-PROFILE_CHECKS={"private_search","tor_search","private_pdf_denied","tor_pdf_denied","private_image","tor_image","private_fetch","tor_fetch","tor_onion_fetch","tor_onion_search","tor_v2_denied","tor_science_lookup","tor_invalid_profile_preserved"}
+PROFILE_CHECKS={"private_search","tor_search","private_pdf_denied","tor_pdf_denied","private_image","tor_image","private_fetch","tor_fetch","tor_onion_fetch","tor_onion_search","tor_v2_denied","tor_science_lookup","tor_invalid_profile_preserved","private_document_lookup","tor_document_lookup"}
 PROFILE_LABELS=PROFILE_CHECKS
 
 def need(ok,code):
@@ -70,7 +70,7 @@ def summary(result,mode="standard"):
         safe={}
         if isinstance(row.get("status"),str) and row["status"] in STATUSES:
             safe["status"]=row["status"]
-        for k in ("elapsed_ms","results","evidence","video_page_references","page_count","http_status","chars"):
+        for k in ("elapsed_ms","results","evidence","video_page_references","page_count","http_status","chars","fetched_documents"):
             if type(row.get(k)) is int and 0<=row[k]<=1000000:
                 safe[k]=row[k]
         probes[label]=safe
