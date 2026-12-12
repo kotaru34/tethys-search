@@ -9,3 +9,7 @@ Requested after the combined internal thumbnail runtime and Gateway dispatcher, 
 ## Second run: migration recovery and Core readiness
 
 The first exact gate at `439dc8f48e365cf3edab6f3bee053ca5a2f91f7e` passed all six layers and result ([run 48879724597](https://github.com/kotaru34/tethys-search/actions/runs/48879724597)). Follow-up changes: interrupted-apply recovery and socket inventory, actual isolated raster worker and internal broker fixture, existing-client Core smoke without credential export or registry changes, per-engine thumbnail coverage and before/after CSE receipt. Evidence for the isolated worker/broker at `182f14a4` passed 392 Python tests, 8 isolated jobs, 4 thumbnail broker checks, 15 family TLS checks. Native at `c7edb0db` passed 22 tests and actual v0.13.4 schema conversion (one function, 18 fields). Intermediate Evidence failures at `a95e1cef` and `c7edb0db` were caused by importing the standalone diagnostic's test-path setup; corrected at `9c14d1e2`. Require this second exact gate before using the new package. No production mutation or live provider acceptance.
+
+## C006/C007 narrow migration gate
+
+Algorithm-only release 165e5501b2ca6c5bd2bbf4c47c3aa1871ba8e74d passed all six workflows and final result ([48906473438](https://github.com/kotaru34/tethys-search/actions/runs/48906473438)). The new revision-only migration, its pure manifest transition and operator tests require a new exact gate. No production mutation. See [quality batch](c006-c007-quality-batch.md).

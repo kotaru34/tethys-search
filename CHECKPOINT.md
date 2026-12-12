@@ -1,3 +1,9 @@
+# C006/C007 — quality migration candidate
+
+2026-12-12: exact algorithm-only release `165e5501b2ca6c5bd2bbf4c47c3aa1871ba8e74d` passed all six CI layers and result (48906473438). `66422f6e` adds pure three-file pin transition and strict release scope; `15bfac63` adds comparison-first revision transaction, reusing accepted product helpers without core restart or nginx reload. Follow-up adds operator tests for exact mutable files, drift refusal, no mutation on incomplete comparison and new lookup field/cache gate. Require a new exact six-layer gate for this revision. Live comparison and migration not performed. Production 95de012, native 0.5.0, thumbnails and C009/C010 unchanged. See [quality batch](docs/c006-c007-quality-batch.md).
+
+## Prior checkpoint
+
 # C006/C007 — isolated quality release candidate
 
 2026-12-12: directly based on deployed `95de01254adf65e8285c2ae6495fe3278d3c7dc3`; selected quality changes from product development `736c805d9c6081b3b7f53c32f0380da9d85dd605` only. Native client 0.5.0 works in live chat; see [C008 acceptance](docs/acceptance/C008Product.md). C007 separates same-reference passages from real ambiguity and provider timeouts; C006 separates title-only visual leads, fixes Lens card scope and labels browser results. New same-response public lookup trial preserves actual provider status and requires observed Mercury ambiguity before claiming preservation. Prior initial C007 3/3 CI and C006 2/2 triggered CI passed; intermediate Lens fixture error corrected. Run exact six-layer release gate on this branch before live trial. No runtime, thumbnail, C005, provider admission, native registry or C009/C010 change. See [quality batch](docs/c006-c007-quality-batch.md). Production remains 95de012; no migration prepared or performed on this branch yet.
