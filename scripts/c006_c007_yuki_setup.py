@@ -20,7 +20,7 @@ CLIENT_FILES={
     "search.py":"deploy/yuki/search/search.py",
     "SKILL.md":"deploy/yuki/search/SKILL.md",
     "registration.json":"deploy/yuki/search/registration.json",
-    **{"src/tethys_remote/"+n:"src/tethys_remote/"+n for n in ("__init__.py","client.py","quality.py","search_web.py","harness.py","toolkit.py")},
+    **{"src/tethys_remote/"+n:"src/tethys_remote/"+n for n in ("__init__.py","client.py","quality.py","profile_catalog.py","search_web.py","harness.py","toolkit.py")},
     "src/tethys_evidence/gateway_wire.py":"src/tethys_evidence/gateway_wire.py",
 }
 

@@ -40,6 +40,30 @@ def main():
     assert not config["server"]["image_proxy"] and config["search"]["formats"]==["html","json"]
     from tethys_quality.policy import EXTENDED_POOLS
     assert {e for pool in EXTENDED_POOLS.values() for e in pool}<={e["name"] for e in yaml.safe_load((root/"searx/settings.yml").read_text())["engines"]}
+    # C004 Tor startup requires a real proxy check. Exercise the exact
+    # renderer and actual upstream settings merge offline, retaining proxy
+    # verification. No simulated Tor success.
+    import c003_config,c004_config
+    from tethys_quality.profile_engines import expanded_settings,configured_engines,EXTRA_ENGINES
+    template=Path(__file__).resolve().parents[1]/"deploy/searxng/settings.wikidata.yml.example"
+    original=c003_config.settings_candidate(template.read_text())
+    for profile in ("private","tor"):
+        before=c004_config.settings(original,profile)
+        after=expanded_settings(before,profile)
+        before_config=yaml.safe_load(before)
+        after_config=yaml.safe_load(after)
+        assert before_config["outgoing"]==after_config["outgoing"]
+        merged=scope["update_settings"](yaml.safe_load((root/"searx/settings.yml").read_text()),after_config)
+        pool={e["name"]:e for e in merged["engines"]}
+        assert set(pool)==set(configured_engines(after))
+        assert all(not pool[e].get("disabled") and not pool[e].get("inactive") for e in EXTRA_ENGINES)
+        assert ("ahmia" in pool)==(profile=="tor")
+        assert merged["outgoing"]["using_tor_proxy"]==(profile=="tor")
+        assert not merged["server"]["image_proxy"]
+        if profile=="tor":
+            assert merged["outgoing"]["proxies"]["all://"][0].startswith("socks5h://")
+        print(json.dumps({"scope":"profile_pinned_settings_merge","profile":profile,
+                          "status":"passed","engines":len(pool),"proxy_verified_live":False}))
     print(json.dumps({"status":"passed","engine_count":len(engines),"scope":"actual pinned upstream pure YAML merge, not running engine availability"}))
 
 if __name__=="__main__":

@@ -166,8 +166,11 @@ def main():
     from tethys_quality.policy import family_visual_settings
     boot(image,extended_production_settings(["sepiasearch"]),"Tethys Search",production=True,selected=True,
          replacement=family_visual_settings(["sepiasearch"]))
-    for profile in ("private","tor"):
-        boot_profile(image,profile)
+    boot_profile(image,"private")
+    # The upstream using_tor_proxy check requires a real external Tor
+    # connection. A network-none fixture cannot satisfy it. The exact
+    # Tor config is checked by q_settings_check; guest startup is separate.
+    print(json.dumps({"scope":"profile_engine_boot","profile":"tor","status":"live_proxy_required"}),flush=True)
 
 if __name__=="__main__":
     main()

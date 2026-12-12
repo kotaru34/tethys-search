@@ -1,3 +1,9 @@
+# C004 — parity candidate CI fixture correction
+
+431a7d6 Private isolated pinned-image boot succeeded with 17 engines and all seven additions enabled. Tor isolated boot exited; pinned network.py confirms using_tor_proxy requires external check.torproject.org verification. Retain the actual production proxy check, use exact upstream merge for Tor offline, and require guest Tor boot evidence later. Shell installer missing shared category module corrected. 0.6.1 at 9f3793c remains green and ready for the prior migration.
+
+## Prior checkpoint
+
 # C004 — expanded profile native candidate 0.7.0 and boot fixture
 
 Native capability catalog now matches the expanded server categories, including image/video/packages and Tor-only onion. Actual pinned-image boot fixture checks both C004-derived settings with seven additional engines in network-none CI. Prior 0.6.1 quality/lookup revision 9f3793c passed exact CI; that remains the next production migration. Candidate 0.7.0 still needs exact CI, C004 settings lifecycle and C005 fetch transition. [Parity review](docs/c004-profile-parity.md).

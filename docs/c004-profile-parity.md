@@ -32,3 +32,5 @@ installed through a separate scoped C004 lifecycle with a fresh local seal.
 C005 fetch and native adapter parity remain subsequent work.
 
 Native 0.7.0 now includes the shared category catalog in its generated single-file artifact. The exact product quality CI adds isolated boot of both expanded worker settings; actual worker installation and C005 fetch admission remain separate. Use the already-green 9f3793c for the pending quality/lookup migration, not this parity candidate.
+
+CI correction: 431a7d6 quality job 150450489704 observed actual Private startup (17 engines, 7 new enabled). Tor startup in the network-none fixture exited before readiness. Pinned upstream [network.py](https://github.com/searxng/searxng/blob/8db8dcca1d56edcc537a5094384b6d32fa264ae4/searx/network/network.py) verifies the proxy against check.torproject.org when using_tor_proxy is true. Preserve this guard, validate Tor's exact merged configuration offline, and require a real guest startup. Shell toolkit installer now bundles profile_catalog.py. No successful Tor startup inferred.

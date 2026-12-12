@@ -49,3 +49,5 @@ Combined profile quality migration: exact source/manifest transition preserves p
 Profile parity server candidate includes existing Bing Images/Ahmia inventory plus expanded video/package pool renderer and regression tests. Exact CI required; no worker settings applied.
 
 Profile parity native 0.7.0 shares the server capability catalog. Quality CI boots both expanded C004 profiles on the exact image with no external network; native and backend tests cover category/scope/provenance.
+
+Parity CI correction: Private real isolated boot + both exact upstream config merges; Tor live proxy check explicitly deferred to guest startup. Include shared capability module in shell toolkit package.

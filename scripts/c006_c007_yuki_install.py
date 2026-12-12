@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 CODE_NAMES={"search.py","SKILL.md","registration.json","schema.json","src/tethys_evidence/gateway_wire.py"}|{
-    "src/tethys_remote/"+n for n in ("__init__.py","client.py","quality.py","search_web.py","harness.py","toolkit.py")}
+    "src/tethys_remote/"+n for n in ("__init__.py","client.py","quality.py","profile_catalog.py","search_web.py","harness.py","toolkit.py")}
 CREDENTIALS={"ca.pem":65536,"model.secret":128,"consent.secret":128}
 MAX_BUNDLE=524288
 
