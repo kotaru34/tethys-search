@@ -54,7 +54,7 @@ def backend_request(p):
         search_fields(p["query"],p["category"],p.get("language","auto"),p.get("market"))
         return dict({k:v for k,v in p.items() if k!="refresh"},operation="search_live" if op=="search" else "quick_lookup_live")
     if op=="fetch":
-        return dict({k:v for k,v in p.items() if k not in ("refresh","offset","section")},operation="fetch_live")
+        return dict({k:v for k,v in p.items() if k not in ("refresh","offset","section")},operation="fetch_live" if p["profile"]=="standard" else "profile_fetch_live")
     if op=="pdf_text":
         return {"operation":"pdf_text","data_b64":base64.b64encode(p["data"]).decode("ascii")}
     if op=="reverse_image":
@@ -85,16 +85,18 @@ def public_value(value,depth=0):
                 if isinstance(k,str) and k.casefold() not in FORBIDDEN_KEYS}
     raise ValueError("response_type")
 
-def public_response(op,result,limit=None,*,snapshot=False):
+def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
+    if profile!="standard" and (profile not in PRIVATE_PROFILES or op!="profile_fetch_live"):
+        raise ValueError("backend_profile_mismatch")
     if not isinstance(result,dict) or result.get("status") not in STATUS:
         raise ValueError("backend_response")
-    if result.get("profile","standard")!="standard":
+    if result.get("profile","standard" if profile=="standard" else None)!=profile:
         raise ValueError("backend_profile_mismatch")
     status=result["status"]
     if status=="rejected":
         status="invalid_request"
-    out=envelope(status)
-    for k in PUBLIC_FIELDS[op]:
+    out=envelope(status,profile)
+    for k in PUBLIC_FIELDS["fetch_live" if op=="profile_fetch_live" else op]:
         if k in result:
             out[k]=public_value(result[k])
     if limit is not None:
@@ -126,7 +128,7 @@ def public_response(op,result,limit=None,*,snapshot=False):
         out["error"]="c005_busy"
     if result.get("fault_reason") in ("operator_failed","c005_object_missing","worker_runtime_failed","upload_process_remains_guard_retained","stale_guard_review","standard_core_changed","network_preflight"):
         out["fault_reason"]=result["fault_reason"]
-    if op=="fetch_live" and result.get("error") in ("access_interstitial","no_extracted_text"):
+    if op in ("fetch_live","profile_fetch_live") and result.get("error") in ("access_interstitial","no_extracted_text","profile_fetch_not_admitted","profile_runtime_unverified","invalid_url","invalid_onion","onion_requires_tor","destination_blocked","onion_boundary","http_status","runtime_profile_postflight"):
         out["error"]=result["error"]
     if op in ("reverse_image","visual_search"):
         # The acquisition/normalization code comes from our bounded worker,
@@ -145,11 +147,14 @@ def public_response(op,result,limit=None,*,snapshot=False):
     return out
 
 class Gateway:
-    def __init__(self,vault,backend,clock=time.monotonic,*,profile_search=()):
+    def __init__(self,vault,backend,clock=time.monotonic,*,profile_search=(),profile_fetch=()):
         if not isinstance(vault,AttachmentVault) or not callable(backend):
             raise ValueError("gateway_config")
         if not isinstance(profile_search,tuple) or len(set(profile_search))!=len(profile_search) or any(x not in PRIVATE_PROFILES for x in profile_search):
             raise ValueError("profile_search_config")
+        if not isinstance(profile_fetch,tuple) or any(x not in profile_search for x in profile_fetch) or len(set(profile_fetch))!=len(profile_fetch):
+            raise ValueError("profile_fetch_config")
+        self.profile_fetch=profile_fetch
         self.profile_search=profile_search
         self.vault=vault
         self.backend=backend
@@ -264,16 +269,17 @@ class Gateway:
         if not isinstance(principal,Principal):
             return envelope("blocked",error="authentication_required")
         profile=row.get("profile") if isinstance(row,dict) else None
-        if profile in PRIVATE_PROFILES and profile in self.profile_search:
+        private_fetch=profile in self.profile_fetch and isinstance(row,dict) and row.get("operation")=="fetch"
+        if profile in PRIVATE_PROFILES and profile in self.profile_search and not private_fetch:
             return self.execute_private_search(row,principal,profile)
-        if profile not in principal.profiles or profile!="standard":
+        if profile not in principal.profiles or (profile!="standard" and not private_fetch):
             return envelope("blocked",profile if profile in ("standard","private","tor") else None,"profile_not_admitted")
         def respond(out,hit=False):
             out=dict(out)
             out["budget"]=self.budget(principal)
             out["cache_hit"]=hit
             if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>MAX_RESPONSE:
-                return envelope("unavailable",error="response_budget")|{"budget":self.budget(principal),"cache_hit":hit}
+                return envelope("unavailable",profile,error="response_budget")|{"budget":self.budget(principal),"cache_hit":hit}
             return out
         p=None
         request=None
@@ -283,11 +289,11 @@ class Gateway:
         # Attachment grants are never consumed while checking the cache.
         if op in TTL:
             try:
-                p=plan(row,principal,self.vault)
+                p=plan(row,principal,self.vault,profile_fetch=private_fetch)
                 request=backend_request(p)
                 key=cache_key(principal,p)
             except (ContractError,ValueError,TypeError) as exc:
-                return respond(envelope("invalid_request",error=contract_code(exc)))
+                return respond(envelope("invalid_request",profile,error=contract_code(exc)))
             if not p.get("refresh"):
                 cached,remaining=self.cache.get_with_ttl(key)
                 if cached is not None:
@@ -295,20 +301,20 @@ class Gateway:
                         cached["cache_remaining_seconds"]=remaining
                     return respond(document_window(cached,p) if op=="fetch" else cached,True)
                 if op=="fetch" and p.get("offset"):
-                    return respond(envelope("insufficient",error="snapshot_expired"))
+                    return respond(envelope("insufficient",profile,error="snapshot_expired"))
         if not self.active.acquire(blocking=False):
-            return respond(envelope("rate_limited",error="backend_busy"))
+            return respond(envelope("rate_limited",profile,error="backend_busy"))
         try:
             if row.get("operation")=="reverse_image" and not admitted_visual(row.get("mode"),row.get("providers")):
                 return respond(envelope("unsupported",error="provider_not_admitted"))
             if not self.admit(principal):
-                return respond(envelope("rate_limited",error="request_budget"))
+                return respond(envelope("rate_limited",profile,error="request_budget"))
             if request is None:
                 try:
-                    p=plan(row,principal,self.vault)
+                    p=plan(row,principal,self.vault,profile_fetch=private_fetch)
                     request=backend_request(p)
                 except (ContractError,ValueError,TypeError) as exc:
-                    return respond(envelope("invalid_request",error=contract_code(exc)))
+                    return respond(envelope("invalid_request",profile,error=contract_code(exc)))
             try:
                 if key is not None and p.get("refresh"):
                     self.cache.remove(key)
@@ -316,7 +322,9 @@ class Gateway:
                     # Use one existing C005 bounded extraction, then page it.
                     request["max_chars"]=SNAPSHOT_CHARS
                 result=self.backend(request)
-                out=public_response(request["operation"],result,p.get("max_results"),snapshot=op=="fetch")
+                if private_fetch and isinstance(result,dict) and result.get("profile") is None and result.get("status") in ("unavailable","rate_limited","invalid_request") and set(result)<={"status","error","error_type","fault_reason"}:
+                    result=dict(result,profile=profile)
+                out=public_response(request["operation"],result,p.get("max_results"),snapshot=op=="fetch",profile=profile)
                 retained=False
                 if key is not None and cacheable(op,out):
                     lifetime=TTL[op] if op!="fetch" else min(TTL[op],out["cache_ttl_seconds"])
@@ -335,6 +343,6 @@ class Gateway:
                         out["continuation_unavailable"]="origin_freshness_or_cache_budget"
                 return respond(out)
             except Exception:
-                return respond(envelope("unavailable",error="backend_failed"))
+                return respond(envelope("unavailable",profile,error="backend_failed"))
         finally:
             self.active.release()

@@ -142,7 +142,7 @@ class AttachmentVault:
         # Called by a trusted user-facing consent path, not by search_web.
         dest=visual_destinations(mode,providers)
         box=valid_crop(crop)
-        require(profile=="standard","profile_not_admitted")
+        require(profile=="standard" or (profile_fetch is True and profile in ("private","tor") and row["operation"]=="fetch"),"profile_not_admitted")
         require(mode!="anime_scene" or box is None,"invalid_crop")
         with self.lock:
             item=self._get(principal,attachment_id,profile)
@@ -212,7 +212,7 @@ def integer(value,lo,hi,code):
 def fields(row,needed,optional=()):
     require(set(needed)<=set(row)<=set(needed)|set(optional),"invalid_fields")
 
-def plan(row,principal,vault,*,internal_fetch=False):
+def plan(row,principal,vault,*,internal_fetch=False,profile_fetch=False):
     """Compile typed tool JSON to internal operation. Never executes it."""
     require(isinstance(principal,Principal) and isinstance(vault,AttachmentVault),"authentication_required")
     require(isinstance(row,dict) and isinstance(row.get("operation"),str),"invalid_request")

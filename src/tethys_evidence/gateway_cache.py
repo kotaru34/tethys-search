@@ -75,7 +75,7 @@ def cache_key(principal,plan):
             json.dumps(params,sort_keys=True,ensure_ascii=True,separators=(",",":")))
 
 def cacheable(op,row):
-    if (row.get("status")!="ok" and not (op=="quick_lookup" and (row.get("status")=="ambiguous" or (row.get("status")=="partial" and row.get("lookup_mode")=="fast_preview")))) or row.get("profile")!="standard":
+    if (row.get("status")!="ok" and not (op=="quick_lookup" and (row.get("status")=="ambiguous" or (row.get("status")=="partial" and row.get("lookup_mode")=="fast_preview")))) or (row.get("profile")!="standard" and not (op=="fetch" and row.get("profile") in ("private","tor"))):
         return False
     if op=="fetch":
         ttl=row.get("cache_ttl_seconds")

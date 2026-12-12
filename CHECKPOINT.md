@@ -1,3 +1,9 @@
+# C005 — profile fetch code candidate
+
+New independent C005 pin 22a2722297d217e359d5c0bf0f396f83f0558fe7 changes only root operator admission, reuses installed runtime modules. Candidate gateway routes explicit Private/Tor fetch through the existing C005 broker with separate root config fetch_profiles and runtime seal checks. Uses existing profile-keyed snapshots. Current production 9f3793c. Coordinated pin/receipt migration, live v3 onion smoke and exact CI remain pending.
+
+## Prior checkpoint
+
 # C004 — live quality/lookup accepted; parity candidate correction
 
 Operator receipt at 9f3793c: profile_lookup_ready_native_update_pending, all 15 checks true; Private wiki 2 excerpts/5308 ms, Tor science 3 excerpts/5060 ms. Bing diagnostic returned 10 candidates, target domain rank 1 before filtering and no survivors; this does not establish topical relevance and needs a better precision/recall diagnostic. Operator observed obsolete onion v2 fetch and missing Ahmia in existing API. Parity candidate fixes explicit onion category guidance and local v2 diagnostics; Tor fetch admission remains pending. Prior CI 48918524428 failed only on absent optional Private using_tor_proxy key in the offline merge test; corrected. Production Search is 9f3793c, native registry update pending verification.

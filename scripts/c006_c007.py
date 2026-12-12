@@ -19,6 +19,7 @@ import urllib.parse
 ROOT=Path("/opt/tethys-search-evidence")
 C005_ROOT=Path("/opt/tethys-search")
 C005_REV="2033cf64f69c7539de44d2ae2ffe95d45263629e"
+C005_FETCH_REV="22a2722297d217e359d5c0bf0f396f83f0558fe7"
 C005_LIB=Path("/usr/local/lib/tethys-search-c005")
 MAX_IN=12*1024*1024
 MAX_REPLY=6*1024*1024
@@ -43,12 +44,14 @@ def preflight():
         for p in (root,root/".git",root/"scripts",root/"src"):
             trusted(p,True)
         require(not git(root,"status","--porcelain","--untracked-files=all"),"checkout_dirty")
-    require(git(C005_ROOT,"rev-parse","HEAD")==C005_REV,"c005_checkout_revision")
+    installed_pin=git(C005_ROOT,"rev-parse","HEAD")
+    require(installed_pin in (C005_REV,C005_FETCH_REV),"c005_checkout_revision")
     try:
         git(ROOT,"cat-file","-e",C005_REV+"^{commit}")
     except sp.SubprocessError:
         raise RuntimeError("c005_object_missing") from None
-    require(not git(ROOT,"diff","--name-only",C005_REV,"HEAD","--","src/tethys_search","deploy/fetch","scripts/c005.py","scripts/c002.py","scripts/c004_config.py","scripts/c004_runtime.py"),"c005_base_changed")
+    require(git(ROOT,"diff","--name-only",C005_REV,C005_FETCH_REV)=="scripts/c005.py","c005_base_changed")
+    require(not git(ROOT,"diff","--name-only",C005_FETCH_REV,"HEAD","--","src/tethys_search","deploy/fetch","scripts/c005.py","scripts/c002.py","scripts/c004_config.py","scripts/c004_runtime.py"),"c005_base_changed")
     # Check actual paths used by the workers, not merely Git's tracked state.
     for p in (ROOT/"src/tethys_evidence",):
         trusted(p,True)
@@ -66,7 +69,7 @@ def preflight():
     manifest=c.installed()
     receipt=c.read_json(c.RECEIPT)
     require(receipt.get("status")=="local_fetch_ready_external_gates_pending" and
-            receipt.get("revision")==manifest["revision"] and receipt.get("acceptance_revision")==C005_REV,
+            receipt.get("revision")==manifest["revision"] and receipt.get("acceptance_revision")==installed_pin,
             "c005_receipt_not_accepted")
     c.c004_state()
 
@@ -368,6 +371,14 @@ def run_locked(row):
                     result=(execute_lookup if lookup else execute)(dict(row,operation="quick_lookup" if lookup else "search"),guarded,admitted=tuple(admission["profiles"]))
             elif op=="search_live":
                 result=search_live(row)
+            elif op=="profile_fetch_live":
+                from tethys_quality.profile_fetch import execute_fetch
+                from tethys_evidence.gateway_service import load_config
+                admission=load_config().get("profile_search",{})
+                if git(C005_ROOT,"rev-parse","HEAD")!=C005_FETCH_REV:
+                    result={"status":"blocked","profile":row.get("profile"),"error":"profile_fetch_not_admitted"}
+                else:
+                    result=execute_fetch(c,row,admission)
             elif op=="fetch_live":
                 require(set(row)=={"operation","profile","url","mode","max_chars"} and row["profile"]=="standard","invalid_request")
                 result=c.job_run({k:v for k,v in row.items() if k!="operation"})

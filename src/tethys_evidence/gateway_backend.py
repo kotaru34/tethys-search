@@ -38,7 +38,7 @@ def attachment_data(value):
         raise ValueError("backend_request_denied") from None
     require(1<=len(data)<=MAX_INPUT)
 
-def validate_backend(row,*,profile_search=()):
+def validate_backend(row,*,profile_search=(),profile_fetch=()):
     require(isinstance(row,dict))
     op=row.get("operation")
     if op in ("profile_search_live","profile_lookup_live"):
@@ -48,6 +48,11 @@ def validate_backend(row,*,profile_search=()):
             compile_search(dict(row,operation="search"))
         else:
             compile_lookup(dict(row,operation="quick_lookup"))
+    elif op=="profile_fetch_live":
+        profile=row.get("profile")
+        require(profile in ("private","tor") and profile in profile_fetch and profile in profile_search)
+        p=plan(dict(row,operation="fetch"),Principal("local","local",("standard",profile)),AttachmentVault(),internal_fetch=True,profile_fetch=True)
+        require(backend_request(p)==row)
     elif op in ("search_live","quick_lookup_live","fetch_live"):
         original={"search_live":"search","quick_lookup_live":"quick_lookup","fetch_live":"fetch"}[op]
         p=plan(dict(row,operation=original),Principal("local","local"),AttachmentVault(),internal_fetch=op=="fetch_live")
@@ -89,10 +94,11 @@ def trusted(path,directory=False):
             (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)))
 
 class OperatorBackend:
-    def __init__(self,revision,*,fault=FAULT,deadline=DEADLINE,profile_search=()):
+    def __init__(self,revision,*,fault=FAULT,deadline=DEADLINE,profile_search=(),profile_fetch=()):
         require(isinstance(revision,str) and REVISION.fullmatch(revision))
         self.revision=revision
         self.profile_search=profile_search
+        self.profile_fetch=profile_fetch
         self.fault=fault
         self.deadline=deadline
         self.failed=False
@@ -127,7 +133,7 @@ class OperatorBackend:
 
     def __call__(self,row):
         try:
-            validate_backend(row,profile_search=self.profile_search)
+            validate_backend(row,profile_search=self.profile_search,profile_fetch=self.profile_fetch)
         except (ValueError,TypeError,KeyError):
             return {"status":"invalid_request","error":"backend_request_denied"}
         if self.failed or os.path.lexists(self.fault):

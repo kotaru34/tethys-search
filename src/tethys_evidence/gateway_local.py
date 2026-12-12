@@ -12,9 +12,9 @@ from .gateway_dispatch import Gateway,MAX_RESPONSE,envelope
 from .gateway_wire import MAX_REQUEST,MAX_REPLY,exchange,serve_connection
 
 class LocalGateway:
-    def __init__(self,backend,*,profile_search=()):
+    def __init__(self,backend,*,profile_search=(),profile_fetch=()):
         self.vault=AttachmentVault()
-        self.gateway=Gateway(self.vault,backend,profile_search=profile_search)
+        self.gateway=Gateway(self.vault,backend,profile_search=profile_search,profile_fetch=profile_fetch)
         self.profile_search=profile_search
 
     def prune(self):

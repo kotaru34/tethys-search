@@ -51,3 +51,5 @@ Profile parity server candidate includes existing Bing Images/Ahmia inventory pl
 Profile parity native 0.7.0 shares the server capability catalog. Quality CI boots both expanded C004 profiles on the exact image with no external network; native and backend tests cover category/scope/provenance.
 
 Parity CI correction: Private real isolated boot + both exact upstream config merges; Tor live proxy check explicitly deferred to guest startup. Include shared capability module in shell toolkit package.
+
+C005 profile fetch candidate: independent operator pin 22a2722297d217e359d5c0bf0f396f83f0558fe7, protected runtime source parity, explicit separate fetch admission, same-profile result projection and cache isolation regressions. Requires coordinated migration and guest verification.

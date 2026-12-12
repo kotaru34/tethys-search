@@ -36,7 +36,7 @@ def invoke(client,args,context):
         request=prepare(args)
     except (ValueError,TypeError,UnicodeError):
         return error("invalid_request_or_context",profile=argument_profile(args))
-    if request["profile"]!="standard" and request["operation"] not in ("search","quick_lookup"):
+    if request["profile"]!="standard" and request["operation"] not in ("search","quick_lookup","fetch"):
         return error("profile_not_admitted","blocked",request["profile"])
     op=request["operation"]
     if op not in ("pdf","reverse_image"):

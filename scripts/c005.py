@@ -35,6 +35,7 @@ C004_REV="7b9269868cd7599ee8e89b17f715536b8818ba27"
 C004_SERVICE="tethys-search-c004.service"
 # One narrowly scoped operator-only acceptance correction; installed runtime remains pinned.
 C005_INITIAL_REV="fcb82627d9c18f6148771dce758a2b0b600c06a5"
+C005_RETRIEVAL_REV="2033cf64f69c7539de44d2ae2ffe95d45263629e"
 HTML_PROBE_URL="https://www.rfc-editor.org/rfc/rfc2606.html"
 ACCOUNT={r:"tsfetch-"+r for r in PROFILES}
 TABLE="tethys_c005"
@@ -239,7 +240,7 @@ def installed():
     require(owner.get("checkpoint")=="C005" and owner.get("revision")==installed_rev,
             "installed C005 revision differs")
     if installed_rev!=current:
-        require(installed_rev==C005_INITIAL_REV,"unrecognized C005 runtime revision")
+        require(installed_rev in (C005_INITIAL_REV,C005_RETRIEVAL_REV),"unrecognized C005 runtime revision")
         changed=out("git","-C",str(ROOT),"diff","--name-only",installed_rev,current).splitlines()
         require(changed==["scripts/c005.py"],"C005 compatibility requires operator-only change")
     trusted(LIB,True)
@@ -313,10 +314,21 @@ COMMON=["NoNewPrivileges=yes","ProtectSystem=strict","ProtectHome=yes","PrivateT
         "LimitCORE=0","MemorySwapMax=0","UMask=0077","KillMode=control-group",
         "TimeoutStopSec=10","InaccessiblePaths=-/run/dbus -/run/systemd/resolve -/run/nscd -/run/docker.sock -/run/user"]
 
-def job_run(row,allow=(),smoke=False):
+def check_job_admission(role,smoke,admission):
+    # Trusted in-process operator only; not a CLI JSON or worker field.
+    if role=="standard":
+        require(admission is None,"unexpected profile verifier")
+        return
+    if smoke is True and admission is None:
+        return
+    require(smoke is False and os.geteuid()==0 and callable(admission),
+            "private/Tor arbitrary payload admission pending external router/gateway gates")
+    require(admission(role) is True,"profile runtime admission failed")
+
+def job_run(row,allow=(),smoke=False,admission=None):
     row=validate_job(row)
     role=row["profile"]
-    require(smoke or role=="standard","private/Tor arbitrary payload admission pending external router/gateway gates")
+    check_job_admission(role,smoke,admission)
     require(mem_available()>=1000,"insufficient RAM headroom for C005 job")
     v,standard_id,fingerprint=c004_state()
     a=account_state()[role]
@@ -343,6 +355,7 @@ def job_run(row,allow=(),smoke=False):
             add_guard(a["uid"],standard_route(dns),dns,extra)
             guard=True
         stage="broker_start"
+        check_job_admission(role,smoke,admission)
         props=COMMON+["User="+user,"Group="+user,"RuntimeDirectory="+runtime_dir(role).name,
                       "RuntimeDirectoryMode=0770","MemoryMax=128M","TasksMax=24",
                       "RuntimeMaxSec=110","RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK",
@@ -383,6 +396,8 @@ def job_run(row,allow=(),smoke=False):
                 "C005 result schema differs")
         if "profile" in result:
             require(result["profile"]==role,"C005 result profile mismatch")
+        stage="profile_postflight"
+        check_job_admission(role,smoke,admission)
         return result
     except ERRORS as exc:
         return {"status":"unavailable","profile":role,"error":"runtime_"+stage,
