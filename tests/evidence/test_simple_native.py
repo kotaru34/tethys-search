@@ -59,7 +59,7 @@ class SimpleNativeTests(unittest.TestCase):
         code, record = build()
         self.assertEqual(json.loads(record)[0]["id"], "tethys_search")
         self.assertEqual(json.loads(record)[0]["content"], code)
-        self.assertIn("version: 0.9.0", code)
+        self.assertIn("version: 0.9.1", code)
         self.mod = types.ModuleType("test_simple_native")
         sys.modules[self.mod.__name__] = self.mod
         self.addCleanup(sys.modules.pop,self.mod.__name__,None)

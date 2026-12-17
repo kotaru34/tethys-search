@@ -118,3 +118,27 @@ def family_visual_config(current,expected,family):
 {headers}        }}
 """)
     return current.replace(OLD_PROXY_DENIAL,PROXY_DENIAL,1).replace(FAMILY_ANCHOR,"".join(blocks)+FAMILY_ANCHOR,1)
+
+
+def remove_ai_rate_limits(current):
+    """Transform only the exact, separately verified accepted ingress.
+
+    Preserve the historic renderer for receipt reconstruction and rollback.
+    Remove the time quotas from legacy AI search and both native AI routes;
+    family quotas, connection bounds, authentication and ACLs stay intact.
+    """
+    if not isinstance(current,str):
+        raise ValueError("ai_rate_layout")
+    lines={
+        "    limit_req_zone $server_port zone=ai_total:1m rate=12r/m;\n":1,
+        "    limit_req_zone $remote_user zone=ai_user:1m rate=12r/m;\n":1,
+        "            limit_req zone=ai_total burst=2 nodelay;\n":3,
+        "            limit_req zone=ai_user burst=2 nodelay;\n":3,
+    }
+    if any(current.count(line)!=count for line,count in lines.items()):
+        raise ValueError("ai_rate_layout")
+    for line in lines:
+        current=current.replace(line,"")
+    if "zone=ai_total" in current or "zone=ai_user" in current:
+        raise ValueError("ai_rate_layout")
+    return current

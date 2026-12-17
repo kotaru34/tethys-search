@@ -147,7 +147,7 @@ def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
     return out
 
 class Gateway:
-    def __init__(self,vault,backend,clock=time.monotonic,*,profile_search=(),profile_fetch=(),profile_visual=()):
+    def __init__(self,vault,backend,clock=time.monotonic,*,profile_search=(),profile_fetch=(),profile_visual=(),rate_limited=lambda _: True):
         if not isinstance(vault,AttachmentVault) or not callable(backend):
             raise ValueError("gateway_config")
         if not isinstance(profile_search,tuple) or len(set(profile_search))!=len(profile_search) or any(x not in PRIVATE_PROFILES for x in profile_search):
@@ -162,6 +162,9 @@ class Gateway:
         self.vault=vault
         self.backend=backend
         self.clock=clock
+        if not callable(rate_limited):
+            raise ValueError("rate_policy")
+        self.rate_limited=rate_limited
         self.active=threading.Lock()
         self.lock=threading.Lock()
         self.global_times=deque()
@@ -205,7 +208,14 @@ class Gateway:
             return {"remaining":max(0,remaining),"user_limit":PER_PRINCIPAL,
                     "window_seconds":WINDOW,"retry_after_seconds":max(0,math.ceil(max(waits,default=0)))}
 
+    def budget_fields(self,principal):
+        return {"budget": self.budget(principal)} if self.rate_limited(principal) else {}
+
     def admit(self,principal):
+        # Trusted AI clients have no rolling request quota. Do not charge
+        # their requests against the family pool or expose quota metadata.
+        if not self.rate_limited(principal):
+            return True
         now=self.clock()
         key=principal.user
         with self.lock:
@@ -220,7 +230,7 @@ class Gateway:
             return True
 
     def execute_private_search(self,row,principal,profile):
-        # Private requests share the same execution lane and rate budget.
+        # Private requests share the execution lane and caller rate policy.
         # Never populate or read Standard caches from this path.
         if profile not in self.profile_search or profile not in principal.profiles:
             return envelope("blocked",profile,"profile_not_admitted")
@@ -261,7 +271,7 @@ class Gateway:
                 out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","profile_lookup_scope","profile_lookup_fetch_unavailable","profile_provider_not_configured","c005_busy") else "backend_"+result["status"]
             if out.get("status")=="insufficient" and out.get("weak_bing_rows",0):
                 out["error"]="low_relevance"
-            out.update(budget=self.budget(principal),cache_hit=False)
+            out.update(self.budget_fields(principal),cache_hit=False)
             if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>MAX_RESPONSE:
                 raise ValueError("response_budget")
             return out
@@ -282,10 +292,10 @@ class Gateway:
             return envelope("blocked",profile if profile in ("standard","private","tor") else None,"profile_not_admitted")
         def respond(out,hit=False):
             out=dict(out)
-            out["budget"]=self.budget(principal)
+            out.update(self.budget_fields(principal))
             out["cache_hit"]=hit
             if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>MAX_RESPONSE:
-                return envelope("unavailable",profile,error="response_budget")|{"budget":self.budget(principal),"cache_hit":hit}
+                return envelope("unavailable",profile,error="response_budget")|self.budget_fields(principal)|{"cache_hit":hit}
             return out
         p=None
         request=None

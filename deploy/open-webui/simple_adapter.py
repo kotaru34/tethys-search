@@ -19,6 +19,7 @@ _SIMPLE_ERRORS = {
     "invalid_visual_mode": "Choose a supported image search kind.",
     "explicit_visual_consent_required": "Image search requires authorization to submit the image.",
     "tool_unavailable": "Search service unavailable; do not repeat the same call immediately.",
+    "backend_busy": "Search backend is handling another operation; use existing evidence rather than repeatedly retrying.",
 }
 
 def _simple_fields(row, keys, text_limit=600):
@@ -155,13 +156,13 @@ class Tools:
                          category: Literal["standard","wiki","git","tech","science","news","packages","community","onion"]="standard",
                          profile: Literal["standard","private","tor"]="standard",
                          __user__: dict=None, __metadata__: dict=None, __event_emitter__=None) -> str:
-        """Search the web for relevant sources. Use the requested profile; onion requires tor."""
+        """Search for relevant sources with a short, specific query. Use the appropriate category and requested profile; onion requires tor. Rephrase only when results miss the target; stop when evidence is sufficient."""
         return await self._run("search", profile, {"__user__": __user__, "__metadata__": __metadata__, "__event_emitter__": __event_emitter__},
                                query=query, category=category, max_results=8)
 
     async def lookup(self, query: str, profile: Literal["standard","private","tor"]="standard",
                      __user__: dict=None, __metadata__: dict=None, __event_emitter__=None) -> str:
-        """Quick factual context or definitions with source excerpts. Use the requested profile."""
+        """Quick facts or definitions with source excerpts. Prefer this over broad search for simple factual questions. Do not repeat a lookup if its evidence answers the question. Keep the requested profile."""
         return await self._run("quick_lookup", profile, {"__user__": __user__, "__metadata__": __metadata__, "__event_emitter__": __event_emitter__},
                                query=query, category="standard", max_results=5)
 
@@ -180,7 +181,7 @@ class Tools:
     async def read_webpage(self, url: str, profile: Literal["standard","private","tor"]="standard",
                            offset: Optional[int]=None,
                            __user__: dict=None, __metadata__: dict=None, __event_emitter__=None) -> str:
-        """Read a source URL using its original profile. To continue, pass the returned next_offset."""
+        """Read a source when snippets are insufficient or a claim needs verification. Keep the original profile. Use next_offset only when more of the page is relevant; reuse evidence already retrieved."""
         return await self._run("fetch", profile, {"__user__": __user__, "__metadata__": __metadata__, "__event_emitter__": __event_emitter__},
                                url=url, mode="auto", max_chars=12000, offset=offset)
 
@@ -197,7 +198,7 @@ class Tools:
                             url: Optional[str]=None, attachment_index: Optional[int]=None,
                             __user__: dict=None, __metadata__: dict=None, __files__: list=None,
                             __messages__: list=None, __event_emitter__=None) -> str:
-        """Search a user-selected image: similar images, artwork or anime scene. Use an attached image or its explicit public HTTPS URL, not both. Keep the requested profile."""
+        """Search a selected image: similar images, artwork or anime scene. Use an attachment or explicit public HTTPS URL, not both. Keep the profile. Do not repeat uploads or treat similar matches as verified identity."""
         mode = {"similar": "visual_similarity", "artwork": "artwork", "anime_scene": "anime_scene"}.get(kind)
         if mode is None:
             return json.dumps({"status":"invalid_request","profile":profile,"error":"invalid_visual_mode",

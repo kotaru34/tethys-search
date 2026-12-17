@@ -5,6 +5,7 @@ Never let model JSON form the outer envelope or the consent role's actions.
 import base64
 import binascii
 import os
+import re
 import socket
 from .attachments import MAX_INPUT
 from .gateway_contract import AttachmentVault,ContractError,Principal,admitted_visual
@@ -14,7 +15,11 @@ from .gateway_wire import MAX_REQUEST,MAX_REPLY,exchange,serve_connection
 class LocalGateway:
     def __init__(self,backend,*,profile_search=(),profile_fetch=(),profile_visual=()):
         self.vault=AttachmentVault()
-        self.gateway=Gateway(self.vault,backend,profile_search=profile_search,profile_fetch=profile_fetch,profile_visual=profile_visual)
+        # The trusted family bridge constructs this namespace itself;
+        # browser input cannot select a user identity. The authenticated AI
+        # bridge is not subject to artificial per-minute quotas.
+        self.gateway=Gateway(self.vault,backend,profile_search=profile_search,profile_fetch=profile_fetch,profile_visual=profile_visual,
+                             rate_limited=lambda p: re.fullmatch(r"family_[0-9a-f]{64}",p.user) is not None)
         self.profile_search=profile_search
         self.profile_visual=profile_visual
 
