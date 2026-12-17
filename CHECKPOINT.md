@@ -1,6 +1,6 @@
-# Trusted AI search quota removal — candidate (2026-12-17)
+# Trusted AI search quota removal — production accepted (2026-12-17)
 
-C012 visual rework deferred at operator direction. Remove artificial AI rolling quotas at both gateway (6/user/min, 24/global/min) and dedicated ingress (12/min, burst 2). Preserve browser limits, auth, network profile, real execution/concurrency and payload bounds. Native 0.9.1 uses the same seven methods with short usage guidance. Candidate only, no production mutation or live acceptance claimed. See [AI rate policy and guarded deployment](docs/ai-search-rate-policy.md). Previous live runtime 5320c38d remains the required baseline.
+Operator receipt: `C008AIRate`, status `ai_rate_quotas_removed`, revision `65e09af890c1b8d551c9a2a2511db54418fb7c90`. All 6 checks true: accepted_baseline, ai_tls_no_time_quota, family_anonymous_denied, family_cross_origin_denied, native_proxy_paths_denied, runtime_invariants_preserved. Both exact-pin CI runs passed (49944994645, 49944994660). This is the new confirmed Search production pin; this documentation-only commit is NOT a new runtime revision. Independent Sentinel verification has not been performed. C012 remains deferred. Native 0.9.0 is compatible; 0.9.1 artifact 17066012802 is built and CI-tested, but registry update and real chat use of 0.9.1 are not yet confirmed. Next: optionally update the existing same-ID tool, then observe ordinary Yuki search behavior without artificial quotas. No provider or router changes. See [AI rate policy](docs/ai-search-rate-policy.md).
 
 # C004 — actual chat onion-search empty-result diagnostic
 
