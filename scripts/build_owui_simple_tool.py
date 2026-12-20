@@ -7,8 +7,8 @@ from build_owui_tool import build as build_legacy, ROOT
 
 def build():
     code, _ = build_legacy()
-    code = code.replace("version: 0.8.0\n", "version: 0.9.1\n", 1)
-    if "version: 0.9.1\n" not in code:
+    code = code.replace("version: 0.8.0\n", "version: 0.9.2\n", 1)
+    if "version: 0.9.2\n" not in code:
         raise ValueError("unexpected legacy version")
     code = code.replace("description: Quick context lookup first, broad search, web retrieval, PDF and reverse image search.",
                         "description: Simple web, image, video, document and reverse-image tools.", 1)

@@ -93,7 +93,7 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
     async def test_reject_unrelated_fields(self):
         self.assertEqual((await self.call("pdf",url="file:///etc/passwd"))["status"],"invalid_request")
         self.client.execute.assert_not_called()
-    async def test_inline_image_only_latest_user(self):
+    async def test_inline_images_select_current_or_history(self):
         f=types.ModuleType("open_webui.models.files")
         f.Files=Mock()
         conf=types.ModuleType("open_webui.config")
@@ -103,11 +103,19 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
             def msg(data):
                 return {"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,"+base64.b64encode(data).decode()}}]}
             r=await self.call("reverse_image",mode="product",__messages__=[msg(b"old"),msg(b"current")])
-            self.assertEqual(r["status"],"ok")
-            self.assertEqual(self.client.execute.call_args.kwargs["attachment"],b"current")
-            self.assertTrue(self.client.execute.call_args.kwargs["allow_upload"])
+            self.assertEqual(r["status"],"ambiguous")
+            self.assertEqual(r["attachments"],[
+                {"index":1,"user_turns_ago":0,"image_in_turn":1},
+                {"index":2,"user_turns_ago":1,"image_in_turn":1}])
+            self.client.execute.assert_not_called()
+            for index,expected in ((1,b"current"),(2,b"old")):
+                r=await self.call("reverse_image",mode="product",__messages__=[msg(b"old"),msg(b"current")],attachment_index=index)
+                self.assertEqual(r["status"],"ok")
+                self.assertEqual(self.client.execute.call_args.kwargs["attachment"],expected)
+                self.assertTrue(self.client.execute.call_args.kwargs["allow_upload"])
             r=await self.call("reverse_image",mode="product",__messages__=[msg(b"old"),{"role":"user","content":"new"}])
-            self.assertEqual(r["status"],"invalid_request")
+            self.assertEqual(r["status"],"ok")
+            self.assertEqual(self.client.execute.call_args.kwargs["attachment"],b"old")
     async def test_owned_pdf_path_and_ambiguity(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)

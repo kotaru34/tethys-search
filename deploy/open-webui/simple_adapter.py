@@ -8,9 +8,10 @@ _SIMPLE_ERRORS = {
     "invalid_category": "Use a supported text category; images and videos have separate tools. Onion requires tor.",
     "onion_requires_tor": "Onion URLs require the tor profile.",
     "obsolete_onion_v2": "This obsolete v2 onion address cannot be retrieved.",
-    "attachment_required": "Attach a compatible file first.",
-    "select_one_attachment": "Select one of the attached files by its 1-based index.",
-    "attachment_index": "Select a valid 1-based attachment index.",
+    "attachment_required": "No compatible attachment was found in the accessible chat context. For reverse image search, earlier images in this chat branch are supported.",
+    "select_one_attachment": "Select the intended attachment using the returned 1-based list (images: newest turn first). Ask if unclear.",
+    "attachment_index": "Use a 1-based index from the returned attachment list; never 0. Omit the index to discover choices.",
+    "attachment_context": "The active chat attachment context could not be verified.",
     "invalid_url_or_mode": "Provide a valid URL for this operation.",
     "profile_not_admitted": "This operation is not enabled for the selected profile.",
     "profile_search_scope": "The selected search is not enabled for this profile.",
@@ -62,6 +63,10 @@ def _simple_result(raw, operation, profile):
             out["message"] = _SIMPLE_ERRORS[code]
     if type(row.get("attachment_count")) is int:
         out["attachment_count"] = row["attachment_count"]
+    if isinstance(row.get("attachments"),list):
+        out["attachments"] = _simple_rows(row["attachments"], ("index","user_turns_ago","image_in_turn","filename"), 64, 160)
+        if row.get("older_attachments_omitted") is True:
+            out["older_attachments_omitted"]=True
     if status == "partial":
         out["note"] = "Partial results; some evidence was missing or incomplete."
     if status in ("blocked", "unavailable", "rate_limited", "unsupported"):
@@ -127,7 +132,8 @@ def _simple_result(raw, operation, profile):
         if isinstance(row.get("visual_lead_quality"), str):
             out["quality"] = row["visual_lead_quality"]
         out.update(_simple_fields(row, ("provider", "identity_verified")))
-        out["note"] = "Provider matches are leads, not independently verified identity."
+        if status in ("ok","partial","no_results"):
+            out["note"] = "Provider matches are leads, not independently verified identity."
     if row.get("attachment_cleanup") == "ttl_pending":
         out["attachment_cleanup"] = "ttl_pending"
     # Preserve bounded meaningful warnings, not budgets, counters, internal IDs,
@@ -198,9 +204,10 @@ class Tools:
                             url: Optional[str]=None, attachment_index: Optional[int]=None,
                             __user__: dict=None, __metadata__: dict=None, __files__: list=None,
                             __messages__: list=None, __event_emitter__=None) -> str:
-        """Search a selected image: similar images, artwork or anime scene. Use an attachment or explicit public HTTPS URL, not both. Keep the profile. Do not repeat uploads or treat similar matches as verified identity."""
+        """Search a user-selected image from this chat, including earlier turns, or an explicit public HTTPS image URL. Omit attachment_index first; if multiple images are found, select the intended 1-based index from attachments (newest turn first, user_turns_ago=0 is current). Never use 0, guess an index, or repeat unchanged errors. Ask if unclear. Use only one image source; keep the profile."""
         mode = {"similar": "visual_similarity", "artwork": "artwork", "anime_scene": "anime_scene"}.get(kind)
         if mode is None:
+            await _emit(__event_emitter__,"Tethys Search: invalid_request",True)
             return json.dumps({"status":"invalid_request","profile":profile,"error":"invalid_visual_mode",
                                "message":_SIMPLE_ERRORS["invalid_visual_mode"]})
         return await self._run("reverse_image", profile, {"__user__": __user__, "__metadata__": __metadata__, "__files__": __files__,
