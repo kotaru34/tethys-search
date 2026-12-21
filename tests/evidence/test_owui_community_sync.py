@@ -2,6 +2,8 @@
 import copy
 import hashlib
 import os
+import socket
+import tempfile
 from pathlib import Path
 import sys
 import unittest
@@ -96,6 +98,16 @@ class CommunitySyncTests(unittest.TestCase):
         self.assertEqual(set(host.containers),{"old"})
         self.assertEqual(host.containers["old"]["Name"],"/open-webui")
         self.assertTrue(host.containers["old"]["State"]["Running"])
+    def test_docker_oom_default_equivalent_but_true_not_ignored(self):
+        host=FakeHost(self.source)
+        host.old["HostConfig"]["OomKillDisable"]=None
+        new=copy.deepcopy(host.old)
+        new["Config"]["Env"]=[KEY+"="+host.digest if v.startswith(KEY+"=") else v for v in new["Config"]["Env"]]
+        new["HostConfig"]["OomKillDisable"]=False
+        verify_clone(host.old,new,host.digest)
+        new["HostConfig"]["OomKillDisable"]=True
+        with self.assertRaisesRegex(Failure,"host_config_changed"):
+            verify_clone(host.old,new,host.digest)
     def test_unmanaged_or_unsafe_configuration_refused(self):
         host=FakeHost(self.source)
         host.old["Config"]["Labels"]={"com.docker.compose.project":"fixture"}
@@ -110,11 +122,16 @@ class RealDockerCloneTests(unittest.TestCase):
         name="tethys-pin-fixture-"+token
         volume=name+"-data"
         clone=name+"-clone"
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port=sock.getsockname()[1]
+        temp=tempfile.TemporaryDirectory()
         try:
             docker("volume","create",volume)
             docker("run","-d","--name",name,"--restart","unless-stopped","--network","bridge",
                    "--add-host","host.docker.internal:host-gateway","-e",ID_KEY+"=tethys_search",
                    "-e",KEY+"="+"0"*64,"-e","KEEP=fixture","-v",volume+":/app/backend/data",
+                   "-v",temp.name+":/fixture-bind:ro","-p",f"127.0.0.1:{port}:8080",
                    "alpine:3.20","sleep","300")
             old=inspect(name)
             preflight(old)
@@ -134,3 +151,4 @@ class RealDockerCloneTests(unittest.TestCase):
                 except Failure:pass
             try:docker("volume","rm",volume)
             except Failure:pass
+            temp.cleanup()

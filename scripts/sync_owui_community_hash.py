@@ -125,7 +125,13 @@ def verify_clone(old,new,digest):
     ae[KEY]=digest
     a.pop("Image",None); b.pop("Image",None)
     need(ae==be and a==b,"container_config_changed")
-    need(old["HostConfig"]==new["HostConfig"],"host_config_changed")
+    ha,hb=copy.deepcopy(old["HostConfig"]),copy.deepcopy(new["HostConfig"])
+    # The Engine create API materializes an unset OomKillDisable as false.
+    # Both values allow the OOM killer; explicit true is never normalized.
+    for h in (ha,hb):
+        if h.get("OomKillDisable") is None:
+            h["OomKillDisable"]=False
+    need(ha==hb,"host_config_changed")
     need(mount_signature(old)==mount_signature(new),"mounts_changed")
 
 class UnixHTTP(http.client.HTTPConnection):
