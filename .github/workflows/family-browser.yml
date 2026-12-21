@@ -1,7 +1,7 @@
 name: Family reverse-image browser candidate
 on:
   push:
-    branches: [c003-c008-product-completion]
+    branches: [c003-c008-product-completion, c012-family-ui-ci]
     paths:
       - 'deploy/family-visual/**'
       - 'tests/browser/**'
