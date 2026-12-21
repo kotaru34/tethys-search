@@ -120,7 +120,11 @@ class RealDockerCloneTests(unittest.TestCase):
             preflight(old)
             digest="1"*64
             cid=create(clone,payload(old,digest))
-            verify_clone(old,inspect(cid),digest)
+            replacement=inspect(cid)
+            for k in sorted(set(old["HostConfig"])|set(replacement["HostConfig"])):
+                if old["HostConfig"].get(k)!=replacement["HostConfig"].get(k):
+                    print("fixture host config delta",k,repr(old["HostConfig"].get(k)),repr(replacement["HostConfig"].get(k)),flush=True)
+            verify_clone(old,replacement,digest)
             docker("stop",name)
             docker("start",cid)
             verify_clone(old,inspect(cid),digest)
