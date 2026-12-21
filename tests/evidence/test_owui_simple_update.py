@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import sys
 import unittest
 from pathlib import Path
@@ -33,6 +34,15 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.row["access_grants"],self.before["access_grants"])
         update(3000,"fixture",self.content,api=self.api)
         self.assertEqual(len(self.writes),1)
+    def test_receipt_uses_actual_stored_source_digest(self):
+        def formatted(port,path,token=None,body=None):
+            row=self.api(port,path,token,body)
+            if path==TOOL_PATH+"/update":
+                self.row["content"]+="\n"
+            return row
+        receipt=update(3000,"fixture",self.content,api=formatted)
+        self.assertEqual(receipt["source_sha256"],hashlib.sha256(self.row["content"].encode()).hexdigest())
+
     def test_refuse_unrelated_tool(self):
         self.row["content"]="class Tools: pass"
         with self.assertRaisesRegex(ValueError,"existing_tool_preflight"):

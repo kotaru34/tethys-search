@@ -16,6 +16,10 @@ jobs:
           PYTHONPATH=src python3 -m unittest discover -s tests/evidence -p test_simple_native.py -v
           PYTHONPATH=src python3 -m unittest discover -s tests/evidence -p test_owui_native.py -v
           PYTHONPATH=src python3 -m unittest discover -s tests/evidence -p test_owui_simple_update.py -v
+      - name: Test Community source-pin rotation with real Docker clone fixture
+        env:
+          TETHYS_DOCKER_FIXTURE: '1'
+        run: PYTHONPATH=src python3 -m unittest discover -s tests/evidence -p test_owui_community_sync.py -v
       - name: Build native artifact and legacy compatibility artifact
         run: |
           python3 scripts/build_owui_simple_tool.py --out dist/simple

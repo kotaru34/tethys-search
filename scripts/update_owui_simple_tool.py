@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Update only the existing native Tethys Search tool via the OWUI 0.14 API.
 
-Run on the Core host (loopback only). No registry SQL, server restart,
-credential in argv, Search VM access, or access-grant/model mutations.
+Run on the Core host (loopback only). No registry SQL, credential in argv,
+Search VM access, or access-grant/model mutations. Community deployments
+must use --sync-community to rotate the reviewed SHA-256 container pin.
 """
 import argparse
 import ast
@@ -44,7 +45,7 @@ def request(port, path, token=None, body=None):
     return row
 
 def version(source):
-    found=re.search(r"(?m)^version: (0\.9\.[012])\s*$",source or "")
+    found=re.search(r"(?m)^version: (0\.9\.\d+)\s*$",source or "")
     return found[1] if found else None
 
 def surface(source):
@@ -59,7 +60,7 @@ def equivalent(a,b):
 
 def form(before,content):
     return {"id":"tethys_search","name":before["name"],"content":content,"meta":before["meta"],
-            "commit_message":"Tethys Search 0.9.2: active-branch image history"}
+            "commit_message":"Tethys Search "+version(content)+" native adapter"}
 
 def backup_tool(before):
     directory=Path.home()/".local/state/tethys-search"
@@ -80,7 +81,7 @@ def update(port,token,content,api=request,backup=None):
     before=api(port,TOOL_PATH,token)
     source=before.get("content")
     if (before.get("id")!="tethys_search" or before.get("write_access") is not True
-            or before.get("is_active") is not True or version(source) not in ("0.9.0","0.9.1","0.9.2")
+            or before.get("is_active") is not True or version(source) is None
             or surface(source)!=FUNCTIONS):
         raise ValueError("existing_tool_preflight")
     if not isinstance(before.get("access_grants"),list) or not isinstance(before.get("meta"),dict):
@@ -99,13 +100,14 @@ def update(port,token,content,api=request,backup=None):
             or not grants_equal(after.get("access_grants"),before["access_grants"])
             or not equivalent(after.get("content"),content) or names!=FUNCTIONS):
         raise ValueError("registry_verification_failed_review_tool_history")
-    return {"status":"owui_tool_updated","version":"0.9.2","registered_functions":len(names),
-            "source_sha256":hashlib.sha256(content.encode()).hexdigest(),"access_grants_preserved":True,
+    return {"status":"owui_tool_updated","version":version(content),"registered_functions":len(names),
+            "source_sha256":hashlib.sha256(after["content"].encode()).hexdigest(),"access_grants_preserved":True,
             "live_chat_test":"pending"}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=3000)
+    parser.add_argument("--sync-community",action="store_true",help="also rotate Community pin (brief WebUI recreation)")
     args=parser.parse_args()
     if not 1<=args.port<=65535:
         parser.error("invalid loopback port")
@@ -113,6 +115,14 @@ def main():
         # Fail before prompting for credentials if the expected app is absent.
         if request(args.port,"/api/version").get("version")!="0.14.0":
             raise ValueError("unsupported_webui_version")
+        # Do not silently strand ordinary users on a local Community deployment.
+        from sync_owui_community_hash import SOCKET, ID_KEY, inspect, env_map, preflight, sync
+        if args.sync_community or Path(SOCKET).is_socket():
+            info=inspect("open-webui")
+            if env_map(info["Config"]["Env"]).get(ID_KEY)=="tethys_search" or args.sync_community:
+                if not args.sync_community:
+                    raise ValueError("community_requires_sync_flag")
+                preflight(info)
         token=getpass.getpass("Open WebUI token (Enter to sign in as admin): ")
         if not token:
             email=input("Open WebUI admin email: ")
@@ -123,11 +133,14 @@ def main():
             if not isinstance(token,str) or not token:
                 raise ValueError("authentication_failed")
         content,_=build()
-        print(json.dumps(update(args.port,token,content,backup=backup_tool),sort_keys=True))
-    except (ValueError,TypeError,AttributeError,KeyError,StopIteration,SyntaxError,OSError) as exc:
+        result=update(args.port,token,content,backup=backup_tool)
+        if args.sync_community:
+            result["community"]=sync(content,args.port)
+        print(json.dumps(result,sort_keys=True))
+    except (ValueError,TypeError,AttributeError,KeyError,StopIteration,SyntaxError,OSError,RuntimeError) as exc:
         # No auth payloads, private URLs, source code, or response bodies.
         msg=str(exc)
-        code=msg if isinstance(exc,ValueError) and re.fullmatch(r"[a-z_]{1,80}",msg) else type(exc).__name__
+        code=msg if isinstance(exc,(ValueError,RuntimeError)) and re.fullmatch(r"[a-z_]{1,80}",msg) else type(exc).__name__
         print(json.dumps({"status":"owui_tool_update_not_verified","error":code}))
         return 1
     return 0
