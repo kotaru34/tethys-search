@@ -20,6 +20,7 @@ from .visual_normalize import MODES
 
 ROOT=Path("/opt/tethys-search-evidence")
 OPERATOR=ROOT/"scripts/c006_c007.py"
+RECOVERY=ROOT/"scripts/backend_idle.py"
 FAULT=Path("/run/tethys-c008-backend-fault")
 REVISION=re.compile(r"[0-9a-f]{40}\Z")
 DEADLINE=330
@@ -140,6 +141,21 @@ class OperatorBackend:
     def finish(self):
         self.fault.unlink()
 
+    def recover_idle(self):
+        # Automatic recovery is limited to a demonstrably idle worker.
+        # The existing nft/namespace checks still run before any real job.
+        try:
+            trusted(RECOVERY)
+            probe=sp.run(["/usr/bin/python3","-I","-B",str(RECOVERY)],
+                         env=ENV,cwd="/",timeout=30,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+            if probe.returncode!=0:
+                return False
+            self.fault.unlink(missing_ok=True)
+            self.failed=False
+            return True
+        except (OSError,ValueError,sp.SubprocessError):
+            return False
+
     def check_revision(self):
         if os.geteuid()!=0:
             raise ValueError("backend_uid_denied")
@@ -162,12 +178,12 @@ class OperatorBackend:
             validate_backend(row,profile_search=self.profile_search,profile_fetch=self.profile_fetch,profile_visual=self.profile_visual)
         except (ValueError,TypeError,KeyError):
             return {"status":"invalid_request","error":"backend_request_denied"}
-        if self.failed or os.path.lexists(self.fault):
-            return self.fault_reply()
         try:
             self.check_revision()
         except (ValueError,OSError,sp.SubprocessError):
             return {"status":"unavailable","error":"backend_revision_denied"}
+        if (self.failed or os.path.lexists(self.fault)) and not self.recover_idle():
+            return self.fault_reply()
         # Trusted, revision-pinned operator already bounds worker replies.
         # communicate() captures only that bounded output, not raw network bodies.
         process=None

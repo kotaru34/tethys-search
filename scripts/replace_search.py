@@ -84,6 +84,7 @@ def config_for(revision,c,old):
     return {LOCAL:local_bytes,LM:encode(lm),RM:encode(rm),NGINX:ingress}
 def replacement():
     revision=git(SOURCE,"rev-parse","HEAD")
+    origin=git(SOURCE,"remote","get-url","origin")
     if git(SOURCE,"status","--porcelain","--untracked-files=all"):
         raise RuntimeError("Run from a fresh clean clone")
     if git(BASE,"rev-parse","HEAD") not in C005_REVISIONS:
@@ -116,6 +117,7 @@ def replacement():
             stage.append(target)
             cmd("git","clone","--quiet","--no-local","--no-hardlinks",SOURCE,target)
             git(target,"checkout","--detach",revision)
+            git(target,"remote","set-url","origin",origin)
             os.chmod(target,0o755)
             for d,dirs,files in os.walk(target):
                 os.chmod(d,0o755)
