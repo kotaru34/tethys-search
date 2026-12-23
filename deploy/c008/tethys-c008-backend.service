@@ -6,7 +6,7 @@ Type=exec
 User=root
 Group=root
 WorkingDirectory=/
-Environment=PYTHONPATH=/opt/tethys-search-evidence/src
+Environment=PYTHONPATH=/opt/tethys-search/src
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/bin/python3 -B -m tethys_evidence.gateway_service backend
 UMask=0077

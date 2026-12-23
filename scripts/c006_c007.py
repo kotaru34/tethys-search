@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""C006/C007 operator candidate: separate checkout; reuse accepted C005, never mutate it.
-Root-only stdin protocol. No public API, no new firewall tables or persistent payloads.
-Run from a reviewed root-owned /opt/tethys-search-evidence checkout.
-"""
+"""Root-only search operator in the unified production checkout."""
 import base64
 import contextlib
 import hashlib
@@ -16,10 +13,7 @@ import subprocess as sp
 import sys
 import urllib.parse
 
-ROOT=Path("/opt/tethys-search-evidence")
-C005_ROOT=Path("/opt/tethys-search")
-C005_REV="2033cf64f69c7539de44d2ae2ffe95d45263629e"
-C005_FETCH_REV="22a2722297d217e359d5c0bf0f396f83f0558fe7"
+ROOT=Path("/opt/tethys-search")
 C005_LIB=Path("/usr/local/lib/tethys-search-c005")
 MAX_IN=12*1024*1024
 MAX_REPLY=6*1024*1024
@@ -29,9 +23,6 @@ def require(ok,code):
     if not ok:
         raise RuntimeError(code)
 
-def git(root,*args):
-    return sp.check_output(["git","-C",str(root),*args],text=True,timeout=20).strip()
-
 def trusted(path,directory):
     s=path.lstat()
     require(s.st_uid==0 and not s.st_mode&0o022 and
@@ -40,41 +31,21 @@ def trusted(path,directory):
 def preflight():
     global c
     require(os.geteuid()==0 and Path(__file__).resolve()==ROOT/"scripts/c006_c007.py","operator_checkout_required")
-    for root in (ROOT,C005_ROOT):
-        for p in (root,root/".git",root/"scripts",root/"src"):
-            trusted(p,True)
-        require(not git(root,"status","--porcelain","--untracked-files=all"),"checkout_dirty")
-    installed_pin=git(C005_ROOT,"rev-parse","HEAD")
-    require(installed_pin in (C005_REV,C005_FETCH_REV),"c005_checkout_revision")
-    try:
-        git(ROOT,"cat-file","-e",C005_REV+"^{commit}")
-    except sp.SubprocessError:
-        raise RuntimeError("c005_object_missing") from None
-    require(git(ROOT,"diff","--name-only",C005_REV,C005_FETCH_REV)=="scripts/c005.py","c005_base_changed")
-    require(not git(ROOT,"diff","--name-only",C005_FETCH_REV,"HEAD","--","src/tethys_search","deploy/fetch","scripts/c005.py","scripts/c002.py","scripts/c004_config.py","scripts/c004_runtime.py"),"c005_base_changed")
-    # Check actual paths used by the workers, not merely Git's tracked state.
-    for p in (ROOT/"src/tethys_evidence",):
+    for p in (ROOT,ROOT/".git",ROOT/"scripts",ROOT/"src"):
         trusted(p,True)
-        for f in p.iterdir():
-            if f.name=="__pycache__":
-                continue
+    for p in (ROOT/"src/tethys_evidence",ROOT/"src/tethys_quality"):
+        trusted(p,True)
+        for f in p.glob("*.py"):
             trusted(f,False)
-            require(f.suffix==".py" and not f.is_symlink(),"unexpected_candidate_file")
-    # The accepted operator module imports its own dependencies; avoid candidate shadowing.
-    sys.path.insert(0,str(C005_ROOT/"scripts"))
+    sys.path.insert(0,str(ROOT/"scripts"))
+    sys.path.insert(0,str(ROOT/"src"))
     import c005
     c=c005
-    if str(ROOT/"src") not in sys.path:
-        sys.path.append(str(ROOT/"src"))
-    manifest=c.installed()
-    receipt=c.read_json(c.RECEIPT)
-    require(receipt.get("status")=="local_fetch_ready_external_gates_pending" and
-            receipt.get("revision")==manifest["revision"] and receipt.get("acceptance_revision")==installed_pin,
-            "c005_receipt_not_accepted")
+    c.accepted_runtime(c.installed())
     c.c004_state()
 
 def unit(unit,props,python,module,row,timeout):
-    env=str(C005_LIB/"src")+":"+str(ROOT/"src")
+    env=str(ROOT/"src")
     args=["systemd-run","--quiet","--collect","--wait","--pipe","--service-type=exec",
           "--unit="+unit,"--setenv=PYTHONPATH="+env,"--setenv=PYTHONDONTWRITEBYTECODE=1",
           "--setenv=PYTHONUNBUFFERED=1","--setenv=LANG=C.UTF-8"]
@@ -416,7 +387,7 @@ def run_locked(row):
                         from tethys_quality.profile_fetch import execute_fetch
                         def fetch_document(role,url):
                             return execute_fetch(c,{"operation":"profile_fetch_live","profile":role,"url":url,"mode":"documentation","max_chars":16000},admission)
-                        can_fetch=(requested in admission.get("fetch_profiles",[]) and git(C005_ROOT,"rev-parse","HEAD")==C005_FETCH_REV)
+                        can_fetch=requested in admission.get("fetch_profiles",[])
                         result=execute_lookup(dict(row,operation="quick_lookup"),guarded,admitted=tuple(admission["profiles"]),fetch_document=fetch_document if can_fetch else None)
                     else:
                         result=execute(dict(row,operation="search"),guarded,admitted=tuple(admission["profiles"]))
@@ -428,10 +399,7 @@ def run_locked(row):
                 from tethys_quality.profile_fetch import execute_fetch
                 from tethys_evidence.gateway_service import load_config
                 admission=load_config().get("profile_search",{})
-                if git(C005_ROOT,"rev-parse","HEAD")!=C005_FETCH_REV:
-                    result={"status":"blocked","profile":row.get("profile"),"error":"profile_fetch_not_admitted"}
-                else:
-                    result=execute_fetch(c,row,admission)
+                result=execute_fetch(c,row,admission)
             elif op=="fetch_live":
                 require(set(row)=={"operation","profile","url","mode","max_chars"} and row["profile"]=="standard","invalid_request")
                 result=c.job_run({k:v for k,v in row.items() if k!="operation"})

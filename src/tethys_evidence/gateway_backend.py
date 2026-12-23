@@ -18,7 +18,7 @@ from .gateway_wire import MAX_REPLY
 from .attachments import MAX_INPUT
 from .visual_normalize import MODES
 
-ROOT=Path("/opt/tethys-search-evidence")
+ROOT=Path("/opt/tethys-search")
 OPERATOR=ROOT/"scripts/c006_c007.py"
 RECOVERY=ROOT/"scripts/backend_idle.py"
 FAULT=Path("/run/tethys-c008-backend-fault")

@@ -8,7 +8,7 @@ Type=exec
 User=tethys-c008-gateway
 Group=tethys-c008-gateway
 WorkingDirectory=/
-Environment=PYTHONPATH=/opt/tethys-search-evidence/src
+Environment=PYTHONPATH=/opt/tethys-search/src
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/bin/python3 -B -m tethys_evidence.gateway_service gateway
 UMask=0077

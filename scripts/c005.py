@@ -233,34 +233,40 @@ def install():
         return None
 
 def installed():
+    """Validate the installed dependencies and live production source.
+
+    The historical manifest identifies the installed venv/filter snapshot,
+    not the Git revision of each new application deployment.
+    """
+    base.check_target()
     owner=read_json(STATE/"owner.json")
     manifest=read_json(STATE/"manifest.json")
-    current=base.check_target()
-    installed_rev=manifest.get("revision")
-    require(owner.get("checkpoint")=="C005" and owner.get("revision")==installed_rev,
-            "installed C005 revision differs")
-    if installed_rev!=current:
-        require(installed_rev in (C005_INITIAL_REV,C005_RETRIEVAL_REV),"unrecognized C005 runtime revision")
-        changed=out("git","-C",str(ROOT),"diff","--name-only",installed_rev,current).splitlines()
-        require(changed==["scripts/c005.py"],"C005 compatibility requires operator-only change")
+    require(owner.get("checkpoint")=="C005" and owner.get("revision")==manifest.get("revision"),
+            "installed C005 ownership differs")
     trusted(LIB,True)
-    trusted(LIB/"src/tethys_search",True)
-    for name,digest in manifest["files"].items():
-        require(name.endswith(".py") and Path(name).name==name,"invalid manifest path")
-        p=LIB/"src/tethys_search"/name
-        trusted(p)
-        require(hashlib.sha256(p.read_bytes()).hexdigest()==digest,"installed C005 code differs")
-    require(set(manifest["files"])=={p.name for p in (LIB/"src/tethys_search").glob("*.py")},"unexpected installed module")
+    trusted(LIB/"filter-domains.json")
+    require((LIB/"venv/bin/python").is_file(),"C005 Python runtime missing")
     source=ROOT/"src/tethys_search"
-    require(set(manifest["files"])=={p.name for p in source.glob("*.py")},"checkout module inventory differs")
-    for name,digest in manifest["files"].items():
-        require(hashlib.sha256((source/name).read_bytes()).hexdigest()==digest,"checkout runtime differs")
+    trusted(ROOT/"src",True)
+    trusted(source,True)
+    for path in source.glob("*.py"):
+        trusted(path)
     require(hashlib.sha256((LIB/"filter-domains.json").read_bytes()).hexdigest()==manifest["snapshot_sha256"],
             "filter snapshot changed")
     require(hashlib.sha256((ROOT/"deploy/fetch/requirements.lock").read_bytes()).hexdigest()==manifest["lock_sha256"],
-            "dependency lock changed")
+            "dependency lock changed; refresh the installed venv before deploying")
     account_state()
     return manifest
+
+def accepted_runtime(manifest):
+    # The receipt refers to the provisioned network/runtime, not the live
+    # application's commit. The profile configuration and namespace checks
+    # still decide which requests may actually use isolated routes.
+    report=read_json(RECEIPT)
+    require(report.get("revision")==manifest["revision"] and
+            report.get("status")=="local_fetch_ready_external_gates_pending",
+            "C005 runtime not provisioned")
+    return report
 
 def unit_names(role):
     return ("tethys-c005-broker-"+role+".service","tethys-c005-job-"+role+".service")
@@ -304,7 +310,7 @@ def stop_unit(unit):
 
 def unit_args(unit,properties):
     args=["systemd-run","--quiet","--collect","--unit="+unit,"--service-type=exec",
-          "--setenv=PYTHONPATH="+str(LIB/"src"),"--setenv=PYTHONDONTWRITEBYTECODE=1",
+          "--setenv=PYTHONPATH="+str(ROOT/"src"),"--setenv=PYTHONDONTWRITEBYTECODE=1",
           "--setenv=PYTHONUNBUFFERED=1","--setenv=LANG=C.UTF-8"]
     return args+["--property="+x for x in properties]
 
@@ -564,10 +570,7 @@ def retry():
 
 def fetch():
     manifest=installed()
-    report=read_json(RECEIPT)
-    require(report.get("revision")==manifest["revision"] and report.get("acceptance_revision")==base.check_target(),
-            "C005 acceptance revision differs")
-    require(report.get("status")=="local_fetch_ready_external_gates_pending","C005 smoke not accepted")
+    report=accepted_runtime(manifest)
     raw=sys.stdin.buffer.read(16385)
     require(len(raw)<=16384,"request exceeds limit")
     row=json.loads(raw)
@@ -580,10 +583,7 @@ def fetch():
 def verify():
     manifest=installed()
     c004_state()
-    report=read_json(RECEIPT)
-    require(report.get("revision")==manifest["revision"] and report.get("acceptance_revision")==base.check_target(),
-            "C005 acceptance revision differs")
-    require(report.get("status")=="local_fetch_ready_external_gates_pending","C005 smoke not accepted")
+    report=accepted_runtime(manifest)
     require(not guard_exists() and all(not unit_active(u) for r in PROFILES for u in unit_names(r)),"C005 stale runtime")
     print(json.dumps(report,sort_keys=True),flush=True)
     return 0

@@ -24,15 +24,20 @@ The VM is Debian 13 on Proxmox, approximately 4 vCPU, 6 GiB RAM and 24 GB disk. 
 | `scripts/replace_search.py` | Clean replacement for an existing Search VM |
 | `tests/` | Optional focused regression tests; legacy stage tests are historical |
 
-## Replace the installed gateway and family UI
+## Deployment
 
-Run on the Search VM from a fresh full clone of the chosen revision as root:
+- `/opt/tethys-search`: the single root-owned production checkout (SearXNG compose, fetch workers, backend, HTTP bridges and family UI).
+- `/opt/tethys-search-dev`: Yuki's development checkout. Existing development changes are preserved. Work here, not in production.
+
+On the existing Search VM, run from a fresh root-owned clone of the desired revision:
+
 ```sh
 sudo python3 -B scripts/replace_search.py
 ```
-The script force-recreates the Standard SearXNG core from its pinned upstream image and Git-generated settings (discarding local template/CSS patches), replaces the evidence/transport checkouts and the existing candidate checkout (/opt/tethys-search-q, if present), not an incremental migration. Use the clean candidate checkout for future autonomous development; the foundational C005 checkout is a runtime dependency, not the development workspace. It keeps C005, the existing SearXNG cache volume, credentials, worker routing, units and secrets; backs up the old core configuration and existing trees/changed configuration under /var/lib/tethys-search/replace-*; checks the local worker state and nginx syntax; restarts the existing sockets. No upstream provider probes. A rollback restores the old configuration and recreates the pinned core, not the old container writable layer. It renews the local profile binding from the actual isolated runtime. A stale broker marker is archived during replacement only if the existing workers and network guard are idle. Between deployments, the broker also automatically recovers from a retained marker on the next request when local worker/namespace state proves idle; otherwise it returns the retained fault reason. Do not remove live network guards to force recovery. The retained backup and Git history are the recovery points.
 
-This is for an already provisioned VM with the existing C005/C008 layout, not a bare-VM installer. The foundational checkout remains pinned for compatibility. Old stage-specific migration scripts are retained as historical code, not required steps. The Open WebUI client has to be updated separately when its generated tool source changes.
+The script consolidates legacy checkouts, updates systemd/nginx paths, renews local runtime binding and restarts the four API sockets. Existing containers, network namespaces, accounts, credentials, Python dependencies and search settings remain. No upstream provider tests are run. Backups and rollback are under `/var/lib/tethys-search/replace-*`. Use `--reset-core` only when intentionally rebuilding the Standard SearXNG container and resetting settings.
+
+The installed C005 venv and filter data, and C004 supervisor in `/usr/local/lib`, are runtime dependencies, not separate Git checkouts. Fetch code runs directly from production; changes to the dependency lock require the matching venv refresh. Old migration scripts are historical. The Open WebUI client needs separate deployment only when its adapter changes.
 
 ## What remains
 

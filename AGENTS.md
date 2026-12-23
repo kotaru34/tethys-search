@@ -5,4 +5,4 @@ Personal metasearch for the family and Yuki. The owner defines priorities; Yuki 
 - Preserve the user's explicit Standard / Private (VPS) / Tor selection, including IPv4-only routing. Never silently reroute a private request to Standard. Keep credentials, private addresses and personal payloads out of public Git.
 - Keep the family UI native to SearXNG and the AI interface compact. No extra LLM, mandatory paid API or extra server by default.
 - Prefer readable errors over generic failures; preserve actual network/authentication protections and fix root causes rather than masking them.
-- Use README.md for architecture and deployment. Older commits retain the historical migrations and evidence; they are not instructions or prerequisites for new development.
+- Work in `/opt/tethys-search-dev`; `/opt/tethys-search` is production. Use README.md for the replacement command. Historical migrations are not prerequisites for new work.

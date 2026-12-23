@@ -58,7 +58,7 @@ def extend_config(current,expected,host):
     return current[:-len(BASE_TAIL)]+block+BASE_TAIL
 
 # Optional product extension: never changes the existing AI renderer.
-FAMILY_ROOT="/opt/tethys-search-transport/deploy/family-visual"
+FAMILY_ROOT="/opt/tethys-search/deploy/family-visual"
 FAMILY_ANCHOR="        location / {\n            proxy_pass http://127.0.0.1:8080;\n        }\n"
 OLD_PROXY_DENIAL="location ~ ^/(image_proxy|favicon_proxy|stats|metrics)(/|$)"
 PROXY_DENIAL="location ~ ^/(image|image_proxy|favicon_proxy|stats|metrics)(/|$)"
