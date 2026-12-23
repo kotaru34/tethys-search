@@ -24,6 +24,7 @@ from tethys_remote.ingress import integrated_family_config,remove_ai_rate_limits
 
 BASE=Path("/opt/tethys-search")
 TREES=[Path("/opt/tethys-search-evidence"),Path("/opt/tethys-search-transport")]
+WORKTREE=Path("/opt/tethys-search-q")
 LOCAL=Path("/etc/tethys-c008/local.json")
 LM=LOCAL.with_name("installed.json")
 RM=Path("/etc/tethys-c008-remote/installed.json")
@@ -96,7 +97,8 @@ def replacement():
     for ref in C005_REVISIONS:git(SOURCE,"cat-file","-e",ref+"^{commit}")
     metadata={p:trusted_file(p) for p in FILES}
     old={p:p.read_bytes() for p in FILES}
-    for path in TREES:
+    trees=TREES+([WORKTREE] if WORKTREE.exists() else [])
+    for path in trees:
         if not path.is_dir() or path.is_symlink():raise RuntimeError(f"Missing installed tree: {path}")
     sys.path.insert(0,str(BASE/"scripts"))
     import c005 as c
@@ -111,7 +113,7 @@ def replacement():
     stage=[];moved=[];stopped=False;started=False;fault_saved=False;changed=False
     try:
         # Prepare independent clean worktrees before stopping any service.
-        for path in TREES:
+        for path in trees:
             target=Path(tempfile.mkdtemp(prefix=".tethys-replace-",dir="/opt"))
             target.rmdir()
             stage.append(target)
@@ -140,7 +142,7 @@ def replacement():
             if FAULT.exists():
                 shutil.copy2(FAULT,backup/"backend-fault")
                 FAULT.unlink();fault_saved=True
-            for path,target in zip(TREES,stage):
+            for path,target in zip(trees,stage):
                 saved=backup/path.name
                 # /var may be on another filesystem; move supports both.
                 shutil.move(str(path),str(saved));moved.append((path,saved))
