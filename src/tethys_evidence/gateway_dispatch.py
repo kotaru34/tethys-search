@@ -126,7 +126,7 @@ def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
         out["error"]=result["error"]
     if status=="rate_limited" and result.get("error")=="c005_busy":
         out["error"]="c005_busy"
-    if result.get("fault_reason") in ("operator_failed","c005_object_missing","worker_runtime_failed","upload_process_remains_guard_retained","stale_guard_review","standard_core_changed","network_preflight"):
+    if result.get("fault_reason") in ("operator_failed","c005_object_missing","worker_runtime_failed","upload_process_remains_guard_retained","stale_guard_review","standard_core_changed","network_preflight","profile_upload_cleanup_failed","visual_namespace_mismatch","stale_profile_job","profile_uid_busy","operator_protocol","operator_timeout","operator_io","fault_marker_busy","operator_inflight_or_review_required"):
         out["fault_reason"]=result["fault_reason"]
     if op in ("fetch_live","profile_fetch_live") and result.get("error") in ("access_interstitial","no_extracted_text","profile_fetch_not_admitted","profile_runtime_unverified","invalid_url","invalid_onion","onion_requires_tor","destination_blocked","onion_boundary","http_status","runtime_profile_postflight"):
         out["error"]=result["error"]
@@ -254,6 +254,12 @@ class Gateway:
                 # a profile. No result or successful status can cross profiles.
                 if result.get("status") not in ("unavailable","rate_limited","invalid_request") or ("results" in result or "evidence" in result) or result.get("profile") is not None:
                     raise ValueError("backend_profile_mismatch")
+                code=result.get("error")
+                if code=="operator_review_required":
+                    reply=envelope(result["status"],profile,code)
+                    if isinstance(result.get("fault_reason"),str):
+                        reply["fault_reason"]=result["fault_reason"][:100]
+                    return reply
                 return envelope(result["status"],profile,"backend_"+result["status"])
             out=envelope(result["status"],profile)
             key="evidence" if lookup else "results"

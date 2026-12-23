@@ -31,7 +31,13 @@ VIDEO_SCOPES={"all":POOLS["video"],"youtube":("youtube",),"federated":("sepiasea
 class ProviderNotConfigured(ValueError):
     pass
 MAX_REPLY=4*1024*1024
-FIELDS={"operation","profile","query","category","language","max_results","max_chars","video_scope"}
+FIELDS={"operation","profile","query","category","language","max_results","max_chars","video_scope","engine"}
+# Optional explicit family engine selection within the installed profile pool.
+# Google CSE and Yandex text are not installed on these isolated workers.
+ENGINE_CHOICES={"standard":("bing","duckduckgo","brave","wikipedia"),
+                "image":("bing images","wikicommons.images"),
+                "video":("bing videos","youtube","sepiasearch"),
+                "news":("bing news",)}
 
 def error(profile,status,code):
     return {"profile":profile,"status":status,"error":code}
@@ -54,6 +60,11 @@ def compile_search(row):
     lang=language(row.get("language","auto"))
     query="repo:"+repo_name(q) if category=="git" and repo_name(q) else q
     pool=VIDEO_SCOPES[scope] if category=="video" else POOLS[category]
+    if "engine" in row:
+        engine=row["engine"]
+        if not isinstance(engine,str) or engine not in ENGINE_CHOICES.get(category,()) or "video_scope" in row:
+            raise ValueError("profile_engine_unavailable")
+        pool=(engine,)
     params={"q":query,"format":"json","language":lang,"engines":",".join(pool),"safesearch":"1"}
     return profile,category,q,limit,budget,params
 
@@ -190,6 +201,7 @@ def root_request(c,profile,params,*,connection=http.client.HTTPConnection,diagno
     if not isinstance(params,dict) or set(params)!={"q","format","language","engines","safesearch"}:
         raise ValueError("profile_transport_fields")
     allowed={",".join(x) for x in (*POOLS.values(),*VIDEO_SCOPES.values())}
+    allowed.update(e for pool in ENGINE_CHOICES.values() for e in pool)
     # Trusted local diagnostic only; not a model argument or extra provider.
     if diagnostic is True:
         allowed={"bing"}
@@ -200,7 +212,7 @@ def root_request(c,profile,params,*,connection=http.client.HTTPConnection,diagno
         raise ValueError("onion_requires_tor")
     # The expanded pools require the reviewed settings migration. Existing
     # pools remain compatible with the original sealed C004 inventory.
-    if requested.intersection(EXTRA_ENGINES):
+    if requested.intersection(EXTRA_ENGINES) or params["engines"] in ENGINE_CHOICES["standard"]:
         path=c.c4rt.STATE/profile/"settings/settings.yml"
         with path.open("rb") as stream:
             data=stream.read(65537)

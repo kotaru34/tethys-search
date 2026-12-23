@@ -23,6 +23,11 @@ OPERATOR=ROOT/"scripts/c006_c007.py"
 FAULT=Path("/run/tethys-c008-backend-fault")
 REVISION=re.compile(r"[0-9a-f]{40}\Z")
 DEADLINE=330
+FAULT_REASONS=frozenset(("operator_failed","c005_object_missing","worker_runtime_failed",
+    "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
+    "network_preflight","profile_upload_cleanup_failed","visual_namespace_mismatch",
+    "stale_profile_job","profile_uid_busy","operator_protocol","operator_timeout","operator_io",
+    "fault_marker_busy","operator_inflight_or_review_required"))
 ENV={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LANG":"C.UTF-8","HOME":"/root",
      "PYTHONDONTWRITEBYTECODE":"1"}
 
@@ -112,8 +117,26 @@ class OperatorBackend:
         fd=os.open(self.fault,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,"w") as f:
             f.write("operator_inflight_or_review_required\n")
-    def latch(self):
+    def latch(self,reason="operator_inflight_or_review_required"):
         self.failed=True
+        if reason not in FAULT_REASONS:
+            reason="operator_protocol"
+        # Persist only a known internal code, never queries, paths or traces.
+        try:
+            fd=os.open(self.fault,os.O_WRONLY|os.O_TRUNC|os.O_NOFOLLOW)
+            with os.fdopen(fd,"w") as f:
+                f.write(reason+"\n")
+        except OSError:
+            pass
+
+    def fault_reply(self):
+        try:
+            reason=self.fault.read_text()[:100].strip()
+        except OSError:
+            reason="operator_inflight_or_review_required"
+        if reason not in FAULT_REASONS:
+            reason="operator_inflight_or_review_required"
+        return {"status":"unavailable","error":"operator_review_required","fault_reason":reason}
     def finish(self):
         self.fault.unlink()
 
@@ -140,7 +163,7 @@ class OperatorBackend:
         except (ValueError,TypeError,KeyError):
             return {"status":"invalid_request","error":"backend_request_denied"}
         if self.failed or os.path.lexists(self.fault):
-            return {"status":"unavailable","error":"operator_review_required"}
+            return self.fault_reply()
         try:
             self.check_revision()
         except (ValueError,OSError,sp.SubprocessError):
@@ -151,8 +174,8 @@ class OperatorBackend:
         try:
             self.begin()
         except OSError:
-            self.latch()
-            return {"status":"unavailable","error":"operator_review_required"}
+            self.failed=True
+            return self.fault_reply()
         try:
             process=sp.Popen(["/usr/bin/python3","-I","-B",str(OPERATOR)],cwd="/",env=ENV,
                              stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL,start_new_session=True)
@@ -165,14 +188,14 @@ class OperatorBackend:
                 raise ValueError("operator_protocol")
             if result.get("error") in ("operator_failed","c005_object_missing","worker_runtime_failed","upload_process_remains_guard_retained",
                                        "stale_guard_review","standard_core_changed","network_preflight","profile_upload_cleanup_failed","visual_namespace_mismatch","stale_profile_job","profile_uid_busy"):
-                self.latch()
-                return {"status":"unavailable","error":"operator_review_required","fault_reason":result["error"]}
+                self.latch(result["error"])
+                return self.fault_reply()
             self.finish()
             return result
-        except (OSError,ValueError,TypeError,RecursionError,sp.SubprocessError):
+        except (OSError,ValueError,TypeError,RecursionError,sp.SubprocessError) as exc:
             # A killed operator may leave a transient systemd job/guard.
             # Do NOT clear guard or retry; require manual review before reuse.
-            self.latch()
+            self.latch("operator_timeout" if isinstance(exc,sp.TimeoutExpired) else "operator_io" if isinstance(exc,OSError) else "operator_protocol")
             if process is not None and process.poll() is None:
                 try:
                     os.killpg(process.pid,signal.SIGKILL)
@@ -182,4 +205,4 @@ class OperatorBackend:
                     process.communicate(timeout=5)
                 except (OSError,sp.SubprocessError):
                     pass
-            return {"status":"unavailable","error":"operator_review_required"}
+            return self.fault_reply()

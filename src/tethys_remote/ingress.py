@@ -142,3 +142,52 @@ def remove_ai_rate_limits(current):
     if "zone=ai_total" in current or "zone=ai_user" in current:
         raise ValueError("ai_rate_layout")
     return current
+
+
+def integrated_family_config(current):
+    """Add native SearXNG enhancement to an existing family TLS server.
+
+    Existing auth, ACL, consent sockets and core config stay intact. The
+    old reverse-image URI is only a backwards-compatible redirect.
+    """
+    import re
+    tag='# Tethys integrated search'
+    if tag in current:
+        return current
+    old='        location = /reverse-image {'
+    if current.count(old)!=1:
+        raise ValueError("family ingress must contain the existing reverse-image endpoint")
+    # Replace the single exact static page location (API sockets are separate).
+    pattern=r'        location = /reverse-image \{\n.*?^        \}\n'
+    replacement='        location = /reverse-image { return 302 /#image; }\n'
+    current,count=re.subn(pattern,lambda _:replacement,current,count=1,flags=re.S|re.M)
+    if count!=1:
+        raise ValueError("family visual location not found")
+    # Only family server, never the independent AI server. Sending uncompressed
+    # upstream HTML permits sub_filter; inherited proxy headers remain intact.
+    anchor='        limit_req zone=family_total burst=60 nodelay;\n        location'
+    if current.count(anchor)!=1:
+        raise ValueError("family ingress anchor not found")
+    current=current.replace(anchor,'        limit_req zone=family_total burst=60 nodelay;\n        proxy_set_header Accept-Encoding "";\n        location',1)
+    inject=(
+        '            sub_filter_once on;\n'
+        """            sub_filter "</head>" '<link rel="stylesheet" href="/tethys-search.css"><script defer src="/tethys-search.js"></script></head>';\n"""
+    )
+    # Both exact locations render the native home/search templates. Do not
+    # inject anything into JSON, images, other services or generic routes.
+    for path in ('/','/search'):
+        marker='        location = '+path+' {\n            limit_req zone=family_total burst=60 nodelay;'
+        if current.count(marker)!=1:
+            raise ValueError("native family location not found: "+path)
+        current=current.replace(marker,marker.replace('            limit_req',inject+'            limit_req',1),1)
+    assets=''
+    for uri,file,mime in (('/tethys-search.js','integrated.js','application/javascript'),
+                          ('/tethys-search.css','integrated.css','text/css')):
+        assets+=f"""        location = {uri} {{
+            alias {FAMILY_ROOT}/{file};
+            default_type {mime};
+            add_header Cache-Control "no-cache" always;
+            add_header X-Content-Type-Options nosniff always;
+        }}
+"""
+    return current.replace(replacement,'        '+tag+'\n'+assets+replacement,1)

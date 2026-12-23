@@ -1,6 +1,4 @@
-"""Trusted nginx family identity -> visual-only gateway envelope.
-No browser-supplied user id, role, profile, arbitrary operation or credentials.
-"""
+"""Authenticated family requests; never accept a browser-supplied identity."""
 import hashlib
 import re
 
@@ -21,8 +19,17 @@ def family_request(role,headers,row):
         raise ValueError("family_session")
     action=row["action"]
     req=row["request"]
-    if action not in ACTIONS[role] or not isinstance(req,dict) or req.get("profile")!="standard":
+    if action not in ACTIONS[role] or not isinstance(req,dict) or req.get("profile") not in ("standard","private","tor"):
         raise ValueError("family_role")
+    if role=="model" and req.get("operation")=="search":
+        # Standard text search is native SearXNG; only the isolated profiles
+        # use the existing authenticated gateway.
+        if req.get("profile") not in ("private","tor") or set(req)-{"operation","profile","query","category","engine","language","max_results"}:
+            raise ValueError("family_search_fields")
+        if not isinstance(req.get("query"),str):
+            raise ValueError("family_search_fields")
+        return {"action":action,"user":"family_"+hashlib.sha256(b"family-visual-v1:"+user).hexdigest(),
+                "chat":"browser_"+session,"request":req}
     if role=="model":
         if req.get("operation")!="reverse_image" or set(req)-{"operation","profile","attachment_id","url","mode","providers","consent_id","crop","hint","max_results"}:
             raise ValueError("family_visual_only")

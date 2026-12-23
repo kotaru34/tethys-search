@@ -1,64 +1,44 @@
 # Tethys Search
 
-**Current focus:** [C006 profile reverse-image acceptance](docs/c006-profile-visual.md) and [C009/C010 handoff](docs/c009-c010-acceptance.md). Live Search 5320c38d: Private/Tor search, document lookup, fetch, Yandex and IQDB accepted; Tor trace.moe returned HTTP 403. Native 0.8.0 release available; actual chat Tor fetch observed; onion search empty-result review pending. See CHECKPOINT.md for exact evidence.
+Self-hosted metasearch and web retrieval for a small family and Yuki (Tethys AI). It combines native SearXNG with deterministic retrieval tools, without another LLM or mandatory paid API.
 
-**Isolated C006/C007 quality candidate:** [quality batch](docs/c006-c007-quality-batch.md), [live C008 evidence](docs/acceptance/C008Product.md). Based directly on the deployed product pin 95de012; no later thumbnail changes. Native URL chat works after the 0.1.0→0.5.0 correction. Quality code deployed at ef8e35e per the operator receipt; see CHECKPOINT.md.
+## How it works
 
-**C003–C008 completion candidate:** [CSE diagnosis](docs/c003-cse-diagnostics.md), [public image URL](docs/c006-url-visual.md), [family visual page](docs/c006-family-visual.md), [coordinated migration](docs/c006-product-migration.md), [external C004 observation](docs/c004-external-observation.md), [bounded thumbnail candidate](docs/c003-thumbnail-candidate.md), [exact release gate](docs/product-release-gate.md). Based on accepted Q20; not deployed.
+- **Family:** native SearXNG Simple theme, with a camera in the search bar, image upload or HTTPS URL dialog, optional textual hint and crop, compact privacy/engine selection. Standard text search uses the native form and native results. Private/Tor text and image searches use the authenticated gateway and render inline; they never fall back to Standard. The old reverse-image page redirects home to the camera dialog.
+- **Network:** three explicit IPv4 profiles: Standard, Private via the dedicated VPS tunnel, Tor through Private. Existing isolated workers, firewall, TLS, Basic auth and SSRF controls remain. The family and AI clients have separate authentication; only family has a time quota.
+- **Yuki:** Open WebUI native Workspace Tool (seven compact operations in the simple adapter); shell toolkit is optional. Text, image/video discovery, quick lookup, webpage fetch with HTTP/Chromium extraction, PDF/OCR, reverse image retrieval. Selected chat attachments are passed by the trusted adapter, normalized, sent only to the chosen provider and cleaned up.
+- **Providers:** Standard native web engines include DuckDuckGo, Seznam, Yahoo and Google CSE; Google CSE can be unreliable. Private/Tor use their configured pools (e.g. Bing/DDG/Wikipedia). Reverse image uses Yandex CBIR, IQDB or trace.moe. Google Lens, Bing Visual and Yandex text are not enabled in the current production contract. No automatic external image loads in restricted result views.
 
-Self-hosted metasearch and web retrieval infrastructure for Tethys AI (Yuki) and a small trusted family group. One deployment, independent network profiles, compact algorithmic retrieval, and no additional LLM calls.
+The VM is Debian 13 on Proxmox, approximately 4 vCPU, 6 GiB RAM and 24 GB disk. SearXNG runs in containers, existing nginx/Caddy provide ingress, and Python socket-activated services handle AI/retrieval. No new daemon is required for the integrated family UI.
 
-**Status:** Q10 Standard production promoted and accepted at b1d4aed; browser text/image/video manually tested by operator. CSE, DDG, Seznam, Yahoo, image and video pools active; local/TLS C008, Web Fetch, Quick Lookup and PDF accepted. [C008OW native Open WebUI Tool](docs/c008-open-webui-native.md) is the primary Yuki integration; all three exact-pin CI workflows passed, actual Open WebUI container smoke and UI registration are pending. The historical C008Y shell setup is superseded. [Q11 candidate](docs/q11-research-candidate.md) passed its three exact-pin CI workflows but is not deployed. Private/Tor external acceptance, Lens and browser visual upload/privacy remain pending. See [CHECKPOINT.md](CHECKPOINT.md).
+## Where to work
 
-## Goals
+| Path | Purpose |
+| --- | --- |
+| `deploy/family-visual/` | Native UI assets; integrated.js and integrated.css |
+| `src/tethys_remote/` | HTTP bridge, client and ingress |
+| `src/tethys_evidence/` | Gateway, extraction, attachments, reverse image |
+| `src/tethys_quality/` | Search categories, ranking and profile routing |
+| `src/tethys_search/` | HTTP/Chromium fetch infrastructure |
+| `deploy/open-webui/` | Native and compact Workspace Tool adapters |
+| `scripts/replace_search.py` | Clean replacement for an existing Search VM |
+| `tests/` | Optional focused regression tests; legacy stage tests are historical |
 
-- SearXNG personal/family search: quality engines, explicit selection, domain ranking, deduplication, images/video/news, dark/black UI, browser integration, image proxy.
-- One model-facing tool: `search_web` with search, fetch, quick_lookup, pdf and reverse_image operations. Semantic categories, explicit profiles, bounded attachment ownership and consent; no provider credentials in model arguments.
-- HTTP-first fetch, algorithmic Markdown extraction, sandboxed Chromium fallback, default ad/tracker blocking.
-- Quick lookup: 1–3 sourced sentences, structured sources and extractive ranking, uncertainty, bounded TTL cache; no additional LLM or mandatory paid API.
-- Standard, private VPS, and Tor profiles, including onion search/fetch and experimental JS support; no cross-profile fallback.
-- Reproducible, bounded-resource, maintainable deployment with tests, backup/restore and documented handoff.
+## Replace the installed gateway and family UI
 
-## Deployment baseline
-
-One Debian 13 amd64 QEMU/KVM VM on Proxmox VE; 4 vCPU (host), **6 GiB RAM, 24 GB disk**, two VirtIO NICs, Docker Compose, QEMU guest agent. Host placement: operator-selected Proxmox laptop. Guest resource allocation and standard connectivity verified; host-level capacity, backup and power checks remain operator-owned. Existing Caddy reverse proxy and optional external PostgreSQL are reused; no new Caddy or PostgreSQL instance.
-
-Family users share the standard UI with access control; AI API is independently authorized. All outbound work is bound to the selected profile. Tor rides the private transport. IPv6 is unsupported and rejected by design. See [C004 runbook](docs/c004-ipv4-profiles.md). Identical images and source are shared, isolated runtime state is not.
-
-## Repository layout (planned)
-
-```text
-README.md
-CHECKPOINT.md
-AGENTS.md
-docs/
-  architecture.md
-  roadmap.md
-  tool-contracts.md
-  research.md
-deploy/                 # Compose, pinned images, example config
-  searxng/
-  network/              # namespaces, firewall, DNS, Tor
-  caddy/                # snippets for existing proxy only
-src/tethys_search/
-  gateway/              # MCP + HTTP, policy and routing
-  search/               # engine groups and result normalization
-  reverse_image/        # real image-input retrieval
-  fetch/                # SSRF-safe HTTP and rendering
-  lookup/               # deterministic extractive lookup
-  policy/               # profile binding, limits, authorization
-tests/                  # unit, integration, privacy and resource tests
-scripts/                # preflight, deploy, backup, smoke tests
+Run on the Search VM from a fresh full clone of the chosen revision as root:
+```sh
+sudo python3 -B scripts/replace_search.py
 ```
+The script replaces the evidence/transport checkouts, not an incremental migration. It keeps C005 and SearXNG node configuration, credentials, worker routing, units and secrets; backs up existing trees/changed configuration under /var/lib/tethys-search/replace-*; checks the local worker state and nginx syntax; restarts the existing sockets. No upstream provider probes. It renews the local profile binding from the actual isolated runtime. A stale broker marker is archived only if the existing workers and network guard are idle. Do not remove live network guards to force recovery. The retained backup and Git history are the recovery points.
 
-Directories for runtime code are intentionally not scaffolded until the corresponding stage. Documentation describes intended interfaces, not existing services.
+This is for an already provisioned VM with the existing C005/C008 layout, not a bare-VM installer. The foundational checkout remains pinned for compatibility. Old stage-specific migration scripts are retained as historical code, not required steps. The Open WebUI client has to be updated separately when its generated tool source changes.
 
-## Operator workflow
+## What remains
 
-Prepare and review changes in Git, then run one revision-pinned operator command for each live checkpoint. The command applies the stage, runs acceptance gates and writes a root-owned sanitized receipt. The agent independently verifies via scoped read-only Sentinel; no standing agent sudo or Docker group membership. See [C002 runbook](deploy/searxng/README.md).
+- Improve Google/CSE reliability, reverse-image provider coverage (especially Google Lens), onion discovery and video/market relevance; investigate current failures with real requests as needed.
+- Improve UI using family feedback. Restricted results are compact inline references; full native image-grid/pagination parity is not yet implemented. Standard engine choices depend on installed providers; Yandex is a visual provider, not an installed text engine.
+- Consider a simpler replacement of the legacy C005 orchestration and reduce runtime friction, while preserving profile isolation and actual protection against unsafe local-network fetches.
+- Previously requested but not implemented: automatic Google CAPTCHA solving and a fingerprint-spoofing browser. Those requests were declined by the previous assistant; no such integration is present. Provider refusals and unavailable engines are reported, not silently bypassed. Mandatory operator stages and extensive checkpoint documentation were deliberately removed.
 
-## Engineering rules
-
-No upstream core fork unless unavoidable. No credentials, private host addresses, private queries, raw attachments, logs, or operational topology in this public repository. Live configuration belongs outside Git; use sanitized examples. Verify upstream configuration against pinned versions. Never claim a privacy guarantee or deployment success without acceptance evidence. See [roadmap](docs/roadmap.md) and [tool contracts](docs/tool-contracts.md).
-
-License selection is pending; upstream components retain their own licenses.
+This repository's current revision describes code, not a claim that the latest build has been deployed or verified against every live provider. Use the actual VM and appropriate logs to diagnose it.

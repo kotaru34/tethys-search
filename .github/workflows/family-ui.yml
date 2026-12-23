@@ -1,0 +1,23 @@
+name: Family UI
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/family-visual/integrated.*'
+      - 'tests/browser/test_integrated_family.cjs'
+      - '.github/workflows/family-ui.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.58.2
+      - run: npx playwright install chromium
+      - run: node tests/browser/test_integrated_family.cjs

@@ -20,6 +20,7 @@ _SIMPLE_ERRORS = {
     "invalid_visual_mode": "Choose a supported image search kind.",
     "explicit_visual_consent_required": "Image search requires authorization to submit the image.",
     "tool_unavailable": "Search service unavailable; do not repeat the same call immediately.",
+    "operator_review_required": "Search backend has a retained worker fault. The fault_reason field identifies the cause when known.",
     "backend_busy": "Search backend is handling another operation; use existing evidence rather than repeatedly retrying.",
 }
 
@@ -61,6 +62,8 @@ def _simple_result(raw, operation, profile):
         out["error"] = code
         if code in _SIMPLE_ERRORS:
             out["message"] = _SIMPLE_ERRORS[code]
+    if isinstance(row.get("fault_reason"),str):
+        out["fault_reason"]=row["fault_reason"][:100]
     if type(row.get("attachment_count")) is int:
         out["attachment_count"] = row["attachment_count"]
     if isinstance(row.get("attachments"),list):

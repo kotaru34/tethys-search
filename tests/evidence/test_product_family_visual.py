@@ -1,6 +1,6 @@
 import unittest
 from tethys_remote.family_visual import family_request,FAMILY_HEADER
-from tethys_remote.ingress import extend_config,family_visual_config,FAMILY_ANCHOR
+from tethys_remote.ingress import extend_config,family_visual_config,FAMILY_ANCHOR, integrated_family_config, remove_ai_rate_limits
 from tethys_quality.policy import family_visual_settings,installed_video_pool,installed_extended_pool
 import sys
 from pathlib import Path
@@ -16,7 +16,7 @@ class BrowserVisualTests(unittest.TestCase):
         self.assertNotEqual(a["user"],b["user"])
         self.assertEqual(a["chat"],"browser_"+"a"*32)
         for headers,bad in (({},row),({FAMILY_HEADER:b"family1"},row|{"user":"forged"}),
-             ({FAMILY_HEADER:b"family1"},row|{"request":REQ|{"profile":"tor"}}),
+             ({FAMILY_HEADER:b"family1"},row|{"request":REQ|{"profile":"invalid"}}),
              ({FAMILY_HEADER:b"family1"},row|{"action":"execute"})):
             with self.assertRaises(ValueError):
                 family_request("consent",headers,bad)
@@ -42,3 +42,18 @@ class BrowserVisualTests(unittest.TestCase):
         cfg["brand"]["custom"]["links"]["Unreviewed"]="https://example.org/"
         with self.assertRaises(ValueError):
             installed_video_pool(cfg)
+
+    def test_integrated_family(self):
+        base=c003_config.nginx_config("10.0.0.10","10.0.0.11","family.example.org","10.0.0.12")
+        old=extend_config(base,base,"10.0.0.10")
+        old=remove_ai_rate_limits(family_visual_config(old,old,"family.example.org"))
+        new=integrated_family_config(old)
+        self.assertEqual(new.count('sub_filter "</head>"'),2)
+        self.assertEqual(new.split("listen 127.0.0.1:18444 ssl;")[1],old.split("listen 127.0.0.1:18444 ssl;")[1])
+        self.assertEqual(integrated_family_config(new),new)
+        for profile in ("private","tor"):
+            request={"operation":"search","profile":profile,"category":"standard","query":"test","engine":"bing"}
+            result=family_request("model",{FAMILY_HEADER:b"family1"},{"action":"execute","session":"a"*32,"request":request})
+            self.assertEqual(result["request"],request)
+            request=REQ|{"profile":profile}
+            self.assertEqual(family_request("consent",{FAMILY_HEADER:b"family1"},{"action":"url_grant","session":"a"*32,"request":request})["request"],request)
