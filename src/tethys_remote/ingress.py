@@ -71,6 +71,13 @@ def family_visual_config(current,expected,family):
         raise ValueError("family_config_drift")
     if not isinstance(family,str) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?",family) or "." not in family or f"server_name {family};" not in current:
         raise ValueError("family_hostname")
+    blocks=family_blocks(family)
+    return current.replace(OLD_PROXY_DENIAL,PROXY_DENIAL,1).replace(FAMILY_ANCHOR,"".join(blocks)+FAMILY_ANCHOR,1)
+
+
+
+def family_blocks(family):
+    from .family_visual import FAMILY_PATHS
     headers="""            add_header Cache-Control "no-store" always;
             add_header Referrer-Policy "no-referrer" always;
             add_header X-Content-Type-Options "nosniff" always;
@@ -117,8 +124,7 @@ def family_visual_config(current,expected,family):
             proxy_pass http://unix:{RUN}/{role}.sock:;
 {headers}        }}
 """)
-    return current.replace(OLD_PROXY_DENIAL,PROXY_DENIAL,1).replace(FAMILY_ANCHOR,"".join(blocks)+FAMILY_ANCHOR,1)
-
+    return blocks
 
 def remove_ai_rate_limits(current):
     """Transform only the exact, separately verified accepted ingress.
@@ -145,49 +151,75 @@ def remove_ai_rate_limits(current):
 
 
 def integrated_family_config(current):
-    """Add native SearXNG enhancement to an existing family TLS server.
+    """Integrate native search into the existing authenticated family server.
 
-    Existing auth, ACL, consent sockets and core config stay intact. The
-    old reverse-image URI is only a backwards-compatible redirect.
+    Install the visual API on pre-visual installations as well as installations
+    that already have it. Preserve the independent AI server and family ACL.
     """
     import re
+    from .family_visual import FAMILY_PATHS
     tag='# Tethys integrated search'
     if tag in current:
         return current
-    old='        location = /reverse-image {'
-    if current.count(old)!=1:
-        raise ValueError("family ingress must contain the existing reverse-image endpoint")
-    # Replace the single exact static page location (API sockets are separate).
-    pattern=r'        location = /reverse-image \{\n.*?^        \}\n'
-    replacement='        location = /reverse-image { return 302 /#image; }\n'
-    current,count=re.subn(pattern,lambda _:replacement,current,count=1,flags=re.S|re.M)
-    if count!=1:
-        raise ValueError("family visual location not found")
-    # Only family server, never the independent AI server. Sending uncompressed
-    # upstream HTML permits sub_filter; inherited proxy headers remain intact.
-    anchor='        limit_req zone=family_total burst=60 nodelay;\n        location'
-    if current.count(anchor)!=1:
-        raise ValueError("family ingress anchor not found")
-    current=current.replace(anchor,'        limit_req zone=family_total burst=60 nodelay;\n        proxy_set_header Accept-Encoding "";\n        location',1)
+
+    # Locate the actual family TLS server by its existing authentication and
+    # native SearXNG proxy, rather than assuming a previous migration ran.
+    servers=list(re.finditer(r"(?ms)^    server \{\n.*?^    \}\n",current))
+    candidates=[m for m in servers if 'auth_basic "Tethys family";' in m.group() and FAMILY_ANCHOR in m.group()]
+    if len(candidates)!=1:
+        raise ValueError("authenticated family SearXNG server not found")
+    match=candidates[0]
+    family_server=match.group()
+    hosts=re.findall(r"(?m)^        server_name ([a-z0-9][a-z0-9.-]*);$",family_server)
+    if len(hosts)!=1 or "." not in hosts[0]:
+        raise ValueError("family hostname not found")
+    family=hosts[0]
+
+    def has_location(uri):
+        return re.search(r"(?m)^        location = "+re.escape(uri)+r" \{",family_server) is not None
+
+    # Add each absent visual API independently. Both use the existing family
+    # TLS identity and auth, exact Origin check, and role-specific Unix socket.
+    additions=[]
+    for uri in FAMILY_PATHS.values():
+        if not has_location(uri):
+            additions.append(next(b for b in family_blocks(family) if b.startswith("        location = "+uri+" {")))
+    redirect="        location = /reverse-image { return 302 /#image; }\n"
+    if has_location("/reverse-image"):
+        old_page=r"(?ms)^        location = /reverse-image \{(?:[^\n]*\}\n|\n.*?^        \}\n)"
+        family_server,count=re.subn(old_page,lambda _:redirect,family_server,count=1)
+        if count!=1:
+            raise ValueError("cannot replace old reverse-image location")
+    else:
+        additions.append(redirect)
+
+    if OLD_PROXY_DENIAL in family_server:
+        family_server=family_server.replace(OLD_PROXY_DENIAL,PROXY_DENIAL,1)
+    elif PROXY_DENIAL not in family_server:
+        additions.append("        "+PROXY_DENIAL+" { return 404; }\n")
+
+    if 'proxy_set_header Accept-Encoding "";' not in family_server:
+        anchor="        location"
+        pos=family_server.index(anchor)
+        family_server=family_server[:pos]+'        proxy_set_header Accept-Encoding "";\n'+family_server[pos:]
     inject=(
         '            sub_filter_once on;\n'
         """            sub_filter "</head>" '<link rel="stylesheet" href="/tethys-search.css"><script defer src="/tethys-search.js"></script></head>';\n"""
     )
-    # Both exact locations render the native home/search templates. Do not
-    # inject anything into JSON, images, other services or generic routes.
-    for path in ('/','/search'):
-        marker='        location = '+path+' {\n            limit_req zone=family_total burst=60 nodelay;'
-        if current.count(marker)!=1:
-            raise ValueError("native family location not found: "+path)
-        current=current.replace(marker,marker.replace('            limit_req',inject+'            limit_req',1),1)
-    assets=''
-    for uri,file,mime in (('/tethys-search.js','integrated.js','application/javascript'),
-                          ('/tethys-search.css','integrated.css','text/css')):
-        assets+=f"""        location = {uri} {{
+    for uri in ("/","/search"):
+        marker="        location = "+uri+" {\n"
+        if family_server.count(marker)!=1:
+            raise ValueError("native family location not found: "+uri)
+        family_server=family_server.replace(marker,marker+inject,1)
+    for uri,file,mime in (("/tethys-search.js","integrated.js","application/javascript"),
+                          ("/tethys-search.css","integrated.css","text/css")):
+        if not has_location(uri):
+            additions.append(f"""        location = {uri} {{
             alias {FAMILY_ROOT}/{file};
             default_type {mime};
             add_header Cache-Control "no-cache" always;
             add_header X-Content-Type-Options nosniff always;
         }}
-"""
-    return current.replace(replacement,'        '+tag+'\n'+assets+replacement,1)
+""")
+    family_server=family_server.replace(FAMILY_ANCHOR,"        "+tag+"\n"+"".join(additions)+FAMILY_ANCHOR,1)
+    return current[:match.start()]+family_server+current[match.end():]
