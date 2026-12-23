@@ -8,7 +8,7 @@ import os
 import re
 import socket
 from .attachments import MAX_INPUT
-from .gateway_contract import AttachmentVault,ContractError,Principal,admitted_visual
+from .gateway_contract import AttachmentVault,ContractError,Principal,admitted_visual,public_image_url
 from .gateway_dispatch import Gateway,MAX_RESPONSE,envelope
 from .gateway_wire import MAX_REQUEST,MAX_REPLY,exchange,serve_connection
 
@@ -49,6 +49,27 @@ class LocalGateway:
                 return envelope("blocked",profile if profile in ("private","tor") else "standard",error="profile_not_admitted")
             if private_visual:
                 p=Principal(row["user"],row["chat"],("standard",)+self.profile_search)
+            if action=="image_preview":
+                if (set(req)!={"profile","url"} or not re.fullmatch(r"family_[0-9a-f]{64}",p.user)
+                        or not re.fullmatch(r"browser_[0-9a-f]{32}",p.chat)):
+                    return envelope("blocked",profile,error="role_denied")
+                url=public_image_url(req["url"])
+                with self.gateway._reserve_thumbnail() as reserved:
+                    if not reserved:
+                        return envelope("busy",profile,error="search_busy")
+                    if not self.gateway.admit(p):
+                        return envelope("blocked",profile,error="rate_limited")
+                    result=self.gateway.backend({"operation":"image_preview_live","profile":profile,"url":url})
+                if result.get("status")!="ok":
+                    return envelope("unavailable",profile,error=str(result.get("error","image_acquisition"))[:100])
+                if result.get("profile")!=profile or result.get("mime") not in ("image/jpeg","image/png","image/webp"):
+                    raise ValueError("invalid_preview")
+                raw=base64.b64decode(result["data_b64"],validate=True)
+                preview=base64.b64decode(result["preview_b64"],validate=True)
+                if not 1<=len(raw)<=2*1024*1024 or not 1<=len(preview)<=140*1024 or not preview.startswith(b"\xff\xd8") or not preview.endswith(b"\xff\xd9"):
+                    raise ValueError("invalid_preview")
+                handle=self.vault.add(p,profile,result["mime"],raw)
+                return envelope("ok",profile)|{"attachment_id":handle,"preview_b64":result["preview_b64"],"ttl_seconds":600}
             if action=="attachment_add":
                 if set(req)!={"profile","mime","data_b64"}:
                     raise ValueError("invalid_fields")

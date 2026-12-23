@@ -22,6 +22,29 @@ class BrowserVisualTests(unittest.TestCase):
                 family_request("consent",headers,bad)
         with self.assertRaises(ValueError):
             family_request("model",{FAMILY_HEADER:b"family1"},{"action":"execute","session":"a"*32,"request":{"operation":"fetch","profile":"standard","url":REQ["url"]}})
+    def test_preview_is_family_only_and_bound_to_original(self):
+        import base64
+        from tethys_evidence.gateway_local import LocalGateway
+        from tethys_evidence.gateway_backend import validate_backend
+        from tethys_evidence.gateway_contract import Principal
+        raw=b"original image"; jpeg=b"\xff\xd8preview\xff\xd9"
+        def backend(row):
+            validate_backend(row,profile_visual=("private","tor"))
+            self.assertEqual(row,{"operation":"image_preview_live","profile":"tor","url":REQ["url"]})
+            return {"status":"ok","profile":"tor","mime":"image/jpeg",
+                    "data_b64":base64.b64encode(raw).decode(),"preview_b64":base64.b64encode(jpeg).decode()}
+        gateway=LocalGateway(backend,profile_search=("private","tor"),profile_fetch=("private","tor"),profile_visual=("private","tor"))
+        request={"profile":"tor","url":REQ["url"]}
+        row=family_request("consent",{FAMILY_HEADER:b"family1"},{"action":"image_preview","session":"a"*32,"request":request})
+        result=gateway.handle("consent",row)
+        self.assertEqual(result["status"],"ok")
+        self.assertNotIn("data_b64",result)
+        self.assertEqual(base64.b64decode(result["preview_b64"]),jpeg)
+        principal=Principal(row["user"],row["chat"],("standard","private","tor"))
+        self.assertEqual(gateway.vault.items[result["attachment_id"]].data,raw)
+        self.assertEqual(gateway.vault.items[result["attachment_id"]].owner,principal)
+        self.assertEqual(gateway.handle("consent",row|{"user":"ordinary_ai"})["status"],"blocked")
+
     def test_family_config_preserves_ai_suffix_and_requires_exact_origin(self):
         base=c003_config.nginx_config("10.0.0.10","10.0.0.11","family.example.org","10.0.0.12")
         accepted=extend_config(base,base,"10.0.0.10")

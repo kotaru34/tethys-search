@@ -6,7 +6,7 @@ FAMILY_PATHS={"model":"/reverse-image/search","consent":"/reverse-image/consent"
 FAMILY_HEADER=b"x-tethys-family-user"
 MODES={"duplicate":("yandex_cbir",),"visual_similarity":("yandex_cbir","iqdb"),
        "product":("yandex_cbir",),"anime_scene":("trace.moe",)}
-ACTIONS={"model":("execute",),"consent":("attachment_add","attachment_grant","attachment_remove","url_grant")}
+ACTIONS={"model":("execute",),"consent":("attachment_add","attachment_grant","attachment_remove","url_grant","image_preview")}
 
 def family_request(role,headers,row):
     user=headers.get(FAMILY_HEADER,b"")
@@ -38,6 +38,9 @@ def family_request(role,headers,row):
     elif action=="attachment_add":
         if set(req)!={"profile","mime","data_b64"} or req.get("mime") not in ("image/jpeg","image/png","image/webp"):
             raise ValueError("family_image_only")
+    elif action=="image_preview":
+        if set(req)!={"profile","url"} or not isinstance(req["url"],str):
+            raise ValueError("family_fields")
     elif action=="attachment_remove":
         if set(req)!={"profile","attachment_id"}:
             raise ValueError("family_fields")

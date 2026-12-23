@@ -344,6 +344,20 @@ def thumbnail_live(row):
     jpeg=result.pop("data")
     return result|{"data_b64":base64.b64encode(jpeg).decode("ascii")}
 
+def image_preview_live(row,*,network_call=None):
+    from tethys_evidence.gateway_contract import public_image_url
+    profile=row["profile"]
+    require(set(row)=={"operation","profile","url"} and public_image_url(row["url"])==row["url"]
+            and (profile=="standard" if network_call is None else profile in ("private","tor")),"invalid_request")
+    fetched=(network_call or network)({"operation":"fetch_public_image","url":row["url"]})
+    if fetched.get("status")!="ok":
+        return fetched|{"profile":profile}
+    preview=offline({"operation":"preview_raster","data_b64":fetched["data_b64"]})
+    if preview.get("status")!="ok":
+        return preview|{"profile":profile}
+    return {"status":"ok","profile":profile,"mime":fetched["mime"],"data_b64":fetched["data_b64"],
+            "preview_b64":preview["data_b64"]}
+
 def run_locked(row):
     # C005's exact pinned lock is nonblocking. Distinguish a refusal before
     # acquisition from any exception after entering the protected section.
@@ -359,8 +373,8 @@ def run_locked(row):
                 result=offline(row)
             elif op=="thumbnail_live":
                 result=thumbnail_live(row)
-            elif op in ("reverse_image","visual_search"):
-                fn=reverse if op=="reverse_image" else visual_search
+            elif op in ("reverse_image","visual_search","image_preview_live"):
+                fn={"reverse_image":reverse,"visual_search":visual_search,"image_preview_live":image_preview_live}[op]
                 role=row.get("profile")
                 if role=="standard":
                     result=fn(row)

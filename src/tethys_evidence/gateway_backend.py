@@ -64,6 +64,9 @@ def validate_backend(row,*,profile_search=(),profile_fetch=(),profile_visual=())
         original={"search_live":"search","quick_lookup_live":"quick_lookup","fetch_live":"fetch"}[op]
         p=plan(dict(row,operation=original),Principal("local","local"),AttachmentVault(),internal_fetch=op=="fetch_live")
         require(backend_request(p)==row)
+    elif op=="image_preview_live":
+        require(set(row)=={"operation","profile","url"} and (row["profile"]=="standard" or row["profile"] in profile_visual)
+                and public_image_url(row["url"])==row["url"])
     elif op=="thumbnail_live":
         require(set(row)=={"operation","profile","url"} and row["profile"]=="standard"
                 and public_image_url(row["url"])==row["url"])

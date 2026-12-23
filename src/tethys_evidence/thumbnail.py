@@ -111,3 +111,20 @@ def render_thumbnail_url(url,network,offline):
                 "cache_ttl_seconds":min(60,max(0,ttl)) if type(ttl) is int else 0}
     except (ValueError,TypeError,KeyError,RecursionError):
         return {"status":"unavailable","error":"thumbnail_failed"}
+
+
+def preview_raster(raw):
+    """Bounded, EXIF-oriented crop preview; coordinates match the original."""
+    if type(raw) is not bytes or not 1<=len(raw)<=MAX_SOURCE:
+        raise AttachmentError("attachment_size")
+    from PIL import Image
+    image=sanitize_image(raw)
+    with Image.open(io.BytesIO(image.content)) as source:
+        source.thumbnail((768,768),Image.Resampling.LANCZOS)
+        for quality in (82,70,55,40,25):
+            buf=io.BytesIO()
+            source.save(buf,format="JPEG",quality=quality,optimize=True)
+            result=buf.getvalue()
+            if 1<=len(result)<=140*1024:
+                return result
+    raise AttachmentError("image_output_budget")

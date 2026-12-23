@@ -50,8 +50,6 @@ html.theme-black,html.theme-dark{--ts-panel:#202124;--ts-fg:#e9edf4;--ts-muted:#
 .ts-primary{border:0!important;border-radius:9px;background:var(--ts-accent);color:var(--ts-panel);padding:9px 13px;font-weight:600;cursor:pointer}
 .ts-notice,.ts-error{font-size:12px;line-height:1.5;margin:12px 0 0;color:var(--ts-muted)}
 .ts-error{color:#e06969}.ts-error:empty{display:none}
-.ts-crop{margin-top:12px;font-size:12px;color:var(--ts-muted)}.ts-crop summary{cursor:pointer}.ts-crop label{display:flex;align-items:center;gap:5px;margin:8px 0}
-.ts-crop-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px}.ts-crop-grid input{width:65px;min-width:0;background:var(--ts-soft);color:var(--ts-fg);border:1px solid var(--ts-line);padding:4px;border-radius:5px}
 .ts-output{max-width:760px;margin:23px auto 40px;padding:0 16px;text-align:start;color:var(--ts-fg)}
 .ts-status{font-size:13px;color:var(--ts-muted);padding:4px 0 14px;border-bottom:1px solid var(--ts-line)}
 .ts-group h2{font-size:15px;font-weight:650;margin:21px 0 8px;color:var(--ts-muted)}
@@ -69,3 +67,43 @@ html.theme-black,html.theme-dark{--ts-panel:#202124;--ts-fg:#e9edf4;--ts-muted:#
 .ts-busy .ts-controls,.ts-busy .ts-camera,.ts-busy .ts-remove{pointer-events:none;opacity:.65}
 .ts-chip:focus-visible,.ts-option:focus-visible,.ts-camera:focus-visible,.ts-close:focus-visible,.ts-primary:focus-visible,.ts-drop:focus-within{outline:2px solid var(--ts-accent);outline-offset:2px}
 @media(max-width:600px){.ts-controls{gap:6px}.ts-chip{font-size:12px;padding:5px 7px;gap:5px}.ts-options{min-width:150px}.ts-dialog{padding:16px}.ts-output{margin-top:16px;padding:0 9px}.ts-result{padding:14px 0}#search:has(.ts-controls) .search_box{gap:0;padding:3px}.ts-camera,#search:has(.ts-controls) .search_box #send_search,#search:has(.ts-controls) .search_box #clear_search{width:35px;height:35px;min-width:35px}.ts-attachment{max-width:65px}.ts-thumb{width:29px;height:29px}.ts-controls .ts-select:last-child .ts-options{left:auto;right:0}}
+
+/* Integrate with the pinned Simple theme, including its responsive grid. */
+.index .title:has(.ts-wordmark) h1{visibility:visible!important}
+#main_index:has(.ts-controls){margin-top:0;flex:1;display:flex;flex-direction:column;justify-content:center;padding:clamp(50px,9vh,100px) 12px 10vh;box-sizing:border-box}
+#main_index:has(.ts-controls) .index{width:100%;margin:0 auto}
+.index:has(.ts-controls) .title{margin:0 auto 30px}
+.index #search:has(.ts-controls) #search_view{width:100%;padding:0;box-sizing:border-box}
+.index #search:has(.ts-controls) .search_box{width:min(100%,680px);max-width:680px;margin-inline:auto;box-sizing:border-box}
+.index #search:has(.ts-controls) .ts-controls{width:min(100%,680px);margin:12px auto 0;justify-content:center}
+#search:has(.ts-controls) #categories,#search:has(.ts-controls) #categories_container{display:none!important}
+#search:has(.ts-controls) #search_header{row-gap:0}
+#search:has(.ts-controls) #search_view{min-width:0}
+#search:has(.ts-controls) .search_box{box-sizing:border-box}
+#search:has(.ts-controls) .search_box #send_search{margin:0}
+#search:has(.ts-controls) .search_box #q:placeholder-shown ~ #clear_search{display:none}
+#main_index:has(.ts-controls):has(.ts-output:not([hidden])){justify-content:flex-start;padding-top:24px;padding-bottom:24px}
+#search:has(.ts-controls) .search_box a[href="/reverse-image"]{display:none!important}
+.ts-dialog.ts-editing{width:min(620px,calc(100vw - 24px))}
+.ts-editor[hidden],.ts-source-picker[hidden],.ts-selection[hidden]{display:none!important}
+.ts-preview-canvas{display:grid;place-items:center;background:var(--ts-soft);border-radius:14px;padding:12px;min-height:110px}
+.ts-preview-stage{display:inline-block;position:relative;overflow:hidden;touch-action:none;user-select:none;line-height:0;cursor:crosshair;max-width:100%;isolation:isolate}
+.ts-preview{display:block;max-width:100%;max-height:min(46vh,400px);width:auto;height:auto;object-fit:contain;pointer-events:none}
+.ts-selection{position:absolute;border:1.5px solid white;box-sizing:border-box;box-shadow:0 0 0 100vmax #0009,0 0 0 1px #0005 inset;cursor:move;background:transparent}
+.ts-selection::after{content:"";position:absolute;inset:0;background:linear-gradient(to right,transparent 33%,#fff5 33%,#fff5 33.5%,transparent 33.5%,transparent 66%,#fff5 66%,#fff5 66.5%,transparent 66.5%),linear-gradient(to bottom,transparent 33%,#fff5 33%,#fff5 33.5%,transparent 33.5%,transparent 66%,#fff5 66%,#fff5 66.5%,transparent 66.5%);pointer-events:none}
+.ts-handle{position:absolute;width:18px;height:18px;border:3px solid white;z-index:1;box-sizing:border-box}
+.ts-nw{top:0;left:0;border-right:0;border-bottom:0;cursor:nwse-resize}.ts-ne{top:0;right:0;border-left:0;border-bottom:0;cursor:nesw-resize}.ts-sw{bottom:0;left:0;border-top:0;border-right:0;cursor:nesw-resize}.ts-se{bottom:0;right:0;border-top:0;border-left:0;cursor:nwse-resize}
+.ts-editor-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.ts-editor-tools .ts-primary{margin-left:auto}
+.ts-secondary{border:1px solid var(--ts-line);border-radius:9px;padding:8px 10px;background:transparent;color:var(--ts-fg);font-size:13px;cursor:pointer}
+.ts-secondary:hover{background:var(--ts-hover)}
+.ts-primary:disabled,.ts-secondary:disabled{opacity:.5;cursor:default}
+.ts-crop-help{font-size:12px;color:var(--ts-muted);line-height:1.4;margin:8px 0}
+.ts-options{max-height:min(60vh,420px);overflow-y:auto}
+@media(max-width:600px){
+  #search:has(.ts-controls) #search_view:focus-within{position:static!important;height:auto!important;z-index:auto;background:transparent!important}
+  #search:has(.ts-controls) #search_view:focus-within .search_box{border-radius:24px}
+  #main_index:has(.ts-controls){padding-inline:12px}
+  .index:has(.ts-controls) .title{margin-bottom:20px}
+  .ts-handle{width:24px;height:24px}
+}
