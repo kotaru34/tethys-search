@@ -241,7 +241,8 @@ def root_request(c,profile,params,*,connection=http.client.HTTPConnection,diagno
     return result
 
 def validate_admission(value):
-    if not isinstance(value,dict) or set(value) not in ({"profiles","runtime_sha256"},{"profiles","runtime_sha256","fetch_profiles"},{"profiles","runtime_sha256","fetch_profiles","visual_profiles"}):
+    required={"profiles","runtime_sha256"}
+    if not isinstance(value,dict) or not required<=set(value)<=required|{"fetch_profiles","visual_profiles","policy_sha256"}:
         raise ValueError("profile_search_config")
     profiles=value["profiles"]
     if not isinstance(profiles,list) or not profiles or any(x not in PROFILES for x in profiles) or len(set(profiles))!=len(profiles):
@@ -254,18 +255,45 @@ def validate_admission(value):
         raise ValueError("profile_search_config")
     if not isinstance(value["runtime_sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",value["runtime_sha256"]):
         raise ValueError("profile_search_config")
+    if "policy_sha256" in value and (not isinstance(value["policy_sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",value["policy_sha256"])):
+        raise ValueError("profile_search_config")
     return value
 
-def runtime_seal(c):
-    # Local-only digest. Bind the audited configuration, current boot,
-    # namespace identities, worker process lifetime, scoped nft rules,
-    # routes and addresses. A restart/drift needs renewed local review.
+class ProfileRuntimeError(ValueError):
+    def __init__(self,code,detail=""):
+        self.code=code
+        super().__init__(code+(": "+detail if detail else ""))
+
+def _canonical(value):
+    return json.dumps(value,sort_keys=True,separators=(",",":"))
+
+def _digest(value):
+    return hashlib.sha256(_canonical(value).encode()).hexdigest()
+
+def policy_addresses(links):
+    # ifindex, link_index, MAC and namespace IDs are regenerated on boot.
+    # Preserve the actual assigned addresses and routing-relevant fields.
+    return sorted(({"ifname":link["ifname"],"addr_info":sorted((
+        {k:v for k,v in address.items() if k not in ("valid_life_time","preferred_life_time")}
+        for address in link.get("addr_info",[])),key=_canonical)}
+        for link in links),key=_canonical)
+
+def policy_routes(entries):
+    # Ignore counters/cache and route lifetime, not gateways, devices,
+    # prefixes, metrics, tables or other routing semantics.
+    volatile={"expires","cache","used","lastuse","refcnt"}
+    return sorted(({k:v for k,v in row.items() if k not in volatile} for row in entries),key=_canonical)
+
+def runtime_snapshot(c):
+    # Compare stable network policy across boots; bind process/namespace
+    # identities only for the lifetime of a single operation.
     from .profile_review import inventory
     v,cid,fp=c.c004_state()
     rt,cfg=c.c4rt,c.c4cfg
     checks,digest=inventory(c,v)
-    if not all(checks.values()):
-        raise ValueError("profile_runtime_unverified")
+    failed=[name for name,ok in checks.items() if ok is not True]
+    if failed:
+        raise ProfileRuntimeError("profile_network_invalid",",".join(failed))
     names={role:Path("/run/netns",name).stat().st_ino for role,name in cfg.NS.items()}
     workers={}
     for role in PROFILES:
@@ -276,16 +304,6 @@ def runtime_seal(c):
     for role,ns in cfg.NS.items():
         addresses[role]=json.loads(rt.out("ip","-n",ns,"-j","-4","addr","show"))
         routes[role]=json.loads(rt.out("ip","-n",ns,"-j","-4","route","show","table","all"))
-    # Addresses may contain transient lifetimes; exclude countdown values,
-    # retaining the actual address/prefix and device identity.
-    for links in addresses.values():
-        for link in links:
-            for address in link.get("addr_info",[]):
-                address.pop("valid_life_time",None)
-                address.pop("preferred_life_time",None)
-    for entries in routes.values():
-        for route in entries:
-            route.pop("expires",None)
     actual=[f"{x['local']}/{x['prefixlen']}" for link in addresses["uplink"]
             if link.get("ifname")==v["nic"] for x in link.get("addr_info",[]) if x.get("family")=="inet"]
     if actual!=[v["address"]]:
@@ -298,9 +316,33 @@ def runtime_seal(c):
         if not stat.S_ISREG(st.st_mode) or st.st_mode&0o022 or not 1<=st.st_size<=65536:
             raise ValueError("profile_runtime_unverified")
         settings[role]=hashlib.sha256(path.read_bytes()).hexdigest()
-    local={"configuration":v,"workers":workers,"namespaces":names,"nft":digest,"settings":settings,
-           "addresses":addresses,"routes":routes,"boot":Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
-    return hashlib.sha256(json.dumps(local,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    policy={"configuration":v,"nft":digest,"settings":settings,
+            "addresses":{role:policy_addresses(links) for role,links in addresses.items()},
+            "routes":{role:policy_routes(entries) for role,entries in routes.items()}}
+    policy_sha256=_digest(policy)
+    runtime_sha256=_digest({"policy_sha256":policy_sha256,"workers":workers,"namespaces":names,
+                            "boot":Path("/proc/sys/kernel/random/boot_id").read_text().strip()})
+    return {"policy_sha256":policy_sha256,"runtime_sha256":runtime_sha256}
+
+def runtime_seal(c):
+    return runtime_snapshot(c)["runtime_sha256"]
+
+def bind_admission(c,admission):
+    """Renew only ephemeral identity after verifying the installed policy."""
+    try:
+        admission=validate_admission(admission)
+        actual=runtime_snapshot(c)
+    except ProfileRuntimeError:
+        raise
+    except Exception as exc:
+        raise ProfileRuntimeError("profile_runtime_unverified") from exc
+    if "policy_sha256" in admission:
+        if actual["policy_sha256"]!=admission["policy_sha256"]:
+            raise ProfileRuntimeError("profile_policy_changed")
+    elif actual["runtime_sha256"]!=admission["runtime_sha256"]:
+        # Legacy configurations must be migrated by the trusted deployment.
+        raise ProfileRuntimeError("profile_policy_migration_required")
+    return dict(admission,runtime_sha256=actual["runtime_sha256"])
 
 def seal_matches(c,admission):
     try:

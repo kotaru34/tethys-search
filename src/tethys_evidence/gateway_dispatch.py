@@ -128,7 +128,7 @@ def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
         out["error"]="c005_busy"
     if result.get("fault_reason") in ("operator_failed","c005_object_missing","worker_runtime_failed","upload_process_remains_guard_retained","stale_guard_review","standard_core_changed","network_preflight","profile_upload_cleanup_failed","visual_namespace_mismatch","stale_profile_job","profile_uid_busy","operator_protocol","operator_timeout","operator_io","fault_marker_busy","operator_inflight_or_review_required"):
         out["fault_reason"]=result["fault_reason"]
-    if op in ("fetch_live","profile_fetch_live") and result.get("error") in ("access_interstitial","no_extracted_text","profile_fetch_not_admitted","profile_runtime_unverified","invalid_url","invalid_onion","onion_requires_tor","destination_blocked","onion_boundary","http_status","runtime_profile_postflight"):
+    if op in ("fetch_live","profile_fetch_live") and result.get("error") in ("access_interstitial","no_extracted_text","profile_fetch_not_admitted","profile_runtime_unverified","profile_policy_changed","profile_network_invalid","profile_policy_migration_required","invalid_url","invalid_onion","onion_requires_tor","destination_blocked","onion_boundary","http_status","runtime_profile_postflight"):
         out["error"]=result["error"]
     if op in ("reverse_image","visual_search"):
         # The acquisition/normalization code comes from our bounded worker,
@@ -138,7 +138,7 @@ def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
         if result.get("error") in ("public_image_url_required","image_http_status","image_content_type",
                                    "visual_fixture_unavailable","provider_rate_limited","provider_blocked",
                                    "visual_schema_changed","invalid_image","image_budget","image_too_large",
-                                   "provider_not_admitted","provider_challenge","provider_consent_required","profile_visual_not_admitted","profile_runtime_unverified"):
+                                   "provider_not_admitted","provider_challenge","provider_consent_required","profile_visual_not_admitted","profile_runtime_unverified","profile_policy_changed","profile_network_invalid","profile_policy_migration_required"):
             out["error"]=result["error"]
     if op=="pdf_text" and result.get("status")=="insufficient" and result.get("text_layer")=="none":
         out["error"]="no_text_layer"
@@ -274,7 +274,7 @@ class Gateway:
             if not lookup:
                 out["returned_count"]=len(out[key])
             if result.get("status") not in ("ok","partial","no_results","insufficient","ambiguous"):
-                out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_search_scope","profile_lookup_scope","profile_lookup_fetch_unavailable","profile_provider_not_configured","c005_busy") else "backend_"+result["status"]
+                out["error"]=result.get("error") if result.get("error") in ("profile_not_admitted","profile_search_failed","profile_runtime_unverified","profile_policy_changed","profile_network_invalid","profile_policy_migration_required","profile_search_scope","profile_lookup_scope","profile_lookup_fetch_unavailable","profile_provider_not_configured","c005_busy") else "backend_"+result["status"]
             if out.get("status")=="insufficient" and out.get("weak_bing_rows",0):
                 out["error"]="low_relevance"
             out.update(self.budget_fields(principal),cache_hit=False)

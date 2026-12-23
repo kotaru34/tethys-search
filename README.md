@@ -35,7 +35,7 @@ On the existing Search VM, run from a fresh root-owned clone of the desired revi
 sudo python3 -B scripts/replace_search.py
 ```
 
-The script consolidates legacy checkouts, updates systemd/nginx paths, renews local runtime binding and restarts the four API sockets. Existing containers, network namespaces, accounts, credentials, Python dependencies and search settings remain. No upstream provider tests are run. Backups and rollback are under `/var/lib/tethys-search/replace-*`. Use `--reset-core` only when intentionally rebuilding the Standard SearXNG container and resetting settings.
+The script consolidates legacy checkouts, updates systemd/nginx paths, renews local runtime binding and restarts the four API sockets. Existing containers, network namespaces, accounts, credentials, Python dependencies and search settings remain. Private/Tor renew current worker identity per request against the stable network-policy hash, so a healthy reboot/restart needs no redeployment. No upstream provider tests are run. Backups and rollback are under `/var/lib/tethys-search/replace-*`. Use `--reset-core` only when intentionally rebuilding the Standard SearXNG container and resetting settings.
 
 The installed C005 venv and filter data, and C004 supervisor in `/usr/local/lib`, are runtime dependencies, not separate Git checkouts. Fetch code runs directly from production; changes to the dependency lock require the matching venv refresh. Old migration scripts are historical. The Open WebUI client needs separate deployment only when its adapter changes.
 

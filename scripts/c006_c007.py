@@ -329,6 +329,19 @@ def image_preview_live(row,*,network_call=None):
     return {"status":"ok","profile":profile,"mime":fetched["mime"],"data_b64":fetched["data_b64"],
             "preview_b64":preview["data_b64"]}
 
+def live_admission(profile,scope):
+    from tethys_evidence.gateway_service import load_config
+    from tethys_quality.profile_search import bind_admission,ProfileRuntimeError
+    configured=load_config().get("profile_search",{})
+    if profile not in configured.get(scope,()):
+        code={"profiles":"profile_not_admitted","fetch_profiles":"profile_fetch_not_admitted",
+              "visual_profiles":"profile_visual_not_admitted"}[scope]
+        return None,{"status":"blocked","profile":profile,"error":code}
+    try:
+        return bind_admission(c,configured),None
+    except ProfileRuntimeError as exc:
+        return None,{"status":"blocked","profile":profile,"error":exc.code}
+
 def run_locked(row):
     # C005's exact pinned lock is nonblocking. Distinguish a refusal before
     # acquisition from any exception after entering the protected section.
@@ -350,14 +363,11 @@ def run_locked(row):
                 if role=="standard":
                     result=fn(row)
                 else:
-                    from tethys_evidence.gateway_service import load_config
                     from tethys_evidence.gateway_backend import validate_backend
                     from tethys_quality.profile_search import seal_matches
-                    admission=load_config().get("profile_search",{})
-                    if role not in admission.get("visual_profiles",[]):
-                        result={"status":"blocked","profile":role,"error":"profile_visual_not_admitted"}
-                    elif not seal_matches(c,admission):
-                        result={"status":"blocked","profile":role,"error":"profile_runtime_unverified"}
+                    admission,failure=live_admission(role,"visual_profiles")
+                    if failure:
+                        result=failure
                     else:
                         validate_backend(row,profile_visual=tuple(admission["visual_profiles"]))
                         result=fn(row,network_call=lambda request:profile_visual_network(request,role,admission))
@@ -368,14 +378,11 @@ def run_locked(row):
             elif op=="quick_lookup_live":
                 result=lookup_live(row)
             elif op in ("profile_search_live","profile_lookup_live"):
-                from tethys_evidence.gateway_service import load_config
                 from tethys_quality.profile_search import execute,execute_lookup,root_request,seal_matches
-                admission=load_config().get("profile_search",{})
                 requested=row.get("profile")
-                if requested not in admission.get("profiles",()):
-                    result={"status":"blocked","profile":requested,"error":"profile_not_admitted"}
-                elif not seal_matches(c,admission):
-                    result={"status":"blocked","profile":requested,"error":"profile_runtime_unverified"}
+                admission,failure=live_admission(requested,"profiles")
+                if failure:
+                    result=failure
                 else:
                     def guarded(profile,params):
                         response=root_request(c,profile,params)
@@ -397,9 +404,8 @@ def run_locked(row):
                 result=search_live(row)
             elif op=="profile_fetch_live":
                 from tethys_quality.profile_fetch import execute_fetch
-                from tethys_evidence.gateway_service import load_config
-                admission=load_config().get("profile_search",{})
-                result=execute_fetch(c,row,admission)
+                admission,failure=live_admission(row.get("profile"),"fetch_profiles")
+                result=failure if failure else execute_fetch(c,row,admission)
             elif op=="fetch_live":
                 require(set(row)=={"operation","profile","url","mode","max_chars"} and row["profile"]=="standard","invalid_request")
                 result=c.job_run({k:v for k,v in row.items() if k!="operation"})

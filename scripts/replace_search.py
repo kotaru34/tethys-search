@@ -75,8 +75,8 @@ def config_for(revision,c,old,unit_paths):
     # Renew the profile binding from actual local namespace/route/firewall
     # inventory, not from stale revision receipts or provider smoke requests.
     if "profile_search" in local:
-        from tethys_quality.profile_search import runtime_seal
-        local["profile_search"]["runtime_sha256"]=runtime_seal(c)
+        from tethys_quality.profile_search import runtime_snapshot
+        local["profile_search"].update(runtime_snapshot(c))
     local["revision"]=revision
     local_bytes=encode(local);lm.update(revision=revision,config_sha256=digest(local_bytes))
     ingress=old[NGINX].decode()
