@@ -102,6 +102,18 @@ def replacement():
         if not path.is_dir() or path.is_symlink():raise RuntimeError(f"Missing installed tree: {path}")
     sys.path.insert(0,str(BASE/"scripts"))
     import c005 as c
+    # The private/Tor supervisor is an installed runtime dependency. A reboot
+    # or Docker restart may leave it inactive; restore the existing service
+    # before staging the replacement, not through historical migrations.
+    if sp.run(["systemctl","is-active","--quiet",c.C004_SERVICE]).returncode:
+        print("Starting existing Private/Tor profile supervisor...",flush=True)
+        try:
+            system("start",c.C004_SERVICE)
+        except sp.CalledProcessError:
+            sp.run(["systemctl","status","--no-pager","-l",c.C004_SERVICE],check=False)
+            sp.run(["journalctl","-u",c.C004_SERVICE,"-n","40","--no-pager"],check=False)
+            raise
+    c.c004_state()
     # Refuse to interrupt a running backend job, but a stale error marker
     # alone is recoverable after stopped services + verified idle state.
     # C005 creates and validates its volatile /run directory inside c.lock().
@@ -117,7 +129,7 @@ def replacement():
             target=Path(tempfile.mkdtemp(prefix=".tethys-replace-",dir="/opt"))
             target.rmdir()
             stage.append(target)
-            cmd("git","clone","--quiet","--no-local","--no-hardlinks",SOURCE,target)
+            cmd("git","-c","init.defaultBranch=main","clone","--quiet","--no-local","--no-hardlinks",SOURCE,target)
             git(target,"checkout","--detach",revision)
             git(target,"remote","set-url","origin",origin)
             os.chmod(target,0o755)
