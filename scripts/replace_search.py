@@ -104,7 +104,7 @@ def replacement():
     import c005 as c
     # Refuse to interrupt a running backend job, but a stale error marker
     # alone is recoverable after stopped services + verified idle state.
-    if not RUN.is_dir():raise RuntimeError("Missing C005 runtime directory")
+    # C005 creates and validates its volatile /run directory inside c.lock().
     backup=Path("/var/lib/tethys-search")/("replace-"+time.strftime("%Y%m%d-%H%M%S")+"-"+revision[:10])
     backup.mkdir(mode=0o700)
     for p,data in old.items():
