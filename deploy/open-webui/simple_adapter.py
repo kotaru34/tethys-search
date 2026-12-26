@@ -44,6 +44,8 @@ def _failure_class(row):
     if code in ("operator_review_required","backend_revision_denied","profile_runtime_unverified","visual_schema_changed",
                 "worker_failed","visual_module_import_failed","remote_tls_failed","backend_profile_mismatch"):
         return "operator_action"
+    if code=="provider_http" and type(row.get("http_status")) is int and row["http_status"]>=500:
+        return "transient"
     if code in ("provider_blocked","provider_challenge","provider_login_required","provider_consent_required","provider_http","provider_redirect_blocked"):
         return "provider_refusal"
     if status=="blocked" or status=="unsupported":
@@ -83,7 +85,8 @@ def _simple_result(raw, operation, profile):
     if row.get("profile", profile) != profile:
         return {"status": "unavailable", "profile": profile,
                 "error": "backend_profile_mismatch",
-                "message": _SIMPLE_ERRORS["backend_profile_mismatch"]}
+                "message": _SIMPLE_ERRORS["backend_profile_mismatch"],
+                "failure_protocol":"tethys-search-failure-v1","retry_disposition":"stop_unchanged","error_class":"operator_action"}
     status = row["status"]
     out = {"status": status, "profile": profile}
     if isinstance(row.get("error"), str):
@@ -205,7 +208,8 @@ class Tools:
             result = _simple_result(raw, operation, profile)
         except Exception:
             result = {"status": "unavailable", "profile": profile, "error": "tool_unavailable",
-                      "message": _SIMPLE_ERRORS["tool_unavailable"]}
+                      "message": _SIMPLE_ERRORS["tool_unavailable"],
+                      "failure_protocol":"tethys-search-failure-v1","retry_disposition":"stop_unchanged","error_class":"unknown_outcome"}
         return json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
     async def search_web(self, query: str,

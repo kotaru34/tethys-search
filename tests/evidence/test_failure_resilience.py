@@ -90,3 +90,42 @@ class GuardTests(unittest.TestCase):
         self.assertNotIn("attachment",kw)
         self.assertEqual(self.execute(q="another clue")["error"],"duplicate_failure")
         self.assertEqual(self.client.execute.call_count,2)
+
+    def test_inflight_dedupe(self):
+        import concurrent.futures
+        import threading
+        entered=threading.Event()
+        release=threading.Event()
+        def execute(*args,**kwargs):
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("fixture timeout")
+            return {"status":"unavailable","profile":"tor","error":"provider_failed"}
+        self.client.execute.side_effect=execute
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(self.execute)
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(self.execute()["error"],"duplicate_inflight")
+                self.assertEqual(self.client.execute.call_count,1)
+            finally:
+                release.set()
+            self.assertEqual(future.result(timeout=2)["error"],"provider_failed")
+
+    def test_native_shared_deadline_and_cleanup(self):
+        def execute(*args,**kwargs):
+            self.assertEqual(self.mod._CLIENT_DEADLINE.end,290)
+            return {"status":"ok","profile":"tor"}
+        self.client.execute.side_effect=execute
+        with patch.object(self.mod.time,"monotonic",return_value=100):
+            self.assertEqual(self.execute()["status"],"ok")
+        self.assertFalse(hasattr(self.mod._CLIENT_DEADLINE,"end"))
+
+    def test_backend_initialization_failure_is_suppressed(self):
+        args={"operation":"reverse_image","profile":"tor","mode":"artwork"}
+        with patch.object(self.mod,"_native_client",side_effect=OSError("fixture")) as init:
+            first=self.mod._guarded_execute(None,args,"user","chat","turn",b"a","image/png",True)
+            again=self.mod._guarded_execute(None,args,"user","chat","turn",b"a","image/png",True)
+        self.assertEqual(first["error"],"tool_unavailable")
+        self.assertEqual(again["error"],"duplicate_failure")
+        self.assertEqual(init.call_count,1)

@@ -384,8 +384,9 @@ class Gateway:
                 if op=="fetch":
                     # Use one existing C005 bounded extraction, then page it.
                     request["max_chars"]=SNAPSHOT_CHARS
+                started=self.clock()
                 result=self.backend(request)
-                if (isinstance(result,dict) and result.get("status")=="rate_limited"
+                if (self.clock()-started<=2 and isinstance(result,dict) and result.get("status")=="rate_limited"
                         and result.get("error")=="c005_busy"):
                     # Operator explicitly confirmed no job entered the C005 lock.
                     # Reuse the already validated/consumed plan, not the grant.

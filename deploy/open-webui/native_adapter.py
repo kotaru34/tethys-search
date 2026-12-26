@@ -65,8 +65,10 @@ def _guarded_execute(client,args,user,chat,turn,data,mime,allow_upload,fallback_
             _NATIVE_PROBES.add(scope)
     result=error("tool_unavailable","unavailable",profile)
     previous=getattr(_CLIENT_DEADLINE,"end",None)
-    _CLIENT_DEADLINE.end=time.monotonic()+(240 if op=="reverse_image" else 395)
+    _CLIENT_DEADLINE.end=time.monotonic()+((240 if args.get("url") else 190) if op=="reverse_image" else 395)
     try:
+        if client is None:
+            client=_native_client()
         result=client.execute(args,user=user,chat=chat,attachment=data,mime=mime,allow_upload=allow_upload)
         if not isinstance(result,dict):
             result=error("tool_unavailable","unavailable",profile)
@@ -551,10 +553,9 @@ class Tools:
                     else:
                         result=error("select_one_attachment","ambiguous",profile)|{"attachment_count":count}
                     return pack(result)
-            client=await asyncio.to_thread(_native_client)
             turn=metadata.get("user_message_id")
             turn=turn if isinstance(turn,str) and len(turn)<=128 else None
-            result=await asyncio.to_thread(_guarded_execute,client,args,user_key,chat_key,turn,data,mime,
+            result=await asyncio.to_thread(_guarded_execute,None,args,user_key,chat_key,turn,data,mime,
                 operation=="reverse_image",__fallback_query__)
             if operation=="quick_lookup":
                 queue=result.pop("client_queue_ms",None)

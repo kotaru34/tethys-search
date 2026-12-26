@@ -20,11 +20,11 @@ the original profile after a provider-stage failure/no results; no attachment
 or image URL is sent and the visual error remains visible. Omit the query when
 no independent clue is available.
 
-One automatic retry is permitted only on explicit c005_busy (the operator did
+One automatic retry is permitted only on a prompt (within 2s), explicit c005_busy (the operator did
 not acquire its job lock); ambiguous network failures, challenges, worker fault
 markers and other errors are not retried. The retry reuses the already validated
 backend plan, not a consumed grant. The root broker caps visual operator work
-at 210s and the native client shares a 240s network deadline among visual
+at 160s (attachment) or 210s (URL) and the native client shares a 190s/240s network deadline among visual
 operations, consent requests, fallback and cleanup (TTL if cleanup cannot be
 confirmed). Other native operations keep a 395s network budget. Socket/worker
 startup/cleanup can add overhead; these are not hard end-to-end UI wall-clock
@@ -49,7 +49,7 @@ reapply procedure or a persistent rebuilt image ready. Do not recreate a
 production container if that inventory/roll-back is missing. The update command
 reports a local tool rollback JSON and preserves existing grants. The WebUI
 discovery companion must be built from its corresponding branch or installed
-after recreation. Verify actual live chat behavior rather than only registry
+after recreation using its ops/hotfix-search-failure-resilience.py (first --check). Verify actual live chat behavior rather than only registry
 receipt; roll back both service and tool version if needed.
 
 Focused regressions: from repository root
