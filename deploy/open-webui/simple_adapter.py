@@ -21,8 +21,37 @@ _SIMPLE_ERRORS = {
     "explicit_visual_consent_required": "Image search requires authorization to submit the image.",
     "tool_unavailable": "Search service unavailable; do not repeat the same call immediately.",
     "operator_review_required": "Search backend has a retained worker fault. The fault_reason field identifies the cause when known.",
+    "backend_unavailable": "Visual/search backend failed without a specific code; stop unchanged retries.",
+    "remote_timeout": "Search service timed out; do not repeat this operation in the current turn.",
+    "timeout_budget": "Total operation deadline exhausted; do not repeat this operation in the current turn.",
+    "provider_rate_limited": "The selected provider is rate limited; do not upload again.",
+    "provider_blocked": "The selected provider refused the request; do not bypass the refusal.",
+    "provider_challenge": "The selected provider requires a challenge; do not bypass it.",
+    "visual_schema_changed": "The provider response format changed; this needs a backend fix.",
+    "duplicate_failure": "This exact operation already failed in this turn. No backend call was made. Continue with existing evidence.",
+    "duplicate_inflight": "This exact operation is already running. No duplicate backend call was made.",
+    "circuit_open": "The selected backend is temporarily unhealthy. No backend call was made.",
     "backend_busy": "Search backend is handling another operation; use existing evidence rather than repeatedly retrying.",
 }
+
+def _failure_class(row):
+    code=row.get("error")
+    status=row.get("status")
+    if row.get("retry_disposition")=="suppressed":
+        return "suppressed"
+    if status=="invalid_request" or code in ("attachment_required","select_one_attachment","invalid_image","invalid_mime"):
+        return "input"
+    if code in ("operator_review_required","backend_revision_denied","profile_runtime_unverified","visual_schema_changed",
+                "worker_failed","visual_module_import_failed","remote_tls_failed","backend_profile_mismatch"):
+        return "operator_action"
+    if code in ("provider_blocked","provider_challenge","provider_login_required","provider_consent_required","provider_http","provider_redirect_blocked"):
+        return "provider_refusal"
+    if status=="blocked" or status=="unsupported":
+        return "policy_or_authorization"
+    if status=="rate_limited" or code in ("timeout","deadline","remote_timeout","timeout_budget","backend_busy","c005_busy",
+        "dns_failed","transport_failed","remote_transport_failed","tor_connect_failed","tor_dns_failed","provider_rate_limited"):
+        return "transient"
+    return "no_results" if status=="no_results" else "unknown_outcome"
 
 def _simple_fields(row, keys, text_limit=600):
     if not isinstance(row, dict):
@@ -62,6 +91,10 @@ def _simple_result(raw, operation, profile):
         out["error"] = code
         if code in _SIMPLE_ERRORS:
             out["message"] = _SIMPLE_ERRORS[code]
+    for key in ("stage","http_status","previous_error","retry_disposition"):
+        out.update(_simple_fields(row,(key,),100))
+    if status in ("blocked","unavailable","rate_limited","unsupported"):
+        out.setdefault("retry_disposition","stop_unchanged")
     if isinstance(row.get("fault_reason"),str):
         out["fault_reason"]=row["fault_reason"][:100]
     if type(row.get("attachment_count")) is int:
@@ -135,6 +168,15 @@ def _simple_result(raw, operation, profile):
         if isinstance(row.get("visual_lead_quality"), str):
             out["quality"] = row["visual_lead_quality"]
         out.update(_simple_fields(row, ("provider", "identity_verified")))
+        providers=_simple_rows(row.get("providers"),("provider","status","error","http_status"),2,100)
+        if providers:
+            out["providers"]=providers
+        if isinstance(row.get("fallback_status"),str):
+            out["fallback_status"]=row["fallback_status"]
+            out["fallback_results"]=_simple_rows(row.get("fallback_results"),("title","url","snippet","description"),5)
+        if status in ("blocked","unavailable","rate_limited","unsupported","no_results"):
+            out["fallback"] = "Use same-profile text search only with independent descriptive evidence; a different image provider requires explicit user authorization."
+            out.setdefault("retry_disposition","stop_unchanged")
         if status in ("ok","partial","no_results"):
             out["note"] = "Provider matches are leads, not independently verified identity."
     if row.get("attachment_cleanup") == "ttl_pending":
@@ -145,6 +187,11 @@ def _simple_result(raw, operation, profile):
         warnings = [x[:240] for x in row["warnings"] if isinstance(x, str) and x.strip()][:3]
         if warnings:
             out["warnings"] = warnings
+    if out.get("retry_disposition") in ("suppressed","stop_unchanged"):
+        out["failure_protocol"]="tethys-search-failure-v1"
+        out["error_class"]=_failure_class(out)
+    elif status=="invalid_request" or out.get("error")=="select_one_attachment":
+        out["error_class"]="input"
     return out
 
 class Tools:
@@ -205,9 +252,10 @@ class Tools:
     async def reverse_image(self, kind: Literal["similar","artwork","anime_scene"]="similar",
                             profile: Literal["standard","private","tor"]="standard",
                             url: Optional[str]=None, attachment_index: Optional[int]=None,
+                            fallback_query: Optional[str]=None,
                             __user__: dict=None, __metadata__: dict=None, __files__: list=None,
                             __messages__: list=None, __event_emitter__=None) -> str:
-        """Search a user-selected image from this chat, including earlier turns, or an explicit public HTTPS image URL. Omit attachment_index first; if multiple images are found, select the intended 1-based index from attachments (newest turn first, user_turns_ago=0 is current). Never use 0, guess an index, or repeat unchanged errors. Ask if unclear. Use only one image source; keep the profile."""
+        """Search a user-selected image from this chat, including earlier turns, or an explicit public HTTPS image URL. Omit attachment_index first; if multiple images are found, select the intended 1-based index from attachments (newest turn first, user_turns_ago=0 is current). Never use 0, guess an index, or repeat unchanged errors. Ask if unclear. Use only one image source; keep the profile. Optional fallback_query is an independent factual text clue for one same-profile text search if visual providers fail; omit when no such clue is known."""
         mode = {"similar": "visual_similarity", "artwork": "artwork", "anime_scene": "anime_scene"}.get(kind)
         if mode is None:
             await _emit(__event_emitter__,"Tethys Search: invalid_request",True)
@@ -215,4 +263,5 @@ class Tools:
                                "message":_SIMPLE_ERRORS["invalid_visual_mode"]})
         return await self._run("reverse_image", profile, {"__user__": __user__, "__metadata__": __metadata__, "__files__": __files__,
                                "__messages__": __messages__, "__event_emitter__": __event_emitter__},
-                               mode=mode, url=url, attachment_index=attachment_index, max_results=5)
+                               mode=mode, url=url, attachment_index=attachment_index, max_results=5, __fallback_query__=fallback_query)
+

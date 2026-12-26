@@ -132,7 +132,7 @@ def reverse(row,*,network_call=None):
     if image.get("status")!="ok":
         return image|{"stage":"image_normalization"}
     return network_call({"provider":row["provider"],"profile":profile,"consent":True,
-                    "image_b64":image["data_b64"],"sha256":image["sha256"],"api_key":row["api_key"]})
+                    "image_b64":image["data_b64"],"sha256":image["sha256"],"api_key":row["api_key"]})|{"stage":"visual_providers"}
 
 def visual_search(row,*,network_call=None):
     profile=row.get("profile")
@@ -445,3 +445,4 @@ def main():
 
 if __name__=="__main__":
     sys.exit(main())
+

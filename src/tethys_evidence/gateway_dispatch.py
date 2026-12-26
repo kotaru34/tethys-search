@@ -85,6 +85,55 @@ def public_value(value,depth=0):
                 if isinstance(k,str) and k.casefold() not in FORBIDDEN_KEYS}
     raise ValueError("response_type")
 
+# Fixed worker codes, never provider text or URLs.
+VISUAL_ERRORS=frozenset("""
+public_image_url_required image_http_status image_content_type visual_fixture_unavailable
+provider_rate_limited provider_blocked visual_schema_changed invalid_image image_budget image_too_large
+provider_not_admitted provider_challenge provider_consent_required profile_visual_not_admitted
+profile_runtime_unverified profile_policy_changed profile_network_invalid profile_policy_migration_required
+provider_http provider_redirect provider_content_type provider_failed worker_failed visual_module_import_failed
+provider_redirect_blocked provider_redirect_loop provider_redirect_budget provider_login_required
+provider_text_search_redirect provider_signature_required visual_body_budget upload_budget sanitized_jpeg_required
+image_digest_mismatch invalid_base64 invalid_visual_mode visual_endpoint_blocked
+deadline timeout dns_failed dns_no_ipv4 tls_failed transport_failed tor_connect_failed tor_dns_failed
+tor_auth_failed tor_auth_unavailable socks_eof invalid_proxy_binding visual_namespace_mismatch
+header_budget body_budget byte_budget request_budget incomplete_body ambiguous_header ambiguous_framing
+unsupported_content_encoding destination_blocked onion_boundary redirect_budget redirect_loop
+""".split())
+VISUAL_PROVIDERS=frozenset(("yandex_cbir","iqdb","trace.moe","bing_visual","google_lens"))
+
+def visual_diagnostics(out,result):
+    if result.get("stage") in ("image_acquisition","image_normalization","visual_providers"):
+        out["stage"]=result["stage"]
+    if isinstance(result.get("error"),str) and result["error"] in VISUAL_ERRORS:
+        out["error"]=result["error"]
+    if type(result.get("http_status")) is int and 100<=result["http_status"]<=599:
+        out["http_status"]=result["http_status"]
+    raw=result.get("providers")
+    if not isinstance(raw,list):
+        return
+    rows=[]
+    for item in raw[:2]:
+        if not isinstance(item,dict) or not isinstance(item.get("provider"),str) or item["provider"] not in VISUAL_PROVIDERS or item.get("status") not in STATUS:
+            continue
+        row={k:item[k] for k in ("provider","status")}
+        if isinstance(item.get("error"),str) and item["error"] in VISUAL_ERRORS:
+            row["error"]=item["error"]
+        if type(item.get("http_status")) is int and 100<=item["http_status"]<=599:
+            row["http_status"]=item["http_status"]
+        rows.append(row)
+    out["providers"]=rows
+    if len(rows)==1 and out["status"]=="unavailable" and out.get("error")=="backend_unavailable":
+        row=rows[0]
+        if row.get("status")=="rate_limited" or row.get("error")=="provider_rate_limited" or row.get("http_status")==429:
+            out.update(status="rate_limited",error="provider_rate_limited")
+        elif row.get("status")=="blocked" or row.get("error")=="provider_blocked" or row.get("http_status") in (401,403):
+            out.update(status="blocked",error="provider_blocked")
+        elif row.get("error"):
+            out["error"]=row["error"]
+        if "http_status" in row:
+            out["http_status"]=row["http_status"]
+
 def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
     if profile!="standard" and (profile not in PRIVATE_PROFILES or op not in ("profile_fetch_live","visual_search","reverse_image")):
         raise ValueError("backend_profile_mismatch")
@@ -97,7 +146,7 @@ def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
         status="invalid_request"
     out=envelope(status,profile)
     for k in PUBLIC_FIELDS["fetch_live" if op=="profile_fetch_live" else op]:
-        if k in result:
+        if k in result and not (k=="providers" and op=="visual_search"):
             out[k]=public_value(result[k])
     if limit is not None:
         for k in ("results","matches","image_hints","source_evidence","contextual_leads"):
@@ -131,15 +180,7 @@ def public_response(op,result,limit=None,*,snapshot=False,profile="standard"):
     if op in ("fetch_live","profile_fetch_live") and result.get("error") in ("access_interstitial","no_extracted_text","profile_fetch_not_admitted","profile_runtime_unverified","profile_policy_changed","profile_network_invalid","profile_policy_migration_required","invalid_url","invalid_onion","onion_requires_tor","destination_blocked","onion_boundary","http_status","runtime_profile_postflight"):
         out["error"]=result["error"]
     if op in ("reverse_image","visual_search"):
-        # The acquisition/normalization code comes from our bounded worker,
-        # not provider prose. Keep actionable fixed error codes only.
-        if result.get("stage") in ("image_acquisition","image_normalization","visual_providers"):
-            out["stage"]=result["stage"]
-        if result.get("error") in ("public_image_url_required","image_http_status","image_content_type",
-                                   "visual_fixture_unavailable","provider_rate_limited","provider_blocked",
-                                   "visual_schema_changed","invalid_image","image_budget","image_too_large",
-                                   "provider_not_admitted","provider_challenge","provider_consent_required","profile_visual_not_admitted","profile_runtime_unverified","profile_policy_changed","profile_network_invalid","profile_policy_migration_required"):
-            out["error"]=result["error"]
+        visual_diagnostics(out,result)
     if op=="pdf_text" and result.get("status")=="insufficient" and result.get("text_layer")=="none":
         out["error"]="no_text_layer"
     if len(json.dumps(out,ensure_ascii=True,allow_nan=False).encode())>(2*1024*1024+256*1024 if snapshot else MAX_RESPONSE):
@@ -344,6 +385,12 @@ class Gateway:
                     # Use one existing C005 bounded extraction, then page it.
                     request["max_chars"]=SNAPSHOT_CHARS
                 result=self.backend(request)
+                if (isinstance(result,dict) and result.get("status")=="rate_limited"
+                        and result.get("error")=="c005_busy"):
+                    # Operator explicitly confirmed no job entered the C005 lock.
+                    # Reuse the already validated/consumed plan, not the grant.
+                    time.sleep(0.25)
+                    result=self.backend(request)
                 if (private_fetch or private_visual) and isinstance(result,dict) and result.get("profile") is None and result.get("status") in ("unavailable","rate_limited","invalid_request") and set(result)<={"status","error","error_type","fault_reason"}:
                     result=dict(result,profile=profile)
                 out=public_response(request["operation"],result,p.get("max_results"),snapshot=op=="fetch",profile=profile)
@@ -368,3 +415,4 @@ class Gateway:
                 return respond(envelope("unavailable",profile,error="backend_failed"))
         finally:
             self.active.release()
+

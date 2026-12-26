@@ -24,6 +24,7 @@ RECOVERY=ROOT/"scripts/backend_idle.py"
 FAULT=Path("/run/tethys-c008-backend-fault")
 REVISION=re.compile(r"[0-9a-f]{40}\Z")
 DEADLINE=330
+VISUAL_DEADLINE=210
 FAULT_REASONS=frozenset(("operator_failed","c005_object_missing","worker_runtime_failed",
     "upload_process_remains_guard_retained","stale_guard_review","standard_core_changed",
     "network_preflight","profile_upload_cleanup_failed","visual_namespace_mismatch",
@@ -199,7 +200,7 @@ class OperatorBackend:
             process=sp.Popen(["/usr/bin/python3","-I","-B",str(OPERATOR)],cwd="/",env=ENV,
                              stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL,start_new_session=True)
             out,_=process.communicate(json.dumps(row,ensure_ascii=True,separators=(",",":")).encode("ascii"),
-                                      timeout=self.deadline)
+                                      timeout=min(self.deadline,VISUAL_DEADLINE) if row["operation"] in ("reverse_image","visual_search") else self.deadline)
             if process.returncode not in (0,1) or not 1<=len(out)<=MAX_REPLY:
                 raise ValueError("operator_protocol")
             result=json.loads(out)
@@ -225,3 +226,4 @@ class OperatorBackend:
                 except (OSError,sp.SubprocessError):
                     pass
             return self.fault_reply()
+

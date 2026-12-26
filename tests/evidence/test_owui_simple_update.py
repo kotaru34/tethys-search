@@ -11,7 +11,7 @@ class UpdateTests(unittest.TestCase):
     def setUp(self):
         self.content,_=build()
         self.before={"id":"tethys_search","name":"Tethys Search","user_id":"owner",
-                     "content":self.content.replace("version: 0.9.2","version: 0.9.1",1),
+                     "content":self.content.replace("version: 0.9.3","version: 0.9.1",1),
                      "meta":{"description":"existing"},"write_access":True,"is_active":True,
                      "access_grants":[{"permission":"read","principal_id":"fixture"}],
                      "specs":[{"name":name} for name in sorted(FUNCTIONS)]}
@@ -56,3 +56,4 @@ class UpdateTests(unittest.TestCase):
             return row
         with self.assertRaisesRegex(ValueError,"registry_verification_failed"):
             update(3000,"fixture",self.content,api=changed)
+

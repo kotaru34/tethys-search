@@ -8,6 +8,7 @@ import http.client
 import json
 import re
 import secrets
+import ssl
 from urllib.parse import urlencode,urlsplit,urljoin,parse_qs
 from tethys_search.fetch_policy import FetchError,target
 from tethys_search.fetch_filters import blocked
@@ -335,11 +336,16 @@ def visual_upload(row,transport):
     except FetchError as exc:
         exc.visual_trace=trace
         raise
-    except (ValueError,TypeError,KeyError,RecursionError,OSError,http.client.HTTPException):
-        exc=FetchError("provider_failed")
+    except (ValueError,TypeError,KeyError,RecursionError,OSError,http.client.HTTPException) as cause:
+        code=("timeout" if isinstance(cause,TimeoutError) else
+              "tls_failed" if isinstance(cause,ssl.SSLError) else
+              "transport_failed" if isinstance(cause,(OSError,http.client.HTTPException)) else
+              "provider_failed")
+        exc=FetchError(code)
         exc.visual_trace=trace
         raise exc from None
     # Limit pipe output; merge worker retains only normalized candidates.
     result["matches"]=result["matches"][:60]
     result["http_trace"]=trace
     return result
+

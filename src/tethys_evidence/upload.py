@@ -248,7 +248,13 @@ def main():
             result["http_trace"]=exc.visual_trace
             if exc.visual_trace:
                 result["http_status"]=exc.visual_trace[-1]["http_status"]
-    except (ValueError,TypeError,KeyError,RecursionError,ssl.SSLError,OSError,http.client.HTTPException):
+    except TimeoutError:
+        result={"status":"unavailable","error":"timeout"}
+    except ssl.SSLError:
+        result={"status":"unavailable","error":"tls_failed"}
+    except (OSError,http.client.HTTPException):
+        result={"status":"unavailable","error":"transport_failed"}
+    except (ValueError,TypeError,KeyError,RecursionError):
         result={"status":"unavailable","error":"provider_failed"}
     except Exception:
         result={"status":"unavailable","error":"worker_failed"}
@@ -257,3 +263,4 @@ def main():
 
 if __name__=="__main__":
     sys.exit(main())
+
