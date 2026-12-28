@@ -1,5 +1,5 @@
 import unittest
-from tethys_evidence.gateway_contract import Principal,AttachmentVault,ContractError,plan
+from tethys_evidence.gateway_contract import Principal,AttachmentVault,ContractError,admitted_visual,plan,visual_destinations
 
 class GatewayTests(unittest.TestCase):
     def setUp(self):
@@ -9,10 +9,10 @@ class GatewayTests(unittest.TestCase):
         self.other=Principal("yuki_user","chat_2",("standard",))
         self.img=self.v.add(self.p,"standard","image/jpeg",b"fixture image")
     def grant(self,providers=None,mode="product",crop=None):
-        return self.v.grant(self.p,self.img,"standard",mode,providers or ["yandex_cbir"],crop)
+        return self.v.grant(self.p,self.img,"standard",mode,providers or ["bing_visual"],crop)
     def row(self,g,**changes):
         return {"operation":"reverse_image","profile":"standard","attachment_id":self.img,
-                "mode":"product","providers":["yandex_cbir"],"consent_id":g}|changes
+                "mode":"product","providers":["bing_visual"],"consent_id":g}|changes
     def test_scoped_one_shot(self):
         g=self.grant()
         result=plan(self.row(g),self.p,self.v)
@@ -35,8 +35,19 @@ class GatewayTests(unittest.TestCase):
     def test_provider_escalation(self):
         g=self.grant()
         with self.assertRaisesRegex(ContractError,"consent_required"):
-            plan(self.row(g,providers=["yandex_cbir","bing_visual"]),self.p,self.v)
-        self.assertEqual(plan(self.row(g),self.p,self.v)["providers"],["yandex_cbir"])
+            plan(self.row(g,providers=["bing_visual","google_lens"]),self.p,self.v)
+        self.assertEqual(plan(self.row(g),self.p,self.v)["providers"],["bing_visual"])
+    def test_removed_provider_is_not_admitted_for_any_role(self):
+        # Yandex is removed from the contract, so a request naming it is refused
+        # rather than quietly reassigned to another provider.
+        for mode in ("duplicate","visual_similarity","product"):
+            self.assertFalse(admitted_visual(mode,["yandex_cbir"]))
+            with self.assertRaisesRegex(ContractError,"invalid_providers"):
+                visual_destinations(mode,["yandex_cbir"])
+    def test_one_destination_per_role(self):
+        self.assertTrue(admitted_visual("duplicate",["tineye_searxng"]))
+        self.assertTrue(admitted_visual("product",["google_lens"]))
+        self.assertFalse(admitted_visual("product",["iqdb"]))
     def test_crop_bound(self):
         g=self.grant(crop=[0,0,500,500])
         with self.assertRaisesRegex(ContractError,"consent_required"):
@@ -73,6 +84,11 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError,"attachment_unavailable"):
             plan(self.row(g),self.p,self.v)
     def test_paid_and_unknown_denied(self):
-        for provider in ("tineye","google_lens","unknown"):
+        # A paid provider and a provider outside its role are both refused. Admission is
+        # by role, so the same provider is accepted only where it produced results.
+        for provider in ("tineye","unknown"):
             with self.assertRaisesRegex(ContractError,"invalid_providers"):
                 self.grant([provider])
+        with self.assertRaisesRegex(ContractError,"invalid_providers"):
+            self.grant(["google_lens"],"duplicate")  # wrong role
+        self.grant(["google_lens"],"product")

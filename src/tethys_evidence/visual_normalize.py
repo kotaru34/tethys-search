@@ -8,7 +8,7 @@ from tethys_search.fetch_policy import FetchError,target
 from .lookup import tokens
 
 MODES=("duplicate","visual_similarity","product")
-PROVIDERS=("bing_visual","yandex_cbir","google_lens","iqdb")
+PROVIDERS=("bing_visual","google_lens","iqdb")
 MAX_HTML=4*1024*1024
 MAX_PER_SECTION=60
 # Fixed public schema vocabulary. Never expose raw page text, keys, URLs,
@@ -33,6 +33,7 @@ SCHEMA_NESTED_KEYS=("source","site","snippet","serpItem","origin","linkInfo","ur
 SCHEMA_COUNTS=("body_bytes","state_attributes","state_objects","state_parse_errors","state_without_initial","scripts","forms","images_app_roots")
 SCHEMA_FLAGS=("challenge","login","consent","preview_expired","preview_zero_width","preview_present")
 TRACKING={"fbclid","gclid","yclid","msclkid"}
+PROVIDER_OWN_HOSTS=("bing.com","microsoft.com","bing.net","msftauth.net","google.com","gstatic.com","googleusercontent.com","iqdb.org")
 
 def clean_text(raw,limit=300):
     if not isinstance(raw,str):
@@ -73,13 +74,13 @@ def dict_at(obj,*keys):
         obj=obj.get(k)
     return obj
 
-def yandex_page(raw):
+def page_source(raw):
     url=source_url(raw)
     if not url:
         return None
     p=urlsplit(url)
     domain=p.hostname or ""
-    if domain in ("yandex.com","yandex.ru","www.yandex.com","www.yandex.ru","images.yandex.com","images.yandex.ru","clck.yandex.com","clck.yandex.ru") or domain=="yandex.net" or domain.endswith(".yandex.net"):
+    if domain in PROVIDER_OWN_HOSTS:
         return None
     if p.path.lower().endswith((".jpg",".jpeg",".png",".webp",".gif",".avif",".svg")):
         return None
@@ -87,7 +88,7 @@ def yandex_page(raw):
 
 def similar_page(item):
     for path in PAGE_PATHS:
-        url=yandex_page(dict_at(item,*path))
+        url=page_source(dict_at(item,*path))
         if url:
             return url
     return None
@@ -114,27 +115,21 @@ def image_key(value):
     except (FetchError,ValueError,TypeError):
         return None
 
-def yandex_source_index(state):
+def source_index(rows):
+    # Rows are (image_url, page_url, title) as the provider emitted them.
     by_image={}
     by_title={}
-    # Work within one state only; include full and abbreviated site lists.
-    # Limit index to a bounded 120 source rows from each known section.
-    for section in ("cbirSites","cbirSitesList"):
-        rows=rows_at(state,section,"sites")
-        for rank,item in enumerate((rows or [])[:120],1):
-            if not isinstance(item,dict):
-                continue
-            url=yandex_page(item.get("url"))
-            if not url or rank>120:
-                continue
-            for key in {image_key(item.get("originalImage")),image_key(dict_at(item,"originalImage","url")),
-                        image_key(dict_at(item,"thumb","url"))}-{None}:
-                dst=by_image.setdefault(key,{})
-                dst[url]=min(rank,dst.get(url,rank))
-            key=title_key(item.get("title"))
-            if key:
-                dst=by_title.setdefault(key,{})
-                dst[url]=min(rank,dst.get(url,rank))
+    for rank,(image,url,title) in enumerate(rows,1):
+        if not isinstance(url,str):
+            continue
+        key=image_key(image)
+        if key:
+            dst=by_image.setdefault(key,{})
+            dst[url]=min(rank,dst.get(url,rank))
+        key=title_key(title)
+        if key:
+            dst=by_title.setdefault(key,{})
+            dst[url]=min(rank,dst.get(url,rank))
     return by_image,by_title
 
 def correlate_source(item,index):
@@ -192,7 +187,7 @@ class StateParser(HTMLParser):
             loc=(a.get("action") or a.get("src") or "").lower()
             if "captcha" in loc or "showcaptcha" in loc or "/sorry/" in loc:
                 self.challenge=True
-            if "/login" in loc or "passport.yandex" in loc or "login.live.com" in loc:
+            if "/login" in loc in loc or "login.live.com" in loc:
                 self.login=True
             if "/consent" in loc or "consent." in loc:
                 self.consent=True
@@ -305,92 +300,6 @@ def page_state(body,diagnostic=None):
     if parser.consent:
         raise FetchError("provider_consent_required")
     return parser.states
-
-def yandex_results(body,mode,diagnostic=None):
-    states=page_state(body,diagnostic)
-    if not states:
-        raise FetchError("visual_schema_changed")
-    matches=[]
-    source_evidence=[]
-    image_hints=[]
-    seen_hints=set()
-    section_seen=False
-    malformed=0
-    direct_count=0
-    similar_count=0
-    source_count=0
-    linked_count=0
-    for state in states:
-        index=yandex_source_index(state) if mode in ("product","visual_similarity") else ({},{})
-        preview=state.get("cbirPreview")
-        if isinstance(preview,dict) and (preview.get("imageExpired") is True or preview.get("imageWidth")==0):
-            raise FetchError("provider_image_unavailable")
-        sections=[]
-        if mode=="duplicate":
-            sections=[("duplicate","cbirSites","sites"),("duplicate","cbirSitesList","sites")]
-        elif mode=="visual_similarity":
-            sections=[("visual_similarity","cbirSimilar","thumbs"),("duplicate","cbirSites","sites"),("duplicate","cbirSitesList","sites")]
-        elif mode=="product":
-            sections=[("product","cbirMarketProducts","products"),("visual_similarity","cbirSimilar","thumbs"),
-                      ("duplicate","cbirSites","sites"),("duplicate","cbirSitesList","sites")]
-        else:
-            raise FetchError("invalid_visual_mode")
-        for kind,k1,k2 in sections:
-            values=rows_at(state,k1,k2)
-            if values is None:
-                continue
-            if kind!="duplicate" or mode=="duplicate":
-                section_seen=True
-            if kind=="product":
-                direct_count+=len(values)
-            elif kind=="visual_similarity":
-                similar_count+=len(values)
-            elif k1=="cbirSites":
-                source_count+=len(values)
-            for i,item in enumerate(values[:MAX_PER_SECTION],1):
-                if not isinstance(item,dict):
-                    malformed+=1
-                    continue
-                # Explicit page links only. Titles without page URLs are
-                # retained separately as discovery hints, not fake matches.
-                link=yandex_page(item.get("url")) if kind=="duplicate" else similar_page(item)
-                if kind=="product" and not link:
-                    link=yandex_page(item.get("url"))
-                name=item.get("title") or item.get("name") or dict_at(item,"source","title")
-                association=None
-                if kind=="visual_similarity" and not link:
-                    association=correlate_source(item,index)
-                    if association:
-                        link=association[0]
-                r=result_row("yandex_cbir",kind,i,link,name,item.get("description",""))
-                if r:
-                    if association:
-                        r["link_basis"]=association[2]
-                        r["source_rank"]=association[1]
-                        linked_count+=1
-                    if kind=="duplicate" and mode!="duplicate":
-                        source_evidence.append(r)
-                    else:
-                        matches.append(r)
-                else:
-                    malformed+=1
-                    title=clean_text(name)
-                    if kind=="visual_similarity" and title and title.casefold() not in seen_hints and len(image_hints)<20:
-                        seen_hints.add(title.casefold())
-                        image_hints.append({"provider":"yandex_cbir","match_type":"visual_similarity",
-                                            "provider_rank":i,"title":title,"identity_verified":False})
-    if not section_seen and not source_evidence:
-        raise FetchError("visual_schema_changed")
-    if not matches and malformed and not source_evidence and not image_hints:
-        raise FetchError("visual_schema_changed")
-    # Partial means usable evidence exists but some requested visual rows
-    # were unparsed or there are only source pages / unlinked title hints.
-    status=("partial" if malformed else "ok") if matches else ("partial" if source_evidence or image_hints else "no_results")
-    return {"status":status,"provider":"yandex_cbir","matches":matches,
-            "source_evidence":source_evidence[:60],"image_hints":image_hints,
-            "direct_product_count":direct_count,"similar_count":similar_count,"source_count":source_count,
-            "linked_visual_count":linked_count,
-            "unparsed_items":malformed}
 
 def bing_results(payload,mode):
     if not isinstance(payload,dict) or not isinstance(payload.get("tags"),list):

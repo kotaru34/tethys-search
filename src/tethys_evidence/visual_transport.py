@@ -115,7 +115,7 @@ def exchange(transport,url,method,body=None,mime=None,trace=None,*,session=None)
         raise FetchError("provider_not_admitted")
     t=target(url,transport.profile,transport.extra)
     path=t.path.split("?",1)[0]
-    allowed=(t.host,path) in (("yandex.com","/images/search"),("www.bing.com","/images/search"),
+    allowed=(t.host,path) in (("www.bing.com","/images/search"),("www.bing.com","/images/api/custom/knowledge"),
                               ("www.bing.com","/images/api/custom/knowledge"))
     if t.host=="www.bing.com" and path=="/images/detail/search" and method=="GET":
         allowed=True
@@ -307,7 +307,9 @@ def visual_upload(row,transport):
     if not isinstance(row,dict) or set(row)!={"operation","provider","profile","consent","image_b64","sha256","mode"}:
         raise FetchError("invalid_request")
     provider=row["provider"]
-    if provider not in ("bing_visual","yandex_cbir","google_lens","iqdb") or transport.profile not in ("standard","private","tor") or row["profile"]!=transport.profile or row["consent"] is not True or (transport.profile!="standard" and provider not in ("yandex_cbir","iqdb")):
+    # Only providers whose own path produced results are admitted here. The duplicate role
+    # is a search-engine path and never reaches an upload.
+    if provider not in ("bing_visual","google_lens","iqdb") or transport.profile not in ("standard","private","tor") or row["profile"]!=transport.profile or row["consent"] is not True or (transport.profile!="standard" and provider!="iqdb"):
         raise FetchError("provider_not_admitted")
     mode=row["mode"]
     if mode not in MODES:
@@ -332,7 +334,7 @@ def visual_upload(row,transport):
             from .iqdb import iqdb
             result=iqdb(transport,data,mode,trace)
         else:
-            result=(yandex if provider=="yandex_cbir" else bing)(transport,data,mode,trace)
+            result=bing(transport,data,mode,trace)
     except FetchError as exc:
         exc.visual_trace=trace
         raise
