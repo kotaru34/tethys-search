@@ -10,6 +10,7 @@ from .visual_normalize import MAX_HTML,result_row,source_url,clean_text
 UPLOAD="https://lens.google.com/v3/upload"
 TAB={"product":"37","visual_similarity":"44","duplicate":"48"}
 RESULT_HOSTS=("www.google.com","lens.google.com")
+CHALLENGE_TEXT=("unusual traffic","are you a robot","please click here","captcha")
 VOID=frozenset(("area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"))
 
 def result_location(base,raw):
@@ -139,6 +140,11 @@ class LensParser(HTMLParser):
         if tag not in VOID:
             self.handle_endtag(tag)
     def handle_data(self,data):
+        low = data.casefold()
+        # Measured live 2026-12-28: the same exit can return an interstitial with no form
+        # action at all, so the text itself is the only signal. A gate is a gate.
+        if any(m in low for m in CHALLENGE_TEXT):
+            self.flags.add("challenge")
         if self.page_title_depth is not None and len(self.page_title)<32:
             self.page_title.append(data[:300])
         if self.anchor is not None and self.title_depth is not None and len(self.title)<64:
