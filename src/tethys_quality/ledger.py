@@ -138,8 +138,9 @@ def should_escalate(detail):
 
 def record_assessment(state, assessment, profile='standard', scope='search'):
     # Consume the existing assessment shape without changing how providers are contacted.
-    # Assessment elapsed_ms covers the whole request, so it is attributed to the request row
-    # when several engines were asked, and to the single engine row when only one was asked.
+    # Each engine is counted once. A per-engine fact from engine_failures wins over the
+    # aggregate summary kind; the whole-request time belongs to the request row, not to
+    # every engine in the group.
     if not isinstance(assessment, dict):
         raise ValueError('assessment_shape')
     engines = [x for x in (assessment.get('requested_engines') or []) if isinstance(x, str) and x]
@@ -148,26 +149,26 @@ def record_assessment(state, assessment, profile='standard', scope='search'):
     if main not in OUTCOMES:
         main = 'unknown'
     # An empty result list does not prove the engine ran.
-    outcome = main if main != 'unknown' else ('ok' if assessment.get('results') else 'no_results')
-    challenge = 'unsolved' if main == 'challenge' else 'not_challenged'
+    fallback = main if main != 'unknown' else ('ok' if assessment.get('results') else 'no_results')
+    per_engine = {}
+    for failure in assessment.get('engine_failures') or []:
+        if isinstance(failure, dict) and isinstance(failure.get('engine'), str):
+            value = failure.get('reason')
+            if value in OUTCOMES:
+                per_engine[failure['engine']] = value
     elapsed = int(assessment.get('elapsed_ms') or 0)
     for engine in engines:
+        outcome_for_engine = per_engine.get(engine) or fallback
+        challenge = 'unsolved' if outcome_for_engine == 'challenge' else 'not_challenged'
         record(state, profile=profile, scope=scope, target_name=engine, path='http',
-               outcome=outcome, elapsed_ms=elapsed if len(engines) == 1 else 0,
+               outcome=outcome_for_engine, elapsed_ms=elapsed if len(engines) == 1 else 0,
                challenge=challenge)
     if len(engines) > 1:
         record(state, profile=profile, scope=scope, target_name='request', path='http',
-               outcome=outcome, elapsed_ms=elapsed, challenge=challenge)
-    for failure in assessment.get('engine_failures') or []:
-        if not isinstance(failure, dict) or not isinstance(failure.get('engine'), str):
-            continue
-        detail_reason = failure.get('reason')
-        if detail_reason not in OUTCOMES:
-            continue
-        record(state, profile=profile, scope=scope, target_name=failure['engine'], path='http',
-               outcome=detail_reason, elapsed_ms=0,
-               challenge='unsolved' if detail_reason == 'challenge' else 'not_challenged')
+               outcome=fallback, elapsed_ms=elapsed,
+               challenge='unsolved' if fallback == 'challenge' else 'not_challenged')
     return state
+
 
 
 def record_fetch(state, result, profile='standard', scope='fetch'):
