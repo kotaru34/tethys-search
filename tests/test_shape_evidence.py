@@ -37,3 +37,21 @@ class ShapeTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ClientShapeByRepetition(unittest.TestCase):
+    def test_a_client_difference_proven_by_repetition_is_executable(self):
+        # Same exit, same target, repeated: the plain path was refused state while an
+        # executing path on a different client signature produced result rows. The
+        # difference follows the client signature, so it is a client shape even though
+        # the outcome name is a refusal.
+        shape, action, outcome = cause_shape({'outcome': 'provider_error', 'observations': 3,
+                                             'same_exit': True, 'signals': ['client_differs']})
+        self.assertEqual(shape, 'client-shaped')
+        self.assertEqual(action, 'use the path that produced results')
+
+    def test_a_single_observation_still_names_no_cause(self):
+        shape, action, outcome = cause_shape({'outcome': 'provider_error', 'observations': 1,
+                                             'same_exit': True, 'signals': ['client_differs']})
+        # One observation cannot name a cause, whatever signal it carries.
+        self.assertEqual(action, 'no cause claimed')
+        self.assertNotEqual(shape, 'client-shaped')

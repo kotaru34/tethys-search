@@ -36,6 +36,12 @@ def cause_shape(evidence):
         if evidence.get('same_exit') and observed >= 2 and 'client_differs' in signals:
             return 'client-shaped', 'executable', outcome
         return 'unattributed', 'no cause claimed', outcome
+    # Measured 2026-12-28 on the same exit and the same target: the plain path was
+    # refused state while an executing path on a different client signature produced
+    # result rows, repeatedly. A difference that follows the client signature, proven by
+    # repetition, is a client shape whatever the outcome name is, and it is executable.
+    if evidence.get('same_exit') and 'client_differs' in signals and observed >= 2:
+        return 'client-shaped', 'use the path that produced results', outcome
     if outcome == 'no_results':
         # An empty result list is not a failure and has no cause.
         return 'unattributed', 'not a failure', outcome
