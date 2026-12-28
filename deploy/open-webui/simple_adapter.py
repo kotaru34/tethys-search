@@ -151,7 +151,7 @@ def _simple_result(raw, operation, profile):
     elif operation == "reverse_image":
         keys = ("title", "source_url", "url", "image_url", "description", "provider",
                 "match_type", "similarity", "episode", "from", "to", "anilist",
-                "timestamp", "filename", "provider_similarity_percent", "association_quality")
+                "timestamp", "filename", "provider_similarity_percent")
         for key in ("matches", "source_evidence"):
             hits = []
             for item in (row.get(key) if isinstance(row.get(key), list) else [])[:8]:

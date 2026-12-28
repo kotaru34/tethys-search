@@ -208,7 +208,7 @@ def worker_transport(row,domains):
         raise FetchError("invalid_request")
     if request.get("operation")!="fetch_public_image" and request.get("profile")!=profile:
         raise FetchError("provider_not_admitted")
-    if profile!="standard" and request.get("provider") not in (None,"trace.moe","yandex_cbir","iqdb"):
+    if profile!="standard" and request.get("provider") not in (None,"trace.moe","iqdb"):
         raise FetchError("provider_not_admitted")
     return Transport(profile,row["dns"],tuple(ipaddress.IPv4Network(x) for x in row["extra"]),
                      tor_proxy=proxy,budget=Budget(35),domains=domains)

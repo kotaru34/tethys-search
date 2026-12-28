@@ -23,9 +23,9 @@ test("bounded response streaming rejects excess body and malformed JSON",async()
   await assert.rejects(boundedJSON(new Response("",{status:429})),/Rate limited/);
 });
 
-test("title-only associations cannot appear as verified visual matches",()=>{
-  const row={provider:"yandex_cbir",match_type:"visual_similarity",association_quality:"title_only_association"};
-  assert.match(referenceDetail(row,"matches"),/title association only.*not a verified visual match/);
-  assert.match(referenceDetail({...row,association_quality:"image_url_association"},"matches"),/linked image URL association.*unverified/);
-  assert.match(referenceDetail(row,"contextual_leads"),/title association only/);
+test("no association is claimed, and a hint is never shown as a match",()=>{
+  const row={provider:"google_lens",match_type:"visual_similarity"};
+  assert.match(referenceDetail(row,"matches"),/google_lens · visual_similarity · unverified/);
+  assert.match(referenceDetail({provider:"bing_visual",match_type:"product"},"matches"),/bing_visual · product · unverified/);
+  assert.match(referenceDetail({provider:"google_lens",match_type:"duplicate"},"source_evidence"),/google_lens · duplicate · unverified/);
 });

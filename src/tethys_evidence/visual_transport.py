@@ -12,9 +12,8 @@ import ssl
 from urllib.parse import urlencode,urlsplit,urljoin,parse_qs
 from tethys_search.fetch_policy import FetchError,target
 from tethys_search.fetch_filters import blocked
-from .visual_normalize import yandex_results,bing_results,page_state,MODES,MAX_HTML
+from .visual_normalize import bing_results,page_state,MODES,MAX_HTML
 
-YANDEX="https://yandex.com/images/search"
 BING="https://www.bing.com/images/search"
 KNOWLEDGE="https://www.bing.com/images/api/custom/knowledge"
 MAX_IMAGE=4*1024*1024
@@ -115,8 +114,7 @@ def exchange(transport,url,method,body=None,mime=None,trace=None,*,session=None)
         raise FetchError("provider_not_admitted")
     t=target(url,transport.profile,transport.extra)
     path=t.path.split("?",1)[0]
-    allowed=(t.host,path) in (("www.bing.com","/images/search"),("www.bing.com","/images/api/custom/knowledge"),
-                              ("www.bing.com","/images/api/custom/knowledge"))
+    allowed=(t.host,path) in (("www.bing.com","/images/search"),("www.bing.com","/images/api/custom/knowledge"))
     if t.host=="www.bing.com" and path=="/images/detail/search" and method=="GET":
         allowed=True
     if t.host=="lens.google.com" and path=="/v3/upload" and method=="POST":
@@ -252,24 +250,6 @@ def result_page(transport,url,host,body,mime,trace):
     if status!=200:
         raise FetchError("provider_redirect_blocked")
     return url,typ,raw
-
-def yandex(transport,data,mode,trace):
-    # Use an explicit CBIR tab instead of relying on the overview hydration.
-    params={"rpt":"imageview"}
-    if mode=="duplicate":
-        params["cbir_page"]="sites"
-    elif mode=="visual_similarity":
-        params["cbir_page"]="similar"
-    elif mode=="product":
-        params["cbir_page"]="products"
-    url=YANDEX+"?"+urlencode(params)
-    body,mime=multipart([("prg",b"1",None,None),("upfile",data,"image.jpg","image/jpeg")])
-    _,typ,raw=result_page(transport,url,"yandex.com",body,mime,trace)
-    if typ not in ("text/html","application/xhtml+xml"):
-        raise FetchError("provider_content_type")
-    diagnostic={}
-    trace[-1]["page_schema"]=diagnostic
-    return yandex_results(raw,mode,diagnostic)|{"http_status":200}
 
 def bing(transport,data,mode,trace):
     url=BING+"?view=detailv2&iss=sbiupload"

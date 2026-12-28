@@ -149,7 +149,7 @@ def visual_search(row,*,network_call=None):
     hint=row.get("hint","")
     count=row.get("max_results",10)
     require(isinstance(providers,list) and 1<=len(providers)<=2 and
-            all(isinstance(p,str) and p in (("yandex_cbir","iqdb") if scoped else ("bing_visual","yandex_cbir","google_lens","iqdb")) for p in providers)
+            all(isinstance(p,str) and p in (("iqdb",) if scoped else ("bing_visual","google_lens","iqdb")) for p in providers)
             and len(set(providers))==len(providers) and mode in ("duplicate","visual_similarity","product")
             and isinstance(hint,str) and len(hint)<=500 and type(count) is int and 1<=count<=20,"visual_limits")
     require(not scoped or len(providers)==1,"visual_limits")

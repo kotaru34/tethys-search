@@ -74,7 +74,7 @@ def main():
                 scene={"provider":"trace.moe","title":"Synthetic anime","source_url":"https://anilist.co/anime/1","anilist_id":1,"episode":2,"similarity":0.93}
                 response(route,200,{"status":"ok","matches":[scene|{"from_seconds":65,"to_seconds":66},scene|{"from_seconds":80,"to_seconds":81}]})
             else:
-                response(route,200,{"status":"ok","matches":[{"title":"<img src=https://external.example/pixel>","source_url":"https://example.org/reference","evidence":[{"provider":"yandex_cbir"}]}],
+                response(route,200,{"status":"ok","matches":[{"title":"<img src=https://external.example/pixel>","source_url":"https://example.org/reference","evidence":[{"provider":"google_lens"}]}],
                                     "source_evidence":[{"title":"Source fixture","source_url":"https://example.org/source"}],
                                     "image_hints":[{"title":"Hint fixture"}]})
         else:

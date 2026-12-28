@@ -102,11 +102,11 @@ def admitted_visual(mode,providers):
 def visual_destinations(mode,providers):
     require(mode in (*MODES,"anime_scene"),"invalid_visual_mode")
     # One explicit destination per role; the role table is the single source of truth.
+    # More than one is not a wider choice, it is an implicit fallback.
     allowed=ROLE_DESTINATIONS.get(mode, ())
-    require(isinstance(providers,list) and 1<=len(providers)<=len(allowed)
-            and all(isinstance(p,str) and p in allowed for p in providers)
-            and len(set(providers))==len(providers),"invalid_providers")
-    return tuple(sorted(providers))
+    require(isinstance(providers,list) and len(providers)==1 and providers[0] in allowed,
+            "invalid_providers")
+    return tuple(providers)
 
 class AttachmentVault:
     def __init__(self,clock=time.monotonic):

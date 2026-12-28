@@ -96,7 +96,7 @@ def acceptance(image,report):
         g={"profile":"standard","attachment_id":aid,"mode":"visual_similarity","providers":["iqdb"]}
         checks["iqdb_model_cannot_grant"]=local.client(local.MODEL,"attachment_grant",g,user)["status"]=="blocked"
         checks["iqdb_product_denied"]=consent("attachment_grant",g|{"mode":"product"})["status"]=="unsupported"
-        checks["iqdb_mixed_denied"]=consent("attachment_grant",g|{"providers":["iqdb","yandex_cbir"]})["status"]=="unsupported"
+        checks["iqdb_mixed_denied"]=consent("attachment_grant",g|{"providers":["iqdb","google_lens"]})["status"]=="unsupported"
         grant=consent("attachment_grant",g)
         p.require(grant.get("status")=="ok","iqdb_grant_failed")
         row=g|{"operation":"reverse_image","consent_id":grant["consent_id"],"max_results":5}

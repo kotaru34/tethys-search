@@ -80,7 +80,7 @@ class ToolSession:
                 return envelope("invalid_request",error="request_denied")
             if grant is None:
                 return envelope("blocked",error="explicit_visual_consent_required")
-            request["providers"]=["trace.moe"] if mode=="anime_scene" else ["yandex_cbir"]
+            request["providers"]=["trace.moe"] if mode=="anime_scene" else ["google_lens"]
             request["consent_id"]=grant.consent_id
             # Server-side vault is authoritative for expiry and one-use.
             # Do not retry or obtain a new grant automatically.

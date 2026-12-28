@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
 import c003_config
 
-REQ={"profile":"standard","url":"https://example.org/picture.jpg","mode":"visual_similarity","providers":["yandex_cbir"]}
+REQ={"profile":"standard","url":"https://example.org/picture.jpg","mode":"visual_similarity","providers":["google_lens"]}
 class BrowserVisualTests(unittest.TestCase):
     def test_identity_server_side_and_scope(self):
         row={"action":"url_grant","session":"a"*32,"request":REQ}

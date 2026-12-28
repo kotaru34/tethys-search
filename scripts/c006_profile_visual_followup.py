@@ -39,7 +39,7 @@ def attachment_trial(role,acquire,consent,model):
     Never retry a provider or publish the image, attachment handle or results.
     """
     t=time.monotonic()
-    report={"profile":role,"provider":"yandex_cbir","input":"attachment",
+    report={"profile":role,"provider":"google_lens","input":"attachment",
             "image_acquired":False,"attachment_added":False,"attachment_granted":False,
             "attachment_removed":False,"provider_observed":False,"content_observed":False,
             "scope_observed":False,"provider_attempted":False}
@@ -62,13 +62,13 @@ def attachment_trial(role,acquire,consent,model):
     p.require(a.get("status")=="ok" and a.get("profile")==role and isinstance(aid,str),"profile_visual_attachment_failed")
     report["attachment_added"]=True
     try:
-        req={"profile":role,"attachment_id":aid,"mode":"visual_similarity","providers":["yandex_cbir"]}
+        req={"profile":role,"attachment_id":aid,"mode":"visual_similarity","providers":["google_lens"]}
         grant=consent("attachment_grant",req)
         p.require(grant.get("status")=="ok" and grant.get("profile")==role and isinstance(grant.get("consent_id"),str),"profile_visual_grant_failed")
         report["attachment_granted"]=True
         report["provider_attempted"]=True
         result=model(req|{"operation":"reverse_image","consent_id":grant["consent_id"],"max_results":3})
-        observation=visual.observe(role,"yandex_cbir",result)
+        observation=visual.observe(role,"google_lens",result)
         report.update({k:observation[k] for k in ("scope_observed","provider_observed","content_observed","matches","source_evidence")})
         report.update(status=safe_status(observation["status"]),error=safe_code(observation["error"]),
                       stage=safe_code(observation["stage"]),http_status=safe_http(observation["http_status"]))

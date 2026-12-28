@@ -179,7 +179,7 @@ def run(mode,revision):
             # Dummy attachment stays inside gateway on guest. Only CI fake backend
             # receives its bytes, so this test never uploads a real photograph.
             a=consent("attachment_add",{"profile":"standard","mime":"image/jpeg","data_b64":"YWJj"})["attachment_id"]
-            grant={"profile":"standard","attachment_id":a,"mode":"product","providers":["yandex_cbir"]}
+            grant={"profile":"standard","attachment_id":a,"mode":"product","providers":["google_lens"]}
             c=consent("attachment_grant",grant)["consent_id"]
             row=grant|{"operation":"reverse_image","consent_id":c}
             checks["cross_chat_denied"]=model(row,chat="other_chat")["status"]=="invalid_request"

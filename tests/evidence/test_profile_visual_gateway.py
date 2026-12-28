@@ -19,7 +19,7 @@ class ProfileVisualGatewayTests(unittest.TestCase):
         self.assertEqual(self.call(gw,"consent","attachment_add",add|{"mime":"application/pdf"})["status"],"blocked")
         self.assertEqual(self.call(gw,"consent","attachment_add",add|{"profile":"private"})["status"],"blocked")
         a=self.call(gw,"consent","attachment_add",add)
-        req={"profile":"tor","attachment_id":a["attachment_id"],"mode":"duplicate","providers":["yandex_cbir"]}
+        req={"profile":"tor","attachment_id":a["attachment_id"],"mode":"visual_similarity","providers":["iqdb"]}
         grant=self.call(gw,"consent","attachment_grant",req)
         self.assertEqual(grant["profile"],"tor")
         row=req|{"operation":"reverse_image","consent_id":grant["consent_id"]}

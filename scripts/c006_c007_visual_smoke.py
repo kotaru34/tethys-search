@@ -46,7 +46,7 @@ def parse_args(argv=None):
                         help="consent to sending the CC BY public bottle photo, cropped and reencoded, to selected providers")
     inputs.add_argument("--local-photo-stdin",action="store_true",
                         help="consent to sending a sanitized copy of stdin image to explicitly selected providers")
-    parser.add_argument("--provider",action="append",choices=("yandex_cbir","bing_visual"),
+    parser.add_argument("--provider",action="append",choices=("bing_visual","google_lens","iqdb"),
                         help="target one or both providers; required for a local photo")
     parser.add_argument("--crop",nargs=4,type=int,metavar=("X1","Y1","X2","Y2"),
                         help="local photo only: crop in thousandths after EXIF orientation")
@@ -67,7 +67,7 @@ def read_local_photo(stream):
 
 def main():
     args=parse_args()
-    providers=list(dict.fromkeys(args.provider or ["yandex_cbir","bing_visual"]))
+    providers=list(dict.fromkeys(args.provider or ["bing_visual","google_lens"]))
     if os.geteuid()!=0 or Path(__file__).resolve()!=ROOT/"scripts/c006_c007_visual_smoke.py":
         print('{"status":"unavailable","error":"operator_checkout_required"}')
         return 1
@@ -129,12 +129,10 @@ def main():
         names=[str(x.get("title","")).casefold() for x in sample]
         report["checks"]["visual_candidates"]=r.get("status") in ("ok","partial") and bool(sample)
         report["checks"]["direct_product_candidates"]=any(x.get("match_type")=="product" for x in sample)
-        report["checks"]["correlated_visual_candidates"]=any(
-            e.get("link_basis") in ("image_url_exact","title_exact","image_url_and_title_exact")
-            for x in sample for e in x.get("evidence",[]) if isinstance(e,dict))
+        # No provider can report a cross-section association any more, so only the page
+        # link the provider itself emitted is checked.
         report["checks"]["direct_visual_page_candidates"]=any(
-            x.get("match_type")=="visual_similarity" and any(e.get("match_type")=="visual_similarity" and "link_basis" not in e
-                for e in x.get("evidence",[]) if isinstance(e,dict)) for x in sample)
+            x.get("match_type")=="visual_similarity" and bool(x.get("evidence")) for x in sample)
         report["checks"]["source_evidence"]=bool(sources)
         report["checks"]["unlinked_visual_hints"]=bool(hints)
         if args.public_photo:

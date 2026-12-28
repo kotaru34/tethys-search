@@ -21,9 +21,9 @@ class VisualFollowupTests(unittest.TestCase):
         for role in ("private","tor"):
             acquire,consent=self.fixture()
             model=Mock(return_value={"status":"ok","profile":role,"stage":"visual_providers",
-                "providers":[{"provider":"yandex_cbir","http_status":200}],
+                "providers":[{"provider":"google_lens","http_status":200}],
                 "matches":[{"source_url":"https://example.org/private","identity_verified":False,
-                            "evidence":[{"provider":"yandex_cbir"}]}]})
+                            "evidence":[{"provider":"google_lens"}]}]})
             result=op.attachment_trial(role,acquire,consent,model)
             self.assertTrue(result["content_observed"])
             self.assertTrue(result["attachment_removed"])
@@ -46,7 +46,7 @@ class VisualFollowupTests(unittest.TestCase):
     def test_provider_refusal_is_retained_and_not_retried(self):
         acquire,consent=self.fixture()
         model=Mock(return_value={"profile":"tor","status":"unavailable","stage":"visual_providers",
-            "providers":[{"provider":"yandex_cbir","http_status":403,"status":"blocked"}]})
+            "providers":[{"provider":"google_lens","http_status":403,"status":"blocked"}]})
         result=op.attachment_trial("tor",acquire,consent,model)
         self.assertTrue(result["provider_observed"])
         self.assertFalse(result["content_observed"])

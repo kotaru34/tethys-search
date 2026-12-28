@@ -253,7 +253,7 @@ def local_visual_gate(report):
     # No image or provider request. Check actual grant admission and ownership
     # on the accepted Unix gateway with a deliberately unconsumed grant.
     user="product_"+secrets.token_hex(8)
-    row={"profile":"standard","url":"https://example.org/image.jpg","mode":"visual_similarity","providers":["yandex_cbir"]}
+    row={"profile":"standard","url":"https://example.org/image.jpg","mode":"visual_similarity","providers":["google_lens"]}
     grant=local.client(local.CONSENT,"url_grant",row,user)
     p.require(grant.get("status")=="ok" and isinstance(grant.get("consent_id"),str),"url_grant_failed")
     execute=row|{"operation":"reverse_image","consent_id":grant["consent_id"]}

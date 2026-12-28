@@ -10,7 +10,7 @@ class DiagnosticsTests(unittest.TestCase):
         for profile in ("standard","private","tor"):
             out=public_response("visual_search",{
                 "profile":profile,"status":"unavailable","stage":"visual_providers",
-                "providers":[{"provider":"yandex_cbir","status":"unavailable",
+                "providers":[{"provider":"google_lens","status":"unavailable",
                     "error":"provider_challenge","http_status":403,"http_trace":[{"url":"secret"}]}],
                 "matches":[]},profile=profile)
             self.assertEqual(out["status"],"blocked")

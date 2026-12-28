@@ -33,8 +33,10 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError,"attachment_unavailable"):
             self.grant()
     def test_provider_escalation(self):
+        # A second provider is refused as not-one-destination, not accepted and then
+        # compared against the grant.
         g=self.grant()
-        with self.assertRaisesRegex(ContractError,"consent_required"):
+        with self.assertRaisesRegex(ContractError,"invalid_providers"):
             plan(self.row(g,providers=["bing_visual","google_lens"]),self.p,self.v)
         self.assertEqual(plan(self.row(g),self.p,self.v)["providers"],["bing_visual"])
     def test_removed_provider_is_not_admitted_for_any_role(self):

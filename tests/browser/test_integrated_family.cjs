@@ -18,7 +18,7 @@ const html = `<!doctype html><html class="theme-black"><head><meta charset="utf-
     if(row.action==='attachment_add'||row.action==='image_preview')response.attachment_id='img_'+'a'.repeat(32);
     if(row.action==='image_preview'){response.preview_b64=jpeg;response.ttl_seconds=600;}
     if(row.action.endsWith('_grant'))response.consent_id='grant_'+'b'.repeat(32);
-    if(row.action==='execute')response[row.request.operation==='search'?'results':'matches']=[{title:'Test reference',url:'https://example.org/',provider:'yandex_cbir',profile:row.request.profile}];
+    if(row.action==='execute')response[row.request.operation==='search'?'results':'matches']=[{title:'Test reference',url:'https://example.org/',provider:'google_lens',profile:row.request.profile}];
     return route.fulfill({json:response});
    }
    if(p==='/search'){native.push(req.postData());}

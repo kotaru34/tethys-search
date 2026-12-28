@@ -50,7 +50,7 @@ class LocalTests(unittest.TestCase):
         add={"profile":"standard","mime":"image/jpeg","data_b64":"YWJj"}
         self.assertEqual(self.call("model","attachment_add",add)["status"],"blocked")
         a=self.call("consent","attachment_add",add)["attachment_id"]
-        grant={"profile":"standard","attachment_id":a,"mode":"product","providers":["yandex_cbir"]}
+        grant={"profile":"standard","attachment_id":a,"mode":"product","providers":["google_lens"]}
         self.assertEqual(self.call("model","attachment_grant",grant)["status"],"blocked")
         c=self.call("consent","attachment_grant",grant)["consent_id"]
         row=grant|{"operation":"reverse_image","consent_id":c}
@@ -67,7 +67,7 @@ class LocalTests(unittest.TestCase):
 class BackendTests(unittest.TestCase):
     def setUp(self):
         self.search={"operation":"search_live","profile":"standard","category":"standard","query":"FreeBSD","max_results":10}
-        self.visual={"operation":"visual_search","profile":"standard","providers":["yandex_cbir"],"consent":True,"mode":"product","data_b64":"YWJj","crop":None,"hint":"","max_results":10}
+        self.visual={"operation":"visual_search","profile":"standard","providers":["google_lens"],"consent":True,"mode":"product","data_b64":"YWJj","crop":None,"hint":"","max_results":10}
     def test_strict_operations(self):
         self.assertEqual(validate_backend(self.search),self.search)
         self.assertEqual(validate_backend(self.visual),self.visual)

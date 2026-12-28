@@ -12,7 +12,7 @@ class ProviderPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(FetchError,"paid_provider_disabled"):
                 require_live_upload("tineye",key)
     def test_unverified_candidates_not_admitted(self):
-        for provider in ("bing_visual","yandex_cbir","google_lens","tineye_searxng","unknown"):
+        for provider in ("bing_visual","google_lens","tineye_searxng","unknown"):
             with self.assertRaisesRegex(FetchError,"provider_not_admitted"):
                 require_live_upload(provider,None)
     def test_capability_distinction(self):

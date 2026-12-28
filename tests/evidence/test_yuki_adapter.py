@@ -17,7 +17,7 @@ class YukiAdapterTests(unittest.TestCase):
         for key in ("providers","consent_id","user","chat","data_b64"):
             self.assertNotIn(key,props)
         self.assertEqual(self.session.execute(self.row)["status"],"ok")
-        self.client.search_web.assert_called_once_with("user","chat",self.row|{"providers":["yandex_cbir"],"consent_id":"grant_test"})
+        self.client.search_web.assert_called_once_with("user","chat",self.row|{"providers":["google_lens"],"consent_id":"grant_test"})
     def test_no_model_forgery(self):
         for row in (self.row|{"consent_id":"forged"},self.row|{"providers":["bing_visual"]},
                     self.row|{"user":"other"},self.row|{"crop":[0,0,1000,1000]},
