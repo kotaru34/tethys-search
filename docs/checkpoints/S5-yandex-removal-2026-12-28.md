@@ -21,3 +21,7 @@ The live measurement paths are not re-proven in this session; nothing here claim
 ## Next
 
 S6 cache and pooling on the standard profile only, then S8 for private and tor. The stale `session.lock` recovery rule from S3 is still open. Private and tor remain set aside.
+
+## Same tip on the dev instance, measured (eighth session)
+
+/opt/tethys-search-dev fast-forwarded to 1a7e1ff, runner ~/yuki-venv, tests/evidence + tests/fetch: 566 passed, 1 skipped, 12 failed. The 12 are environment-dependent and pre-existing: they fail identically when the same test files are run from the pre-S5 tip 7e2a22f in a clean worktree on that host. So the stage introduces no regression there either. Production was not touched.
