@@ -115,7 +115,7 @@ def bing_results(payload, mode):
                 if not url or not title or url in seen:
                     continue
                 seen.add(url)
-                row = result_row('bing_visual', kind if kind == wanted else 'reference', rank,
+                row = result_row('bing_visual', kind if kind == mode else 'reference', rank,
                                  url, title, item.get('description', ''))
                 if row:
                     matches.append(row)
