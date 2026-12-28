@@ -111,8 +111,9 @@ class BoundaryTests(unittest.TestCase):
         self.ask([], "/a")
         self.assertIn(KEY, self.pool.connections)
         self.assertIsNone(self.pool.take("standard", ("other.example.org", 443)))
-        with self.assertRaises(ValueError):
-            self.pool.take("private", ORIGIN)
+        # A connection made on this profile is never handed to another, even though both
+        # profiles are pooled separately.
+        self.assertIsNone(self.pool.take("private", ORIGIN))
         self.assertIs(self.pool.take("standard", ORIGIN), self.held())
 
 if __name__ == "__main__":

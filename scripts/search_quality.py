@@ -20,10 +20,25 @@ BASELINE = base.DEPLOY / "settings.yml.example"
 CANDIDATE = base.DEPLOY / "settings.quality.yml.example"
 ENGINES = ("bing", "brave", "yahoo", "mwmbl", "wikipedia")
 PRIMARY = {"bing", "brave", "mwmbl"}
+# Independence is a fact about the source, not a name. Yahoo answers are served from the Bing
+# index, so a Bing row plus a Yahoo row is one source counted twice. Each engine maps to the
+# group it actually belongs to; two engines count as independent only across different groups.
+INDEPENDENCE_GROUP = {"bing": "bing", "yahoo": "bing", "mwmbl": "mwmbl", "brave": "brave",
+                      "duckduckgo": "duckduckgo", "wikipedia": "wikipedia", "wikidata": "wikidata",
+                      "google cse": "google"}
+# A second engine from the same group is counted once, so no row can satisfy the gate by
+# agreeing with itself.
+
+
 BLOCKED = {"google", "duckduckgo", "google cse", "qwant", "yep"}
 EXCEPTIONS = (base.GateError, OSError, ValueError, KeyError, TypeError,
               RuntimeError, subprocess.TimeoutExpired)
 require = base.require
+
+
+def distinct_groups(names):
+    # An engine not in the table is counted as its own group, never as a proxy for another.
+    return sorted({INDEPENDENCE_GROUP.get(name, name) for name in names if name})
 
 def host_matches(url, domain):
     try:
@@ -104,7 +119,8 @@ def individual_gate(row):
             "individual provider probe failed: " + row["engine"])
 
 def general_gate(row):
-    require(row["results"] >= 5 and len(PRIMARY.intersection(row["providers"])) >= 2,
+    groups = distinct_groups(row["providers"])
+    require(row["results"] >= 5 and len(PRIMARY.intersection(groups)) >= 2,
             "insufficient independent general-search sources")
     require(row["unresponsive"] == 0, "general query reported upstream errors")
     if row["expected_domain"] is not None:

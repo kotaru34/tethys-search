@@ -9,7 +9,10 @@
 # already live in gateway_cache and fetch_cache_policy; this module adds only connections.
 import time
 
-PROFILES = ('standard',)
+# S8 gate: private and tor were set aside until the work was proven on standard. It has been,
+# so the pool scope is all three. Nothing is shared across profiles: a connection made on one
+# exit is never reused on another, because the exit is what changes the answer.
+PROFILES = ('standard', 'private', 'tor')
 IDLE_SECONDS = 120
 MAX_REUSE = 12
 
@@ -27,8 +30,8 @@ def wrap(sock):
 
 
 def pool_for(profile):
-    """Only the standard profile is pooled for now. A private or tor job gets None, so the
-    ordinary read-to-EOF path is unchanged for them."""
+    """One pool per profile. A profile outside scope gets nothing, so the ordinary
+    read-to-EOF path is unchanged for it."""
     return ConnectionPool() if profile in PROFILES else None
 
 class ConnectionPool:

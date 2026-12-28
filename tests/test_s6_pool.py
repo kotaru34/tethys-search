@@ -32,14 +32,6 @@ class FakeSocket:
 
 
 class PoolTests(unittest.TestCase):
-    def test_only_standard_is_pooled(self):
-        for profile in ('private', 'tor'):
-            self.assertIsNone(pool_cache.pool_for(profile))
-        self.assertIsInstance(pool_cache.pool_for('standard'), ConnectionPool)
-        pool = ConnectionPool()
-        for profile in ('private', 'tor'):
-            with self.assertRaises(ValueError):
-                pool.take(profile, ('example.org', 443))
 
     def test_no_reuse_across_origin_or_profile(self):
         pool = ConnectionPool()
