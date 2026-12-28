@@ -3,8 +3,10 @@ import tempfile
 import unittest
 
 from tethys_search.fetch_policy import FetchError
-from tethys_search.fetch_session import (SessionPool, WarmSession, load_cookies,
-                                         load_stable_identity, save_cookies)
+from pathlib import Path
+from pathlib import Path
+from tethys_search.fetch_session import (SessionPool, WarmSession, load_cookies, load_stable_identity,
+                                         release_lock, save_cookies, session_dir, STALE_CLAIM_SECONDS)
 
 
 class FakeSession:
@@ -185,3 +187,87 @@ class SessionPoolTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StaleClaimTests(unittest.TestCase):
+    """Recovery for a claim left by a run that no longer exists. Offline: no browser, no clock
+    drift except what the test controls."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.now = [1000.0]
+        self.clock = lambda: self.now[0]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_fresh_claim_still_blocks_even_for_another_owner(self):
+        backend = FakeBackend(lambda profile: {'profile': profile})
+        holder = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        holder.get()
+        other = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        with self.assertRaises(FetchError):
+            other.get()
+        self.assertEqual(len(backend.opened), 1)
+
+    def test_a_claim_past_the_ceiling_is_cleared_and_the_slot_is_taken(self):
+        # A live session cannot outlive MAX_AGE_SECONDS, so a claim older than that plus the
+        # margin cannot belong to a running session.
+        backend = FakeBackend(lambda profile: {'profile': profile})
+        dead = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        dead.get()
+        self.now[0] += STALE_CLAIM_SECONDS + 1
+        recovered = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        row = recovered.get()
+        self.assertEqual(len(backend.opened), 2)
+        # Recovery takes a new session record; it does not inherit the stranded one.
+        self.assertNotEqual(row['session_id'], dead.session_id)
+
+    def test_inside_the_ceiling_nothing_is_stolen(self):
+        backend = FakeBackend(lambda profile: {'profile': profile})
+        holder = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        holder.get()
+        self.now[0] += STALE_CLAIM_SECONDS - 1
+        other = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        with self.assertRaises(FetchError):
+            other.get()
+        self.assertEqual(len(backend.opened), 1)
+
+    def test_a_claim_with_no_readable_age_is_not_guessed_at(self):
+        backend = FakeBackend(lambda profile: {'profile': profile})
+        pool = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        # A stale claim is found in a profile directory that already exists.
+        path = session_dir(self.root, 'standard') / 'session.lock'
+        path.write_text('999999', encoding='utf-8')  # owner only, no age recorded
+        self.now[0] += STALE_CLAIM_SECONDS + 10
+        with self.assertRaises(FetchError):
+            pool.get()
+        self.assertEqual(len(backend.opened), 0)
+
+    def test_a_claim_taken_over_is_not_released_by_the_old_owner(self):
+        backend = FakeBackend(lambda profile: {'profile': profile})
+        dead = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        dead.get()
+        self.now[0] += STALE_CLAIM_SECONDS + 1
+        recovered = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        recovered.get()
+        # The stranded run cannot clear the new claim when it is finally closed.
+        self.assertFalse(release_lock(self.root, 'standard', id(dead)))
+        self.assertTrue(release_lock(self.root, 'standard', id(recovered)))
+
+    def test_the_reclaimer_that_loses_is_refused_and_clears_nothing(self):
+        # Deterministic version of the race: the other reclaimer wins the claim first, so the
+        # loser finds no file to remove, is refused, and launches nothing.
+        backend = FakeBackend(lambda profile: {'profile': profile})
+        first = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        first.get()
+        self.now[0] += STALE_CLAIM_SECONDS + 1
+        loser = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        winner = SessionPool(self.root, backend, profile='standard', clock=self.clock)
+        winner.get()                       # the winner took the freed slot first
+        with self.assertRaises(FetchError):
+            loser.get()                    # now it sees a fresh claim, not a stale one
+        self.assertEqual(len(backend.opened), 2)
+        # A claim we never held is not ours to release.
+        self.assertFalse(release_lock(self.root, 'standard', id(loser)))

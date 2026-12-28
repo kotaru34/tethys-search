@@ -21,6 +21,10 @@ MAX_AGE_SECONDS = 3600
 # than one coherent identity that keeps passing.
 HINT_FILE = 'identity.json'
 COOKIE_FILE = 'cookies.json'
+# A claim is only distinguishable by its age. A live session cannot outlive MAX_AGE_SECONDS,
+# so a claim older than that plus a margin cannot belong to a running session and may be
+# cleared. Inside the ceiling, a claim still blocks: recovery must not steal a live slot.
+STALE_CLAIM_SECONDS = MAX_AGE_SECONDS + 60
 
 
 def session_dir(root, profile):
@@ -81,33 +85,59 @@ def _lock_path(root, profile):
     return session_dir(root, profile) / 'session.lock'
 
 
-def acquire_lock(root, profile, owner):
-    # One warm session per profile, guarded across pool instances by the lock file.
-    path = _lock_path(root, profile)
+def _read_claim(path):
+    # Returns (owner, claimed_at). A claim whose age cannot be read is not guessed at.
+    try:
+        lines = Path(path).read_text(encoding='utf-8').split('\n')
+        return lines[0], float(lines[1])
+    except (OSError, ValueError, IndexError):
+        return None, None
+
+
+def _claim(path, owner, now):
     try:
         with open(path, 'x', encoding='utf-8') as handle:
-            handle.write(str(owner))
+            handle.write(f"{owner}\n{now}")
         return True
     except FileExistsError:
-        try:
-            if Path(path).read_text(encoding='utf-8') == str(owner):
-                return True
-        except OSError:
-            return False
         return False
     except OSError:
         return False
+
+
+def acquire_lock(root, profile, owner, clock=time.monotonic):
+    # One warm session per profile, guarded across pool instances by the lock file.
+    path = _lock_path(root, profile)
+    if _claim(path, owner, clock()):
+        return True
+    holder, claimed_at = _read_claim(path)
+    if holder == str(owner):
+        return True
+    # A claim with no recorded age is not guessed at: it still blocks.
+    if claimed_at is not None and clock() - claimed_at > STALE_CLAIM_SECONDS:
+        # The run that claimed it no longer exists. Clear and re-claim; if another reclaimer
+        # wins the race, this one is refused and launches nothing.
+        try:
+            Path(path).unlink()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return False
+        return _claim(path, owner, clock())
+    return False
 
 
 def release_lock(root, profile, owner):
     path = _lock_path(root, profile)
-    try:
-        if path.exists() and path.read_text(encoding='utf-8') == str(owner):
-            path.unlink()
-            return True
-    except OSError:
+    holder, _ = _read_claim(path)
+    if holder != str(owner):
+        # A claim taken over by a recovery is not this owner's to release.
         return False
-    return False
+    try:
+        path.unlink()
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 class SessionPool:
@@ -156,7 +186,7 @@ class SessionPool:
             raise FetchError('session_cap')
         # The profile slot is claimed before anything is opened, so a second holder does not
         # launch a browser it will not use.
-        if not acquire_lock(self.root, self.profile, id(self)):
+        if not acquire_lock(self.root, self.profile, id(self), self.clock):
             raise FetchError('session_cap')
         identity = load_stable_identity(self.root, self.profile, getattr(self.backend, 'draw', None))
         storage = load_cookies(self.root, self.profile)
