@@ -1,0 +1,131 @@
+import base64, json, re
+from urllib.parse import urlencode
+from tethys_search.fetch_policy import FetchError
+from .visual_normalize import result_row
+
+MAX_BYTES = 4 * 1024 * 1024
+MAX_ITEMS = 60
+ACTION_KINDS = {'VisualSearch': 'visual_similarity', 'SimilarProducts': 'product', 'ProductVisualSearch': 'product', 'PagesIncluding': 'duplicate', 'ImageById': 'duplicate', 'RelatedSearches': 'related_search', 'ShopRelatedSearches': 'related_search'}
+VALID_MODES = ('duplicate', 'visual_similarity', 'product')
+SOURCE_KEYS = ("hostPageUrl", "pageUrl", "sourceUrl", "webSearchUrl", "url")
+TITLE_KEYS = ("title", "name", "displayText", "text")
+EXCLUDED_HOSTS = ("bing.com", "microsoft.com", "msftauth.net", "bing.net")
+KNOWLEDGE_PATH = "/images/api/custom/knowledge"
+SEARCH_PATH = "/images/search"
+AJAX_FLAG = "ajaxreq"
+TOKEN_PATTERN = "bcid=[A-Za-z0-9._-]{8,120}"
+SESSION_KEY_PATTERN = "skey=[A-Za-z0-9_-]{8,64}"
+
+
+def binary_part(name, value, filename=None, mime=None):
+    # A binary part is sent as bytes, never as an encoded string field.
+    if not isinstance(value, bytes):
+        raise FetchError('multipart_part_shape')
+    if len(value) > MAX_BYTES:
+        raise FetchError('upload_budget')
+    return (name, value, filename, mime)
+
+
+def knowledge_request(token):
+    if not isinstance(token, str) or not token:
+        raise FetchError('visual_token_shape')
+    payload = json.dumps({'imageInfo': {'imageInsightsToken': token, 'source': 'Gallery'}},
+                         separators=(',', ':')).encode()
+    return ('knowledgeRequest', payload, None, 'application/json')
+
+
+def knowledge_url(session_key, query, ajax=True):
+    # The provider answers with items only when the request carries the ajax marker, which is
+    # what the page itself sends.
+    if not isinstance(session_key, str) or not session_key:
+        raise FetchError('visual_session_key')
+    params = [('nbl', '1'), ('form', 'VSSERP'), ('skey', session_key), ('q', query)]
+    if ajax:
+        params.append((AJAX_FLAG, '1'))
+    return 'https://www.bing.com' + KNOWLEDGE_PATH + '?' + urlencode(params)
+
+
+def search_url(image_url, market='en-us'):
+    if not isinstance(image_url, str) or not image_url.startswith('https://'):
+        raise FetchError('image_url_required')
+    return 'https://www.bing.com' + SEARCH_PATH + '?' + urlencode(
+        {'view': 'detailv2', 'iss': 'sbi', 'imgurl': image_url, 'mkt': market})
+
+
+def tokens_from_page(html):
+    # Both values come from what the page returned, never constructed.
+    if not isinstance(html, str):
+        raise FetchError('page_shape')
+    token = re.search(TOKEN_PATTERN, html)
+    key = re.search(SESSION_KEY_PATTERN, html)
+    first = token.group(0).split('=', 1)[1] if token else None
+    second = key.group(0).split('=', 1)[1] if key else None
+    return first, second
+
+
+def bing_results(payload, mode):
+    if not isinstance(payload, dict):
+        raise FetchError('visual_schema_changed')
+    if payload.get('_type') == 'ErrorResponse':
+        # An error body is an error, not a changed schema.
+        raise FetchError('provider_error_response')
+    if mode not in VALID_MODES:
+        raise FetchError('invalid_visual_mode')
+    matches = []
+    malformed = 0
+    empty_sections = 0
+    seen = set()
+    for tag in (payload.get('tags') or [])[:MAX_ITEMS]:
+        if not isinstance(tag, dict):
+            malformed += 1
+            continue
+        for action in (tag.get('actions') or [])[:MAX_ITEMS]:
+            if not isinstance(action, dict):
+                malformed += 1
+                continue
+            kind = ACTION_KINDS.get(action.get('actionType'))
+            if kind is None:
+                continue
+            data = action.get('data')
+            values = data.get('value') if isinstance(data, dict) else None
+            if not isinstance(values, list):
+                malformed += 1
+                continue
+            if not values:
+                # An empty section is reported as empty, not as a parse failure.
+                empty_sections += 1
+                continue
+            for rank, item in enumerate(values[:MAX_ITEMS], 1):
+                if not isinstance(item, dict):
+                    malformed += 1
+                    continue
+                url = None
+                for key in SOURCE_KEYS:
+                    candidate = item.get(key)
+                    if isinstance(candidate, str) and candidate.startswith('https://'):
+                        host = candidate.split('/')[2] if '/' in candidate else candidate
+                        if not any(host == h or host.endswith('.' + h) for h in EXCLUDED_HOSTS):
+                            url = candidate
+                            break
+                title = None
+                for key in TITLE_KEYS:
+                    if isinstance(item.get(key), str) and item.get(key):
+                        title = item.get(key)
+                        break
+                if not url or not title or url in seen:
+                    continue
+                seen.add(url)
+                row = result_row('bing_visual', kind if kind == wanted else 'reference', rank,
+                                 url, title, item.get('description', ''))
+                if row:
+                    matches.append(row)
+    if matches:
+        status = 'ok'
+    elif empty_sections:
+        status = 'no_results'
+    elif malformed:
+        status = 'visual_schema_changed'
+    else:
+        status = 'no_results'
+    return {'status': status, 'provider': 'bing_visual', 'matches': matches,
+            'empty_sections': empty_sections, 'unparsed_items': malformed}
