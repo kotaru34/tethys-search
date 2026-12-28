@@ -102,3 +102,21 @@ class PoolTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReaderWithoutSocketTests(unittest.TestCase):
+    def test_a_reader_with_no_socket_under_it_is_not_pooled(self):
+        pool = ConnectionPool()
+        orphan = FakeReader(None)
+        self.assertFalse(pool.give('standard', ('a.example.org', 443), orphan))
+        self.assertEqual(pool.connections, {})
+        # Closing the pool must not crash on a stored entry with no socket.
+        pool.close()
+
+    def test_close_does_not_crash_on_a_pair_with_no_socket(self):
+        pool = ConnectionPool()
+        sock = FakeSocket()
+        pool.give('standard', ('a.example.org', 443), FakeReader(sock))
+        pool.close()
+        self.assertEqual(pool.connections, {})
+        self.assertTrue(sock.closed)

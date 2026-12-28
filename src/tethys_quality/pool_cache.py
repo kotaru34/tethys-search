@@ -53,10 +53,11 @@ class ConnectionPool:
             reader.close()
         except (OSError, ValueError):
             pass
-        try:
-            sock.close()
-        except OSError:
-            pass
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
         self.connections.pop(key, None)
 
     def take(self, profile, origin):
@@ -85,13 +86,17 @@ class ConnectionPool:
         closed reader cannot be handed back."""
         if reader is None or getattr(reader, 'closed', True):
             return False
+        sock = socket_of(reader)
+        if sock is None:
+            # A reader with no socket under it is not a connection; it cannot be reused.
+            return False
         if not at_boundary:
-            self._drop((profile, origin), (reader, socket_of(reader)))
+            self._drop((profile, origin), (reader, sock))
             return False
         key = (profile, origin)
         if key in self.connections:
             self._drop(key, (reader, socket_of(reader)))
-        self.connections[key] = ((reader, socket_of(reader)), self.clock(), 0)
+        self.connections[key] = ((reader, sock), self.clock(), 0)
         return True
 
     def stats(self):
