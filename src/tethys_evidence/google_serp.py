@@ -12,6 +12,9 @@ from .visual_normalize import clean_text, result_row
 MAX_TITLE = 300
 MAX_TOKEN = 512
 MAX_HTML = 4 * 1024 * 1024
+# A challenge shell is not only a form. Measured 2026-12-28: the same exit can return an
+# interstitial with no form action at all, so the text itself is the only signal.
+CHALLENGE_MARKERS = ("captcha", "unusual traffic", "are you a robot")
 
 
 class SerpParser(HTMLParser):
@@ -37,6 +40,9 @@ class SerpParser(HTMLParser):
             self.current['cite'] = ''
 
     def handle_data(self, data):
+        low = data.casefold()
+        if any(m in low for m in CHALLENGE_MARKERS):
+            self.challenge = True
         if self.current is None:
             return
         text = clean_text(data, MAX_TITLE)

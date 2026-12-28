@@ -32,6 +32,12 @@ class SerpTests(unittest.TestCase):
         self.assertEqual(out['status'], 'challenge')
         self.assertTrue(out['challenge'])
 
+    def test_challenge_shell_without_a_form_is_still_a_challenge(self):
+        # Measured live: the same exit returned an interstitial with no form action, only text.
+        out = gs.serp_results('<html><body><p>unusual traffic for this computer</p></body></html>')
+        self.assertEqual(out['status'], 'challenge')
+        self.assertTrue(out['challenge'])
+
     def test_scope_rejects_bad_input(self):
         for bad in (None, 4, []):
             with self.assertRaises(FetchError):

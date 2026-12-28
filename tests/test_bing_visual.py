@@ -137,3 +137,48 @@ if __name__ == '__main__':
 
 if __name__ == '__main__':
     unittest.main()
+
+class BingPageTests(unittest.TestCase):
+    # Measured live 2026-12-28: the knowledge API returns a genuinely empty similarity
+    # section for this fixture, while the rendered detailv2 page carries result rows whose
+    # links are opaque /ck/a tokens. These tests cover the page path only.
+    def test_rows_are_owned_by_the_block_that_carries_them(self):
+        html = '<ul><li class="b_algo"><a class="tilk" href="/ck/a?p=abc&u=a1x&ntb=1"><h2>Real source page</h2></a></li><li class="b_algoReadMore"><a href="/ck/a?p=def&u=a1y">Read more</a></li></ul>'
+        out = bv.page_results(html, resolver=lambda u: 'https://example.org/p' + u.split('u=a1')[1][:1])
+        self.assertEqual(out['status'], 'ok')
+        self.assertEqual(out['rows_seen'], 2)
+        self.assertEqual(len(out['matches']), 2)
+
+    def test_tokens_are_not_decoded_into_a_guess(self):
+        html = '<li class="b_algo"><a href="/ck/a?p=abc&u=a1x"><h2>T</h2></a></li>'
+        seen = []
+        def resolver(url):
+            seen.append(url)
+            return 'https://example.org/page'
+        out = bv.page_results(html, resolver=resolver)
+        self.assertEqual(out['matches'][0]['source_url'], 'https://example.org/page')
+        self.assertEqual(seen, ['https://www.bing.com/ck/a?p=abc&u=a1x'])
+        with self.assertRaises(FetchError):
+            bv.resolve_token('https://example.org/not-a-token')
+        with self.assertRaises(FetchError):
+            bv.resolve_token('/ck/a?x=1', resolver=lambda u: 4)
+
+    def test_a_text_only_interstitial_is_a_challenge_not_insufficient(self):
+        out = bv.page_results('<p>Unusual traffic for this computer</p>')
+        self.assertEqual(out['status'], 'challenge')
+        self.assertTrue(out['challenge'])
+
+    def test_page_without_rows_is_not_claimed(self):
+        out = bv.page_results('<html><body><p>nothing</p></body></html>')
+        self.assertEqual(out['status'], 'insufficient')
+        self.assertEqual(out['matches'], [])
+        with self.assertRaises(FetchError):
+            bv.page_results(b'bytes are not a page')
+
+class AbsoluteTokenTests(unittest.TestCase):
+    def test_the_absolute_token_form_the_page_sends_is_accepted(self):
+        # Measured live 2026-12-28: the executed page emits the token absolute, not relative.
+        html = '<li class="b_algo"><a href="https://www.bing.com/ck/a?p=abc&u=a1x"><h2>T</h2></a></li>'
+        out = bv.page_results(html, resolver=lambda u: 'https://example.org/page')
+        self.assertEqual(out['status'], 'ok')
+        self.assertEqual(out['matches'][0]['source_url'], 'https://example.org/page')

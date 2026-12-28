@@ -1,10 +1,14 @@
 import base64, json, re
+from html.parser import HTMLParser
 from urllib.parse import urlencode
-from tethys_search.fetch_policy import FetchError
-from .visual_normalize import result_row
+from tethys_search.fetch_policy import FetchError, target
+from .visual_normalize import clean_text, result_row
 
 MAX_BYTES = 4 * 1024 * 1024
 MAX_ITEMS = 60
+MAX_HTML = 4 * 1024 * 1024
+MAX_TITLE = 300
+MAX_TOKEN = 512
 ACTION_KINDS = {'VisualSearch': 'visual_similarity', 'SimilarProducts': 'product', 'ProductVisualSearch': 'product', 'PagesIncluding': 'duplicate', 'ImageById': 'duplicate', 'RelatedSearches': 'related_search', 'ShopRelatedSearches': 'related_search'}
 VALID_MODES = ('duplicate', 'visual_similarity', 'product')
 SOURCE_KEYS = ("hostPageUrl", "pageUrl", "sourceUrl", "webSearchUrl", "url")
@@ -129,3 +133,117 @@ def bing_results(payload, mode):
         status = 'no_results'
     return {'status': status, 'provider': 'bing_visual', 'matches': matches,
             'empty_sections': empty_sections, 'unparsed_items': malformed}
+
+
+# Measured 2026-12-28 on the same fixture: the knowledge API answers with a genuinely empty
+# VisualSearch section, while the rendered detailv2 page carries result rows. On the executed
+# page the result links are opaque /ck/a tokens with a base64 u= value, never plain hrefs, so
+# href scraping finds nothing. Row ownership is per block, and a token is read as issued or
+# resolved through an injectable resolver, never guessed.
+MAX_ROWS = 60
+TOKEN_PREFIXES = ('/ck/a', 'https://www.bing.com/ck/a', 'http://www.bing.com/ck/a')
+CHALLENGE_MARKERS = ('captcha', 'unusual traffic', 'are you a robot')
+
+
+class VisualPageParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows = []
+        self.challenge = False
+        self.current = None
+        self.in_row = False
+        self.title_depth = None
+        self.stack = []
+
+    def handle_starttag(self, tag, attrs):
+        self.stack.append(tag)
+        a = dict(attrs)
+        low = (a.get('class') or '').lower()
+        if tag == 'li' and 'b_algo' in low:
+            self.in_row = True
+            self.current = {'token': None, 'title': ''}
+        if tag == 'a' and self.in_row and self.current is not None:
+            href = a.get('href') or ''
+            if any(href.startswith(p) for p in TOKEN_PREFIXES):
+                self.current['token'] = href[:MAX_TOKEN]
+                self.title_depth = len(self.stack)
+        if any(m in (a.get('class') or '').lower() for m in CHALLENGE_MARKERS):
+            self.challenge = True
+
+    def handle_data(self, data):
+        text = data.casefold()
+        if any(m in text for m in CHALLENGE_MARKERS):
+            self.challenge = True
+        if self.current is None or self.title_depth is None:
+            return
+        if not self.current['title']:
+            self.current['title'] = clean_text(data, MAX_TITLE)
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack[-1] != tag:
+            return
+        self.stack.pop()
+        if self.title_depth is not None and len(self.stack) < self.title_depth:
+            self.title_depth = None
+        if tag == 'li' and self.in_row:
+            if self.current is not None and self.current.get('token'):
+                self.rows.append(self.current)
+            self.current = None
+            self.in_row = False
+
+    def close_and_collect(self):
+        if self.current is not None and self.current.get('token'):
+            self.rows.append(self.current)
+        return self.rows
+
+
+def resolve_token(token, profile='standard', resolver=None):
+    # A provider token is opaque. It is decoded by asking the provider, never guessed.
+    if not isinstance(token, str) or not any(token.startswith(p) for p in TOKEN_PREFIXES):
+        raise FetchError('visual_token_shape')
+    if len(token) > MAX_TOKEN:
+        raise FetchError('visual_budget')
+    url = token if token.startswith('https://') else 'https://www.bing.com' + token
+    if resolver is None:
+        return target(url, profile).url
+    value = resolver(url)
+    if not isinstance(value, str):
+        raise FetchError('visual_resolver_shape')
+    return target(value, profile).url
+
+
+def page_results(html, profile='standard', resolver=None, max_results=20):
+    if not isinstance(html, str):
+        raise FetchError('page_shape')
+    if len(html) > MAX_HTML:
+        raise FetchError('page_budget')
+    parser = VisualPageParser()
+    parser.feed(html)
+    blocks = parser.close_and_collect()
+    matches = []
+    seen = set()
+    for rank, block in enumerate(blocks[:max_results], 1):
+        title = clean_text(block.get('title'), MAX_TITLE)
+        if not title:
+            continue
+        try:
+            url = resolve_token(block['token'], profile, resolver)
+        except FetchError:
+            continue
+        if url in seen:
+            continue
+        seen.add(url)
+        row = result_row('bing_visual', 'visual_similarity', rank, url, title, '')
+        if row:
+            matches.append(row)
+    if matches:
+        status = 'ok'
+    elif parser.challenge:
+        status = 'challenge'
+    elif not blocks:
+        status = 'insufficient'
+    else:
+        status = 'no_results'
+    return {'status': status, 'provider': 'bing_visual', 'matches': matches,
+            'rows_seen': len(blocks), 'tokens_seen': len(blocks), 'challenge': parser.challenge,
+            'unresolved_tokens': len(blocks) - len(matches)}
