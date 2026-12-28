@@ -180,12 +180,17 @@ def record_fetch(state, result, profile='standard', scope='fetch'):
     method = str(result.get('method') or '')
     path = 'browser' if method.startswith('chromium+') else ('cache' if result.get('cache_ttl_seconds') else 'http')
     outcome = result.get('status') if result.get('status') in OUTCOMES else 'unknown'
-    challenge = 'not_challenged'
-    for warning in result.get('warnings') or []:
-        text = str(warning).casefold()
-        if 'captcha' in text or 'challenge' in text:
-            challenge = 'solved' if 'solved' in text else 'unsolved'
-            break
+    # A solved marker wins over the gate marker; warning order is not trusted.
+    warnings = [str(x).casefold() for x in (result.get('warnings') or [])]
+    hit = [x for x in warnings if 'captcha' in x or 'challenge' in x]
+    # The gate flag can be dropped when the render produced clean text, so the
+    # escalation fact is recorded separately from the surviving warnings.
+    if any('solved' in x for x in hit) or (result.get('render') and result.get('escalated_gate')):
+        challenge = 'solved'
+    elif hit:
+        challenge = 'unsolved'
+    else:
+        challenge = 'not_challenged'
     record(state, profile=profile, scope=scope, target_name=host, path=path,
            outcome=outcome, elapsed_ms=int(result.get('elapsed_ms') or 0),
            challenge=challenge, host=host)
