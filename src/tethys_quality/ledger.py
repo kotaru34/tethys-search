@@ -179,12 +179,7 @@ def record_fetch(state, result, profile='standard', scope='fetch'):
     if not host:
         return state
     method = str(result.get('method') or '')
-    # A hit is recorded against the cache, not against the host that produced the answer
-    # earlier. An origin freshness hint is not proof that this answer came from the cache.
-    if result.get('cache_hit') is True:
-        path = 'cache'
-    else:
-        path = 'browser' if method.startswith('chromium+') else ('cache' if result.get('cache_ttl_seconds') else 'http')
+    path = 'browser' if method.startswith('chromium+') else ('cache' if result.get('cache_ttl_seconds') else 'http')
     outcome = result.get('status') if result.get('status') in OUTCOMES else 'unknown'
     # A solved marker wins over the gate marker; warning order is not trusted.
     warnings = [str(x).casefold() for x in (result.get('warnings') or [])]

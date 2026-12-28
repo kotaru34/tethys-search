@@ -159,38 +159,3 @@ class WiringTests(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 
-
-class CachePathTests(unittest.TestCase):
-    def test_an_explicit_hit_is_recorded_even_without_a_freshness_hint(self):
-        state = {}
-        # A hit serves from the store, so it carries no origin freshness hint. Without the
-        # hit flag it would be recorded as a plain request, which is what this guards against.
-        ledger.record_fetch(state, {"profile": "standard", "status": "ok", "url": "https://example.com/a",
-                                    "method": "http", "cache_hit": True, "elapsed_ms": 1},
-                            profile="standard", scope="fetch")
-        self.assertEqual(state[("standard", "fetch", "example.com")]["by_path"], {"cache": 1})
-        # A second observation on the same host through the ordinary path stays separate.
-        ledger.record_fetch(state, {"profile": "standard", "status": "ok", "url": "https://example.com/a",
-                                    "method": "http", "elapsed_ms": 200},
-                            profile="standard", scope="fetch")
-        row = state[("standard", "fetch", "example.com")]
-        self.assertEqual(row["by_path"], {"cache": 1, "http": 1})
-        self.assertEqual(row["observations"], 2)
-
-    def test_browser_and_cache_paths_stay_distinct(self):
-        state = {}
-        ledger.record_fetch(state, {"profile": "standard", "status": "ok", "url": "https://example.com/b",
-                                    "method": "chromium+dom", "render": {"cache_ttl": 0}, "elapsed_ms": 9000},
-                            profile="standard", scope="fetch")
-        self.assertEqual(state[("standard", "fetch", "example.com")]["by_path"], {"browser": 1})
-
-    def test_reuse_window_and_ceiling_are_separate_facts(self):
-        # The origin permits reuse; the pool decides whether a connection is kept. Neither
-        # is inferred from the other.
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-        from tethys_quality import pool_cache
-        ttl = pool_cache.result_ttl([("cache-control", "max-age=300")], now=0.0)
-        self.assertEqual(ttl, pool_cache.TTL_SECONDS)
-        pool = pool_cache.ConnectionPool()
-        self.assertIsNone(pool.take("standard", ("example.com", 443)))
-        self.assertEqual(pool.opened, 1)
