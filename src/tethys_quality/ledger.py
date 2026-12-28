@@ -1,6 +1,6 @@
-# Stage S0 measurement ledger: what actually happened per engine and profile.
-# Keeps three things separate that earlier stages merged:
-#   access outcome, which path produced the result, and whether a challenge was solved.
+# Stage S0 measurement ledger: what actually happened per engine and per profile.
+# Keeps three facts separate that earlier code merged:
+#   access outcome, which path produced the result, whether a challenge was solved.
 # Stores only counts, statuses, engine names, hosts and timings. No raw provider error
 # text, no query bodies, no cookies, no private addresses. Standard profile only for now.
 import json
@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from .provider_health import classify_reason
 
 PATHS = ('http', 'browser', 'cache')
-CHALLENGE_STATES = ('not_challenged', 'avoided', 'solved', 'unsolved', 'verdict_not_puzzle')
+CHALLENGE_STATES = ('not_challenged', 'avoided', 'solved', 'unsolved')
 OUTCOMES = ('ok', 'partial', 'blocked', 'challenge', 'rate_limited', 'access_denied',
             'timeout', 'parser_error', 'network_error', 'suspended', 'no_results',
             'insufficient', 'unavailable', 'provider_error', 'unknown')
@@ -27,6 +27,9 @@ MAX_QUARANTINE_SECONDS = 3600
 
 
 def reason(detail):
+    # An already classified outcome is accepted as-is; raw text is classified.
+    if isinstance(detail, str) and detail in OUTCOMES:
+        return detail
     value, _ = classify_reason(detail)
     return value if value in OUTCOMES else 'unknown'
 
@@ -43,9 +46,7 @@ def failure_shape(detail):
 def challenge_state(detail, solved=False):
     if reason(detail) != 'challenge':
         return 'not_challenged'
-    if solved:
-        return 'solved'
-    return 'unsolved'
+    return 'solved' if solved else 'unsolved'
 
 
 def parse_retry_after(value, now=None):
@@ -135,7 +136,63 @@ def should_escalate(detail):
     return shape == 'js_shaped'
 
 
-def summary(state, *, profile=None, scope=None):
+def record_assessment(state, assessment, profile='standard', scope='search'):
+    # Consume the existing assessment shape without changing how providers are contacted.
+    # Assessment elapsed_ms covers the whole request, so it is attributed to the request row
+    # when several engines were asked, and to the single engine row when only one was asked.
+    if not isinstance(assessment, dict):
+        raise ValueError('assessment_shape')
+    engines = [x for x in (assessment.get('requested_engines') or []) if isinstance(x, str) and x]
+    kinds = [x for x in (assessment.get('errors') or []) if isinstance(x, str)]
+    main = kinds[0] if kinds else 'unknown'
+    if main not in OUTCOMES:
+        main = 'unknown'
+    # An empty result list does not prove the engine ran.
+    outcome = main if main != 'unknown' else ('ok' if assessment.get('results') else 'no_results')
+    challenge = 'unsolved' if main == 'challenge' else 'not_challenged'
+    elapsed = int(assessment.get('elapsed_ms') or 0)
+    for engine in engines:
+        record(state, profile=profile, scope=scope, target_name=engine, path='http',
+               outcome=outcome, elapsed_ms=elapsed if len(engines) == 1 else 0,
+               challenge=challenge)
+    if len(engines) > 1:
+        record(state, profile=profile, scope=scope, target_name='request', path='http',
+               outcome=outcome, elapsed_ms=elapsed, challenge=challenge)
+    for failure in assessment.get('engine_failures') or []:
+        if not isinstance(failure, dict) or not isinstance(failure.get('engine'), str):
+            continue
+        detail_reason = failure.get('reason')
+        if detail_reason not in OUTCOMES:
+            continue
+        record(state, profile=profile, scope=scope, target_name=failure['engine'], path='http',
+               outcome=detail_reason, elapsed_ms=0,
+               challenge='unsolved' if detail_reason == 'challenge' else 'not_challenged')
+    return state
+
+
+def record_fetch(state, result, profile='standard', scope='fetch'):
+    if not isinstance(result, dict):
+        raise ValueError('fetch_shape')
+    url = result.get('url')
+    host = host_of(url) if isinstance(url, str) else ''
+    if not host:
+        return state
+    method = str(result.get('method') or '')
+    path = 'browser' if method.startswith('chromium+') else ('cache' if result.get('cache_ttl_seconds') else 'http')
+    outcome = result.get('status') if result.get('status') in OUTCOMES else 'unknown'
+    challenge = 'not_challenged'
+    for warning in result.get('warnings') or []:
+        text = str(warning).casefold()
+        if 'captcha' in text or 'challenge' in text:
+            challenge = 'solved' if 'solved' in text else 'unsolved'
+            break
+    record(state, profile=profile, scope=scope, target_name=host, path=path,
+           outcome=outcome, elapsed_ms=int(result.get('elapsed_ms') or 0),
+           challenge=challenge, host=host)
+    return state
+
+
+def summary(state, profile=None, scope=None):
     out = []
     for row in state.values():
         if profile and row['profile'] != profile:
