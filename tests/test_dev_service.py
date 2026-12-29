@@ -152,3 +152,47 @@ class PerRequestBudgetTests(unittest.TestCase):
         time.sleep(1.1)
         with self.assertRaises(d.probe.policy.FetchError):
             late.budget.remaining()
+
+class CauseGateWiringTests(unittest.TestCase):
+    def test_plain_http_is_used_first_and_nothing_is_escalated_without_a_cause(self):
+        calls = []
+        def plain(query, max_results=10):
+            calls.append("plain")
+            return {"status": "access_denied", "matches": [], "tokens_seen": 0, "challenge": False}
+        def executed(query, max_results=10):
+            calls.append("executed")
+            return {"status": "ok", "matches": [], "tokens_seen": 0, "challenge": False}
+        d.probe.T_plain, d.probe.T_executed = plain, executed
+        try:
+            out = d.probe.search("Proxmox VE ZFS storage documentation")
+        finally:
+            d.probe.T_plain, d.probe.T_executed = old_plain, old_executed
+        self.assertEqual(calls, ["plain"])
+        self.assertEqual(out["path"], "http")
+        self.assertIn("no cause claimed", out["cause"])
+
+    def test_a_js_shaped_failure_reaches_the_page_that_executes(self):
+        calls = []
+        def plain(query, max_results=10):
+            calls.append("plain")
+            return {"status": "challenge", "matches": [], "tokens_seen": 0, "challenge": True}
+        def executed(query, max_results=10):
+            calls.append("executed")
+            return {"status": "ok", "matches": [{"source_url": "https://x.example/y"}],
+                    "tokens_seen": 1, "challenge": False}
+        d.probe.T_plain, d.probe.T_executed = plain, executed
+        try:
+            out = d.probe.search("Proxmox VE ZFS storage documentation")
+        finally:
+            d.probe.T_plain, d.probe.T_executed = old_plain, old_executed
+        self.assertEqual(calls, ["plain", "executed"])
+        self.assertEqual(out["path"], "executed_page")
+        self.assertEqual(out["challenge_state"], "solved")
+        # The gate was reached on the plain path and passed on the executing one; both facts
+        # stay separate in the record.
+        self.assertTrue(out["gate"])
+
+old_plain, old_executed = d.probe.T_plain, d.probe.T_executed
+
+if __name__ == "__main__":
+    unittest.main()

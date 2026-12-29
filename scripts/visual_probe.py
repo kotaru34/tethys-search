@@ -141,14 +141,14 @@ def search(query, max_results=10, observations=None):
     evidence = {"outcome": None, "observations": int(observations or 0) + 1,
                 "same_exit": True, "signals": []}
     plain = T_plain(query, max_results)
-    path_choice, reason = path_choice.choose(dict(evidence, outcome=plain["status"],
-                                                  rows=len(plain["matches"]),
-                                                  signals=["challenge_gate"] if plain.get("challenge") else []))
+    gate, reason = path_choice.choose(dict(evidence, outcome=plain["status"],
+                                          rows=len(plain["matches"]),
+                                          signals=["challenge_gate"] if plain.get("challenge") else []))
     result = {"status": plain["status"], "tokens": plain.get("tokens_seen"),
             "rows": len(plain["matches"]),
             "resolved": [m["source_url"] for m in plain["matches"][:max_results]],
             "path": "http", "gate": bool(plain.get("challenge"))}
-    if path_choice != path_choice.EXECUTING:
+    if gate != path_choice.EXECUTING:
         result["cause"] = reason
         result["ms"] = int((time.monotonic() - started) * 1000)
         return result
