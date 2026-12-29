@@ -5,9 +5,14 @@
 # href scraping finds nothing even when results are present. Tokens are resolved by asking
 # the provider through the same profile path, never guessed.
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
 from tethys_search.fetch_policy import FetchError, target
 from .visual_normalize import clean_text, result_row
+
+# The provider's own pages are not sources. A token that resolves back here stays
+# unresolved rather than being counted as a result.
+PROVIDER_HOSTS = ('google.com', 'translate.goog')
 
 MAX_TITLE = 300
 MAX_TOKEN = 512
@@ -96,6 +101,11 @@ def serp_results(body, profile='standard', resolver=None, max_results=20):
         try:
             url = resolve_token(block['token'], profile, resolver)
         except FetchError:
+            continue
+        # A token that resolves back to the provider is the provider's own page, not a
+        # source. It stays unresolved, as a token, rather than being reported as a result.
+        host = (urlsplit(url).hostname or '').removeprefix('www.')
+        if any(host == h or host.endswith('.' + h) for h in PROVIDER_HOSTS):
             continue
         row = result_row('google_serp', 'serp_result', rank, url, title, block.get('cite') or '')
         if row:

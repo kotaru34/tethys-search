@@ -45,3 +45,19 @@ class SerpTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+    def test_a_token_resolving_to_the_provider_is_not_counted_as_a_source(self):
+        # The row is a link back to Google's own page (or its translate proxy), so it is not
+        # evidence of a source. It stays a token, not a match.
+        token = '/goto?url=x'
+        def resolver(url):
+            return 'https://www.google.com' + token if 'google.com' in url else url
+        html = '<div class="g"><a href="/goto?url=x"><h3>Provider page</h3></a></div>'
+        out = gs.serp_results(html, resolver=lambda u: 'https://www.google.com/goto?url=x', max_results=5)
+        self.assertEqual(out['matches'], [])
+        self.assertEqual(out['status'], 'no_results')
+        out2 = gs.serp_results(html, resolver=lambda u: 'https://translate.goog/a', max_results=5)
+        self.assertEqual(out2['status'], 'no_results')
+        out3 = gs.serp_results(html, resolver=lambda u: 'https://pve.proxmox.com/wiki/Storage:_ZFS', max_results=5)
+        self.assertEqual(out3['status'], 'ok')
+        self.assertEqual(out3['matches'][0]['source_url'], 'https://pve.proxmox.com/wiki/Storage:_ZFS')
