@@ -105,8 +105,54 @@ def _claim(path, owner, now):
         return False
 
 
-def acquire_lock(root, profile, owner, clock=time.monotonic):
+def _take_stale(path, owner, now, observed):
+    """Take over a claim whose run no longer exists, so that at most one reclaimer wins.
+
+    An unlink cannot carry that guarantee: two reclaimers can both see the file, both create a
+    claim and both believe they hold it — measured 2026-12-29 in a real interrupted run. Two
+    things are needed: the takeover is claimed exclusively, and the claim being removed is
+    still the one that was judged stale. Without the second, a reclaimer can remove a claim
+    another reclaimer had already installed.
+
+    Whoever cannot create the takeover marker, or finds a different claim than the one it
+    judged, lost the race and launches nothing.
+    """
+    marker = str(path) + ".takeover"
+    try:
+        with open(marker, "x", encoding="utf-8") as handle:
+            handle.write(f"{owner}\n{now}")
+    except FileExistsError:
+        return False
+    except OSError:
+        return False
+    holder, claimed_at = _read_claim(path)
+    if (holder, claimed_at) != observed:
+        # Something else is there now. It is not this claim to remove.
+        try:
+            os.unlink(marker)
+        except OSError:
+            pass
+        return False
+    try:
+        Path(path).unlink()
+    except OSError:
+        try:
+            os.unlink(marker)
+        except OSError:
+            pass
+        return False
+    try:
+        os.rename(marker, str(path))
+    except OSError:
+        return False
+    return True
+
+
+def acquire_lock(root, profile, owner, clock=time.monotonic, stale=None):
     # One warm session per profile, guarded across pool instances by the lock file.
+    # `stale` is the ceiling in use; the default is the declared one, and an observer may
+    # pass a shorter value to see the recovery inside one run. That is stated, not hidden.
+    ceiling = STALE_CLAIM_SECONDS if stale is None else int(stale)
     path = _lock_path(root, profile)
     if _claim(path, owner, clock()):
         return True
@@ -114,16 +160,11 @@ def acquire_lock(root, profile, owner, clock=time.monotonic):
     if holder == str(owner):
         return True
     # A claim with no recorded age is not guessed at: it still blocks.
-    if claimed_at is not None and clock() - claimed_at > STALE_CLAIM_SECONDS:
-        # The run that claimed it no longer exists. Clear and re-claim; if another reclaimer
-        # wins the race, this one is refused and launches nothing.
-        try:
-            Path(path).unlink()
-        except FileNotFoundError:
-            return False
-        except OSError:
-            return False
-        return _claim(path, owner, clock())
+    if claimed_at is not None and clock() - claimed_at > ceiling:
+        # The run that claimed it no longer exists. Take the claim; if another reclaimer
+        # wins the race, this one is refused and launches nothing. The judgement and the
+        # removal are the same observation, so the pair is passed as it was read.
+        return _take_stale(path, owner, clock(), (holder, claimed_at))
     return False
 
 
