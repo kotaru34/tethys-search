@@ -16,6 +16,7 @@ from tethys_search.fetch_policy import FetchError,target
 from tethys_search.fetch_transport import Transport,Budget
 from tethys_search.fetch_filters import blocked,DOMAINS,validate_allow
 from tethys_search.fetch_snapshot import load_snapshot
+from . import visual_path
 
 BOUND_PROVIDERS=("google_lens","bing_visual")
 
@@ -38,7 +39,7 @@ def worker_result(request, transport, plain=None, executing=None):
                                                           transport.profile, request.get("mode"),
                                                           validate_allow([]),
                                                           request.get("max_results") or 20,
-                                                          interfaces=has_route())
+                                                          interfaces=visual_path.has_route())
     if provider not in BOUND_PROVIDERS:
         return plain()
     out = executing()
