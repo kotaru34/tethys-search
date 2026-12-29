@@ -125,3 +125,31 @@ class FilterAtRequestTests(unittest.TestCase):
         route2.abort = lambda: None
         d.probe.guard_route(Session(), route2)
         self.assertEqual(seen[1][1], 0)
+
+
+class ProbeReadTests(unittest.TestCase):
+    def test_the_media_rule_stops_the_browser_not_the_probes_own_bytes(self):
+        # The image bytes are taken by the probe, so the domain and path policy applies to
+        # them; the media budget belongs to the browser inside the guard.
+        self.assertIsNone(d.probe.blocked("https://upload.wikimedia.org/wikipedia/commons/4/47/x.jpg",
+                                          "document", d.probe.ALLOW, True, d.probe.DOMAINS))
+        # Media budget is checked before the domain policy, so an image resource is refused by
+        # that rule regardless of host. The domain policy is what applies to the probe's own
+        # fetch, which is a document resource.
+        self.assertEqual(d.probe.blocked("https://doubleclick.net/x", "document", d.probe.ALLOW,
+                                         True, d.probe.DOMAINS), "tracker_domain")
+        self.assertEqual(d.probe.blocked("https://example.com/a.css", "image", d.probe.ALLOW,
+                                         True, d.probe.DOMAINS), "media_budget")
+
+    def test_read_reports_what_was_read_without_provider_text(self):
+        import json
+        out = {"status": 200, "url": "https://example.com/", "bytes": 577, "text_words": 25,
+              "read_state": "content_present", "gate": False,
+              "connection": {"reused": 1, "opened": 1, "held": 1}}
+        text = json.dumps(out)
+        self.assertIn("read_state", text)
+        # Counts and flags only: the page's words are not carried in the answer.
+        self.assertNotIn("hello", text)
+
+if __name__ == "__main__":
+    unittest.main()

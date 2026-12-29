@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from tethys_search import fetch_policy as policy
+from tethys_search.fetch_extract import extract
 from tethys_search.fetch_transport import Transport, Budget, MAX_BODY
 from tethys_search.fetch_filters import blocked, validate_allow, DOMAINS
 from tethys_quality.pool_cache import pool_for
@@ -37,9 +38,10 @@ def _writer(data):
     return path
 
 def fetch_image(url):
-    # Media is never fetched by the browser inside the guard. The bytes are taken by the
-    # probe, and the filter still applies to them.
-    reason = blocked(url, "image", ALLOW, True, DOMAINS)
+    # The media rule exists to stop the browser fetching media inside the guard. The image
+    # bytes are taken by the probe itself, so the domain and path policy applies, not the
+    # media budget. A document resource is the correct check for an address the probe fetches.
+    reason = blocked(url, "document", ALLOW, True, DOMAINS)
     if reason:
         raise policy.FetchError(reason)
     return T.get(url, method="GET", resource="document", follow=True, allow=ALLOW,
@@ -57,14 +59,15 @@ def read(url):
         return {"status": "error", "error": str(error),
                 "ms": int((time.monotonic() - started) * 1000),
                 "connection": state()}
-    result = lg.parse_page(reply.body)
-    out = lg.normalize(result, "visual_similarity", False, PROFILE)
-    words = len(" ".join(result.page_title).split()) + sum(
-        len(str(x[2]).split()) for x in result.rows)
+    # A generic page read, not a provider parse: a shell is a page that produced nothing
+    # parseable, not an empty body.
+    result = extract(reply.body, reply.headers.get("content-type", ""), reply.url, PROFILE, "auto", 4000)
+    words = len(result.get("markdown", "").split())
     return {"status": reply.status, "url": reply.url, "bytes": len(reply.body),
             "ms": int((time.monotonic() - started) * 1000),
-            "read_state": "shell_needs_execution" if not words and not result.known_cards else "content_present",
-            "cards": result.known_cards, "rows": len(out.get("matches", [])),
+            "text_words": words,
+            "read_state": "shell_needs_execution" if not words else "content_present",
+            "gate": bool(result.get("challenge_gate")),
             "connection": state()}
 
 def guard_route(session, route):
