@@ -10,6 +10,7 @@ from pathlib import Path
 import secrets
 import stat
 import subprocess as sp
+from tethys_search import fetch_browser as fb
 import sys
 import urllib.parse
 
@@ -45,6 +46,7 @@ def preflight():
     c.c004_state()
 
 VISUAL_CACHE="/var/lib/tethys-search-c005-cache"
+VISUAL_RUN="tethys-c006-visual"
 
 
 def unit(unit,props,python,module,row,timeout):
@@ -54,9 +56,15 @@ def unit(unit,props,python,module,row,timeout):
           "--setenv=PYTHONUNBUFFERED=1","--setenv=LANG=C.UTF-8"]
     # The browser looks up its build and its model through the account's own cache path, so the
     # unit names a cache the account owns. A cache belonging to another account is not this path.
-    cache = row.get("cache_home") if isinstance(row, dict) else None
-    if cache:
-        args += ["--setenv=HOME="+cache, "--setenv=XDG_CACHE_HOME="+cache]
+    # The account needs a home it owns, because the browser creates its profile directory there:
+    # that is the unit's runtime directory. The build and the model are read through the shared
+    # copy, which is read-only for the job. Only the visual shape changes the unit's shape; a
+    # plain path keeps the existing no-route, broker-served form.
+    if visual:
+        paths = fb.job_runtime_paths((row.get("profile") if isinstance(row, dict) else None) or "standard",
+                                     "/run/" + VISUAL_RUN, VISUAL_CACHE)
+        props += ["RuntimeDirectory=" + VISUAL_RUN, "RuntimeDirectoryMode=0700"]
+        args += ["--setenv=HOME=" + paths["HOME"], "--setenv=XDG_CACHE_HOME=" + paths["XDG_CACHE_HOME"]]
     args+=["--property="+p for p in props]
     args += [str(python),"-m",module]
     p=sp.run(args,input=json.dumps(row,ensure_ascii=True,separators=(",",":")).encode(),

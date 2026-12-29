@@ -14,6 +14,7 @@ from .fetch_policy import FetchError,target
 from .fetch_broker import request
 from .fetch_filters import blocked, MEDIA, DOMAINS
 from tethys_evidence import guard
+from .fetch_policy import PROFILES
 
 REFUSED, PASSED, ANSWERED = guard.REFUSE, guard.PASS, "answer"
 
