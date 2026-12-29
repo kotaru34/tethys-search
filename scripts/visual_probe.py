@@ -28,7 +28,16 @@ DNS = os.environ.get("TETHYS_DNS", "9.9.9.9")
 ALLOW = validate_allow([])
 WORK = os.environ.get("TETHYS_PROBE_WORK", "/tmp")
 POOL = pool_for(PROFILE)
-T = Transport(PROFILE, DNS, domains=DOMAINS, budget=Budget(60), pool=POOL)
+# A budget is a job, not a service. The broker is one-shot for that reason: its lifetime is
+# bounded by the budget it was built with. A listener is long-lived, so a budget taken at
+# import time stops answering after that window - measured on the dev instance 2026-12-29,
+# where every reverse-image request after the first minute raised deadline. Each request
+# carries its own budget; the pool is shared, because connection reuse is what the profile
+# was measured for.
+def transport(seconds=60):
+    return Transport(PROFILE, DNS, domains=DOMAINS, budget=Budget(seconds), pool=POOL)
+
+T = transport()
 
 def encode_bytes(data):
     return base64.b64encode(data).decode("ascii")
@@ -49,8 +58,8 @@ def fetch_image(url):
     reason = blocked(url, "document", ALLOW, True, DOMAINS)
     if reason:
         raise policy.FetchError(reason)
-    return T.get(url, method="GET", resource="document", follow=True, allow=ALLOW,
-                 adblock=True, limit=MAX_BODY).body
+    return transport().get(url, method="GET", resource="document", follow=True, allow=ALLOW,
+                           adblock=True, limit=MAX_BODY).body
 
 def read(url):
     started = time.monotonic()
@@ -58,8 +67,8 @@ def read(url):
     if reason:
         return {"status": "blocked", "error": reason, "ms": 0, "connection": state()}
     try:
-        reply = T.get(url, method="GET", resource="document", follow=True, allow=ALLOW,
-                      adblock=True, limit=MAX_BODY)
+        reply = transport().get(url, method="GET", resource="document", follow=True, allow=ALLOW,
+                                adblock=True, limit=MAX_BODY)
     except policy.FetchError as error:
         return {"status": "error", "error": str(error),
                 "ms": int((time.monotonic() - started) * 1000),

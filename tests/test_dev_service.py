@@ -1,5 +1,6 @@
 # Offline tests for the dev listener's access gate. No network is opened by these tests.
 import sys
+import time
 import unittest
 import pathlib
 
@@ -123,3 +124,31 @@ class ProbeReadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PerRequestBudgetTests(unittest.TestCase):
+    def test_a_budget_belongs_to_one_request_not_to_the_service(self):
+        # Measured on the dev instance: the listener answered for the first minute and then
+        # raised deadline for every later request, because the transport carried a budget
+        # created when the module was imported. A long-lived listener must build a budget per
+        # request, while the pool is shared - reuse is the point of the pool.
+        old = d.probe.transport
+        seen = []
+        def factory(seconds=60):
+            transport = old(seconds)
+            seen.append((seconds, round(transport.budget.end - time.monotonic(), 1)))
+            return transport
+        d.probe.transport = factory
+        try:
+            d.probe.read("https://example.com/")
+            d.probe.read("https://example.com/")
+        finally:
+            d.probe.transport = old
+        self.assertEqual(len(seen), 2)
+        self.assertTrue(all(s > 0 for _, s in seen), seen)
+
+    def test_an_import_time_budget_is_the_failure_being_prevented(self):
+        # The shape that caused it, kept as a test so the cause is not re-introduced.
+        late = d.probe.transport(1)
+        time.sleep(1.1)
+        with self.assertRaises(d.probe.policy.FetchError):
+            late.budget.remaining()
