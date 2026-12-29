@@ -10,6 +10,7 @@ import dev_service as d
 class PeerGateTests(unittest.TestCase):
     def test_only_loopback_and_the_named_peer_are_accepted(self):
         self.assertTrue(d.peer("127.0.0.1"))
+        self.assertTrue(d.peer("::1"))
         self.assertTrue(d.peer("10.169.0.44"))
         # The host's own address and any other peer are refused.
         for other in ("10.169.2.160", "10.169.0.99", "8.8.8.8", ""):

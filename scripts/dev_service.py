@@ -17,11 +17,13 @@ import pathlib
 
 SRC = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC / "src"))
+sys.path.insert(0, str(SRC / "scripts"))
 
 from tethys_search import fetch_policy as policy
 from tethys_search.fetch_extract import extract
 from tethys_search.fetch_transport import Budget, Transport
 from tethys_quality.pool_cache import ConnectionPool
+import visual_probe as probe
 
 PORT = int(os.environ.get("TETHYS_DEV_PORT", "32800"))
 ALLOWED = {"127.0.0.1", "::1", os.environ.get("TETHYS_DEV_PEER", "10.169.0.44")}
@@ -88,6 +90,25 @@ class Handler(BaseHTTPRequestHandler):
             if not url:
                 return self.send_json({"status": "invalid_request", "error": "url_required"})
             return self.send_json(read(url))
+        if path in ("/search", "/reverse-image"):
+            values = parse_qs(urlsplit(self.path).query, max_num_fields=5)
+            if path == "/search":
+                query = values.get("q", [""])[0]
+                if not query:
+                    return self.send_json({"status": "invalid_request", "error": "query_required"})
+                return self.send_json(probe.search(query))
+            image = values.get("url", [""])[0]
+            if not image:
+                return self.send_json({"status": "invalid_request", "error": "image_url_required"})
+            provider = values.get("provider", ["google_lens"])[0]
+            if provider not in ("google_lens", "bing_visual"):
+                # The other providers have their own paths; this listener does not invent one.
+                return self.send_json({"status": "unsupported", "error": "provider_not_in_probe",
+                                       "provider": provider})
+            mode = values.get("mode", ["visual_similarity"])[0]
+            if mode not in ("visual_similarity", "product", "duplicate"):
+                return self.send_json({"status": "invalid_request", "error": "invalid_visual_mode"})
+            return self.send_json(probe.reverse_image(image, mode, provider))
         return self.send_json({"status": "invalid_request", "error": "unknown_path"}, 404)
 
     def do_GET(self):

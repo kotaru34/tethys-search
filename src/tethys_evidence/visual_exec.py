@@ -91,7 +91,7 @@ def bing_form_page(browser, data, resolver, write, max_results=20):
         page.close()
 
 
-def lens_tab_page(browser, data, resolver, write, mode="visual_similarity", max_results=20):
+def lens_tab_page(browser, data, resolver, write, image_url=None, mode="visual_similarity", max_results=20):
     """The state is issued by the provider and read from the page. The tab follows the mode
     the app asked for; it is verified only from the URL the page actually carried."""
     path = _write(data, write)
@@ -100,9 +100,13 @@ def lens_tab_page(browser, data, resolver, write, mode="visual_similarity", max_
         page.goto(LENS_PAGE, timeout=TIMEOUT_MS)
         field = page.locator("input[type=file]")
         if not field.count():
-            # No form on this build. The image is reached through the provider's own URL
-            # form, and the tab is part of the provider's scheme, not constructed here.
-            page.goto(LENS_PAGE + "/v3/upload?" + urlencode({"url": path}), timeout=TIMEOUT_MS)
+            # No form on this build. A local file path is not a provider URL and is never
+            # sent as one, so the URL form is used only when the caller supplied a public
+            # image URL. The tab is part of the provider's scheme, not constructed here.
+            if not image_url or not image_url.startswith("https://"):
+                return {"status": "unavailable", "error": "no_upload_form_and_no_public_url",
+                        "matches": [], "path": "browser_form"}
+            page.goto(LENS_PAGE + "/v3/upload?" + urlencode({"url": image_url}), timeout=TIMEOUT_MS)
         else:
             field.first.set_input_files(path)
         state = page.url

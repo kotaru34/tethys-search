@@ -116,18 +116,31 @@ class ExecutedPathTests(unittest.TestCase):
         state = "https://www.google.com/search?vsrid=TESTSTATE"
         page = FakePage("https://lens.google.com", LENS_PAGE_HTML, form_present=False, state=state)
         resolver = same_session_resolver(lambda u: "https://source.example.com/photo")
-        out = lens_tab_page(FakeBrowser(page), DATA, resolver, write, mode="visual_similarity")
+        out = lens_tab_page(FakeBrowser(page), DATA, resolver, write, image_url="https://example.org/photo.jpg",
+                            mode="visual_similarity")
         self.assertEqual(out["status"], "ok")
         self.assertEqual(len(out["matches"]), 1)
         # The tab follows the provider's scheme and the mode the caller asked for, and the
         # state used is the one the page reported.
         self.assertEqual(out["state"], state + "&udm=44")
         self.assertEqual(page.visited[2], out["state"])
+        # A local file path is never sent to the provider as a URL; the public URL is used
+        # as the provider's own query parameter.
+        self.assertIn("url=https%3A%2F%2Fexample.org%2Fphoto.jpg", page.visited[1])
         self.assertEqual(page.waited, LENS_ROW_SELECTOR)
 
-    def test_no_state_issued_is_not_reported_as_a_result(self):
+    def test_a_local_path_is_not_invented_as_a_provider_url(self):
         page = FakePage("https://lens.google.com", LENS_PAGE_HTML, form_present=False)
         out = lens_tab_page(FakeBrowser(page), DATA, lambda u: u, write)
+        self.assertEqual(out["error"], "no_upload_form_and_no_public_url")
+        self.assertEqual(page.visited, ["https://lens.google.com"])
+
+    def test_no_state_issued_is_not_reported_as_a_result(self):
+        # The page reports its own URL; if it carries no provider state, nothing is built.
+        page = FakePage("https://lens.google.com", LENS_PAGE_HTML, form_present=False,
+                        state="https://lens.google.com/v3/upload")
+        out = lens_tab_page(FakeBrowser(page), DATA, lambda u: u, write,
+                            image_url="https://example.org/photo.jpg")
         self.assertEqual(out["error"], "no_state_issued")
         self.assertEqual(out["matches"], [])
 
@@ -135,7 +148,7 @@ class ExecutedPathTests(unittest.TestCase):
         resolver = same_session_resolver(lambda u: (_ for _ in ()).throw(FetchError("provider_redirect_blocked")))
         page = FakePage("https://lens.google.com", LENS_PAGE_HTML, form_present=False,
                         state="https://www.google.com/search?vsrid=TESTSTATE")
-        out = lens_tab_page(FakeBrowser(page), DATA, resolver, write)
+        out = lens_tab_page(FakeBrowser(page), DATA, resolver, write, image_url="https://example.org/photo.jpg")
         self.assertEqual(out["matches"], [])
         self.assertEqual(len(out["image_hints"]), 1)
         self.assertNotIn("source_url", out["image_hints"][0])
