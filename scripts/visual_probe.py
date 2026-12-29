@@ -5,6 +5,7 @@ issued, with a spoofed fingerprint because a plain client is refused.
 """
 import base64
 import os
+import secrets
 import sys
 import time
 import urllib.parse
@@ -32,7 +33,10 @@ def encode_bytes(data):
     return base64.b64encode(data).decode("ascii")
 
 def _writer(data):
-    path = os.path.join(WORK, "probe-image.bin")
+    # A fixed name can already belong to another account. The probe writes its own file,
+    # created by the account that runs it, and never assumes one is writable.
+    os.makedirs(WORK, exist_ok=True)
+    path = os.path.join(WORK, "probe-image-" + secrets.token_hex(8) + ".bin")
     with open(path, "wb") as handle:
         handle.write(data)
     return path
