@@ -10,7 +10,6 @@ from pathlib import Path
 import secrets
 import stat
 import subprocess as sp
-from tethys_search import fetch_browser as fb
 import sys
 import urllib.parse
 
@@ -61,6 +60,9 @@ def unit(unit,props,python,module,row,timeout):
     # copy, which is read-only for the job. Only the visual shape changes the unit's shape; a
     # plain path keeps the existing no-route, broker-served form.
     if visual:
+        # Imported here, not at the top: the operator runs with -I, which ignores PYTHONPATH, so
+        # the source tree is only reachable after the paths this module inserts.
+        from tethys_search import fetch_browser as fb
         paths = fb.job_runtime_paths((row.get("profile") if isinstance(row, dict) else None) or "standard",
                                      "/run/" + VISUAL_RUN, VISUAL_CACHE)
         props += ["RuntimeDirectory=" + VISUAL_RUN, "RuntimeDirectoryMode=0700"]

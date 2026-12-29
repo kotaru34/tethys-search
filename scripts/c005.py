@@ -17,11 +17,11 @@ import time
 
 import c002 as base
 import c004_config as c4cfg
-from tethys_search import fetch_browser as fb
 import c004_runtime as c4rt
 
 ROOT=base.ROOT
 sys.path.insert(0,str(ROOT/"src"))
+from tethys_search import fetch_browser as fb
 from tethys_search.fetch_policy import (FetchError,PROFILES,target,public_ipv4,network_guard,
                                         visual_guard,system_resolvers)
 from tethys_search.fetch_filters import validate_allow

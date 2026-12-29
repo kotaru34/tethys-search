@@ -2,6 +2,7 @@
 # is tested is the requirement, stated as a decision: a visual job needs the browser to make its
 # own document, so it gets the profile's exit rather than a namespace with no route. A plain job
 # is unchanged.
+import pathlib
 import unittest
 
 from tethys_search import fetch_browser as fb
@@ -69,6 +70,20 @@ class VisualJobTests(unittest.TestCase):
         # A bound job has a route, so no resolver rule is added. A job with no route keeps it.
         self.assertFalse(any("host-resolver-rules" in a for a in fb.launch_arguments(bound=True)))
         self.assertIn("--host-resolver-rules=MAP * ~NOTFOUND", fb.launch_arguments(bound=False))
+
+if __name__ == "__main__":
+    unittest.main()
+
+class SelfSufficientImportTests(unittest.TestCase):
+    """A module that imports the source tree before inserting its own path only works when
+    another module did the inserting first. The import belongs after the path this module sets."""
+    def test_c005_inserts_its_own_path_before_importing_the_source_tree(self):
+        lines = (pathlib.Path(__file__).resolve().parents[2] / "scripts" / "c005.py").read_text().splitlines()
+        insert = next(i for i, l in enumerate(lines) if "sys.path.insert" in l and '"src"' in l)
+        imports = [i for i, l in enumerate(lines) if l.startswith("from tethys_search")]
+        self.assertTrue(imports, "the module must import what it uses")
+        for i in imports:
+            self.assertGreater(i, insert, lines[i])
 
 if __name__ == "__main__":
     unittest.main()

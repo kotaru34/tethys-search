@@ -100,3 +100,21 @@ class RequestShapeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ImportShapeTests(unittest.TestCase):
+    """The operator is loaded with -I, which ignores PYTHONPATH. A top-level import in the
+    operator module therefore fails before any path is inserted, and the deploy stops. What is
+    tested is that the operator module does not import the source tree at top level."""
+    def test_the_operator_module_imports_the_source_tree_only_after_the_paths_are_set(self):
+        path = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "c006_c007.py"
+        lines = path.read_text().splitlines()
+        top_level = [l for l in lines if l.startswith(("import tethys", "from tethys"))]
+        self.assertEqual(top_level, [])
+        # The decision function is reached through the module that inserted the path.
+        body = "\n".join(lines)
+        self.assertIn("from tethys_search import fetch_browser as fb", body)
+        self.assertIn("def preflight", body)
+        self.assertIn("c.add_guard_for(row", body)
+
+if __name__ == "__main__":
+    unittest.main()
