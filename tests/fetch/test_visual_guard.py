@@ -4,6 +4,7 @@
 # call without it is refused.
 import unittest
 
+from tethys_search import fetch_policy
 from tethys_search.fetch_policy import FetchError, network_guard, visual_guard
 
 UID, NIC, DNS, RESOLVER = 999, "ens18", "9.9.9.9", "8.8.8.8"
@@ -13,35 +14,37 @@ def lines(rules):
 
 class VisualGuardTests(unittest.TestCase):
     def test_the_guard_is_keyed_on_the_account_uid(self):
-        rules = visual_guard(UID, NIC, DNS, resolver=RESOLVER)
+        rules = visual_guard(UID, NIC, DNS, resolvers=[RESOLVER])
         self.assertIn(f"meta skuid {UID}", rules)
         self.assertNotIn("skuid 1000", rules)
 
     def test_the_resolver_the_browser_uses_is_accepted_for_the_same_uid(self):
-        rules = visual_guard(UID, NIC, DNS, resolver=RESOLVER)
-        for kind in ("udp", "tcp"):
-            self.assertIn(f'meta skuid {UID} oifname "{NIC}" ip daddr {RESOLVER} {kind} dport 53 accept', rules)
+        rules = visual_guard(UID, NIC, DNS, resolvers=[RESOLVER])
+        self.assertIn(f'meta skuid {UID} oifname "{NIC}" ip daddr {RESOLVER} {{ udp, tcp }} dport 53 accept', rules)
         # The profile's own DNS is still accepted; nothing replaced it.
         for kind in ("udp", "tcp"):
             self.assertIn(f'meta skuid {UID} oifname "{NIC}" ip daddr {DNS} {kind} dport 53 accept', rules)
 
     def test_the_difference_from_the_existing_guard_is_the_resolver_alone(self):
-        plain, visual = lines(network_guard(UID, NIC, DNS)), lines(visual_guard(UID, NIC, DNS, resolver=RESOLVER))
+        plain = lines(network_guard(UID, NIC, DNS))
+        visual = lines(visual_guard(UID, NIC, DNS, resolvers=[RESOLVER, "1.1.1.1"]))
         extra = visual - plain
         self.assertEqual(len(extra), 2)
+        self.assertEqual({l.split("ip daddr ")[1].split(" ")[0] for l in extra}, {RESOLVER, "1.1.1.1"})
+        # Each added line names one of the resolvers that were passed, the same uid, the same
+        # interface, and DNS only. No other address or port may appear among them.
+        named = {RESOLVER, "1.1.1.1"}
         for line in extra:
             self.assertIn(f"skuid {UID}", line)
             self.assertIn(f'oifname "{NIC}"', line)
-            self.assertIn(f"ip daddr {RESOLVER}", line)
             self.assertIn("dport 53", line)
+            self.assertIn(line.split("ip daddr ")[1].split(" ")[0], named)
         # Everything else is unchanged, including the rejected ranges and the ports.
-        for line in lines(network_guard(UID, NIC, DNS)):
-            if line in lines(visual_guard(UID, NIC, DNS, resolver=RESOLVER)):
-                continue
-            self.fail(line)
+        for line in plain:
+            self.assertIn(line, visual, line)
 
     def test_nothing_is_widened_beyond_the_profile(self):
-        visual = visual_guard(UID, NIC, DNS, resolver=RESOLVER)
+        visual = visual_guard(UID, NIC, DNS, resolvers=[RESOLVER])
         for line in lines(visual):
             if "dport" in line and "dport 53" not in line:
                 self.assertIn("tcp dport { 80, 443 }", line)
@@ -49,23 +52,50 @@ class VisualGuardTests(unittest.TestCase):
         self.assertIn("fib daddr type local counter reject", visual)
         self.assertIn("counter reject", visual)
 
-    def test_a_call_without_a_resolver_refuses_rather_than_assuming_one(self):
-        with self.assertRaises(FetchError):
-            visual_guard(UID, NIC, DNS)
+    def test_a_call_without_a_named_resolver_refuses_rather_than_assuming_one(self):
+        for bad in (None, (), []):
+            with self.assertRaises(FetchError):
+                visual_guard(UID, NIC, DNS, resolvers=bad)
 
     def test_scope_rejects_bad_input(self):
         # The interface name is checked as a shape, as the existing guard does; it is not a
         # blacklist. A name that cannot be a device name is refused.
         for bad in (0, -1, "999"):
             with self.assertRaises(FetchError):
-                visual_guard(bad, NIC, DNS, resolver=RESOLVER)
+                visual_guard(bad, NIC, DNS, resolvers=[RESOLVER])
         for bad in ("", "en s18", "en?s18", "x" * 16):
             with self.assertRaises(FetchError):
-                visual_guard(UID, bad, DNS, resolver=RESOLVER)
+                visual_guard(UID, bad, DNS, resolvers=[RESOLVER])
+        for bad in ("not-an-address", "127.0.0.1", ""):
+            with self.assertRaises(FetchError):
+                visual_guard(UID, NIC, DNS, resolvers=[bad])
+
+if __name__ == "__main__":
+    unittest.main()
+
+class SystemResolverTests(unittest.TestCase):
+    def test_a_resolver_is_read_from_the_file_not_from_an_answer(self):
+        import tempfile, os
+        path = tempfile.mktemp()
+        open(path, "w").write("nameserver 8.8.8.8 1.1.1.1\n# nameserver 9.9.9.9 commented\n")
+        # Only the first value on a nameserver line is a nameserver; a second address on the
+        # same line is not read as one.
+        self.assertEqual(fetch_policy.system_resolvers(path), ("8.8.8.8",))
+        os.unlink(path)
+
+    def test_no_named_resolver_is_refused_rather_than_assumed(self):
+        import tempfile
+        path = tempfile.mktemp()
+        open(path, "w").write("# nothing here\nsearch local\n")
         with self.assertRaises(FetchError):
-            visual_guard(UID, NIC, "not-an-address", resolver=RESOLVER)
+            fetch_policy.system_resolvers(path)
+
+    def test_a_private_or_local_nameserver_is_not_a_public_resolver(self):
+        import tempfile
+        path = tempfile.mktemp()
+        open(path, "w").write("nameserver 127.0.0.53\n")
         with self.assertRaises(FetchError):
-            visual_guard(UID, NIC, DNS, resolver="127.0.0.1")
+            fetch_policy.system_resolvers(path)
 
 if __name__ == "__main__":
     unittest.main()

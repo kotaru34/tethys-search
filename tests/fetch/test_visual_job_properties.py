@@ -34,6 +34,19 @@ class VisualJobTests(unittest.TestCase):
         # no namespace property is added for the standard profile.
         self.assertFalse(any("NetworkNamespacePath" in p for p in props))
 
+    def test_a_bound_visual_job_needs_a_cache_the_account_can_read(self):
+        # The browser build and the model are looked up through the account's own cache path. A
+        # cache belonging to another account is not this path, so the job must be given one it
+        # can read; that is stated rather than assumed.
+        for good in ("/run/tsfetch-standard/cache", "/var/tmp/pw"):
+            paths = fb.job_runtime_paths("standard", good)
+            self.assertEqual(paths["XDG_CACHE_HOME"], good)
+            self.assertEqual(paths["profile"], "standard")
+        with self.assertRaises(FetchError):
+            fb.job_runtime_paths("standard", "/root/.cache")
+        with self.assertRaises(FetchError):
+            fb.job_runtime_paths("standard", "")
+
     def test_a_visual_job_never_uses_an_exit_belonging_to_another_profile(self):
         props = fb.job_properties("tor", visual=True, bound_exit="ts4-tor")
         joined = " ".join(props)

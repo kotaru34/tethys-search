@@ -149,3 +149,14 @@ def job_properties(profile, visual=False, bound_exit=None, guard_active=False):
     if not guard_active:
         raise FetchError("no_bound_exit")
     return base
+
+def job_runtime_paths(profile, cache_home):
+    """The paths a bound visual job runs with. A cache that belongs to another account is not
+    this path; the browser build and the model are looked up through the account's own cache, so
+    a root-owned cache is refused rather than used by accident."""
+    if not isinstance(cache_home, str) or not cache_home:
+        raise FetchError("no_cache_for_bound_browser")
+    if cache_home.startswith("/root/") or "/root/" in cache_home:
+        raise FetchError("cache_not_readable_by_the_job")
+    return {"HOME": cache_home, "XDG_CACHE_HOME": cache_home,
+            "profile": profile}

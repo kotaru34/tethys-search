@@ -136,7 +136,7 @@ def network_guard(uid,nic,dns,extra=()):
 }}
 """
 
-def visual_guard(uid, nic, dns, extra=(), resolver=None):
+def visual_guard(uid, nic, dns, extra=(), resolvers=()):
     """The guard for a visual job whose browser is bound to the profile's exit.
 
     A bound browser resolves and connects by itself, so the guard must accept the resolver the
@@ -154,10 +154,16 @@ def visual_guard(uid, nic, dns, extra=(), resolver=None):
     # Identical to the existing guard, plus the resolver the bound browser actually uses. The
     # caller passes it; nothing is assumed here. Without it there is no difference to make, so
     # the function refuses rather than hard-coding an address.
-    if resolver is None:
+    # A bound browser uses the system resolver, which may name more than one server. Each one
+    # is accepted for the same uid, on the same interface, for DNS only. An empty list means
+    # nothing was named, so nothing is added.
+    named = [public_ipv4(x, extra) for x in (resolvers or ())]
+    if not named:
         raise FetchError("no_resolver_for_bound_browser")
-    resolver = public_ipv4(resolver, extra)
     denied = ", ".join(str(n) for n in ipaddress.collapse_addresses((*BLOCKED, *extra)))
+    resolver_lines = "\n".join(
+        f'  meta skuid {uid} oifname "{nic}" ip daddr {r} {{ udp, tcp }} dport 53 accept'
+        for r in dict.fromkeys(named))
     return f"""table inet tethys_c005 {{
  chain output {{
   type filter hook output priority -25; policy accept;
@@ -166,10 +172,31 @@ def visual_guard(uid, nic, dns, extra=(), resolver=None):
   meta skuid {uid} ip daddr {{ {denied} }} counter reject
   meta skuid {uid} oifname "{nic}" ip daddr {dns} udp dport 53 accept
   meta skuid {uid} oifname "{nic}" ip daddr {dns} tcp dport 53 accept
-  meta skuid {uid} oifname "{nic}" ip daddr {resolver} udp dport 53 accept
-  meta skuid {uid} oifname "{nic}" ip daddr {resolver} tcp dport 53 accept
+{resolver_lines}
   meta skuid {uid} oifname "{nic}" meta nfproto ipv4 tcp dport {{ 80, 443 }} accept
   meta skuid {uid} counter reject
  }}
 }}
 """
+
+def system_resolvers(path="/etc/resolv.conf", extra=()):
+    """The resolver a bound browser actually uses: the nameservers its own process reads. A
+    resolved address is not a resolver, so the value is taken from the file, not from an answer.
+    A profile path that names no resolver cannot be guarded, so nothing is assumed here."""
+    try:
+        text = open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        raise FetchError("no_resolver_for_bound_browser") from None
+    found = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] == "nameserver":
+            for value in parts[1:2]:
+                try:
+                    found.append(public_ipv4(value, extra))
+                except FetchError:
+                    # An IPv6 nameserver is not part of this path: the guard is IPv4.
+                    continue
+    if not found:
+        raise FetchError("no_resolver_for_bound_browser")
+    return tuple(dict.fromkeys(found))
