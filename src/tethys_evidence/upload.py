@@ -14,8 +14,38 @@ import sys
 from .reverse import trace_results
 from tethys_search.fetch_policy import FetchError,target
 from tethys_search.fetch_transport import Transport,Budget
-from tethys_search.fetch_filters import blocked,DOMAINS
+from tethys_search.fetch_filters import blocked,DOMAINS,validate_allow
 from tethys_search.fetch_snapshot import load_snapshot
+
+BOUND_PROVIDERS=("google_lens","bing_visual")
+
+
+def worker_result(request, transport, plain=None, executing=None):
+    """Which path this worker uses for one request.
+
+    Providers whose own plain path produced results are never routed to the executing path. The
+    executing path is used only when this process can make its own top-level document; a worker in
+    a namespace with no route cannot, so the plain path is kept and nothing is claimed for it.
+
+    The paths are passed in so the decision is testable without a browser or a network; the real
+    calls are used when they are not.
+    """
+    provider = request.get("provider")
+    if plain is None:
+        plain = lambda: visual_upload(request, transport)
+    if executing is None:
+        executing = lambda: visual_path.rows_for_provider(provider, request.get("url"),
+                                                          transport.profile, request.get("mode"),
+                                                          validate_allow([]),
+                                                          request.get("max_results") or 20,
+                                                          interfaces=has_route())
+    if provider not in BOUND_PROVIDERS:
+        return plain()
+    out = executing()
+    if out is None:
+        return plain()
+    return out | {"http_status": None, "http_trace": []}
+
 
 ENDPOINTS={"trace.moe":"https://api.trace.moe/search?anilistInfo",
            "tineye":"https://api.tineye.com/rest/search/"}
@@ -235,7 +265,7 @@ def main():
                 from .visual_transport import visual_upload
             except (ImportError,SyntaxError):
                 raise FetchError("visual_module_import_failed") from None
-            result=visual_upload(request,transport)
+            result=worker_result(request,transport)
         else:
             from .provider_policy import require_live_upload
             if not isinstance(request,dict):

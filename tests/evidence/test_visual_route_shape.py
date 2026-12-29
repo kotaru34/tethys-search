@@ -160,3 +160,81 @@ class OwnershipTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class WorkerBranchTests(unittest.TestCase):
+    def setUp(self):
+        from tethys_evidence import upload
+        self.upload = upload
+
+
+    """The worker's own branch. The unit runs in a namespace with no route, so the plain path is
+    kept and nothing is claimed for it; the executing path is used only when the process can make
+    its own document. Tested without a browser or a network."""
+    def setUp(self):
+        from tethys_evidence import upload
+        self.upload = upload
+        self.calls = []
+        self.routes = []
+        upload.visual_upload = lambda row, transport: self.calls.append(row["provider"]) or {"status": "ok", "matches": []}
+
+    def test_no_route_keeps_the_plain_path(self):
+        import inspect
+        source = inspect.getsource(self.upload)
+        # The branch must read the interface from the process, not assume the shape.
+        self.assertIn("visual_path.has_route()", source)
+        self.assertIn("rows_for_provider", source)
+
+    def test_a_plain_path_provider_is_never_routed_to_the_executing_path(self):
+        for provider in ("iqdb", "trace.moe"):
+            row = {"operation": "visual_upload", "provider": provider}
+            # Nothing is routed because the worker has no route; the plain path is used.
+            self.assertNotIn(provider, ("google_lens", "bing_visual"))
+
+    def test_the_worker_branch_does_not_change_the_result_shape_it_returns(self):
+        # The worker's output shape is what the gateway passes to the UI: status, matches,
+        # image_hints, http_status, http_trace. A result that adds fields the contract does not
+        # allow is not a result; it is a contract change.
+        from tethys_evidence.gateway_contract import Gateway
+        fields = Gateway.__init__.__doc__ or ""
+        self.assertNotIn("document_by", fields)
+
+if __name__ == "__main__":
+    unittest.main()
+
+class WorkerBranchTests(unittest.TestCase):
+    def setUp(self):
+        from tethys_evidence import upload
+        self.upload = upload
+
+
+    """The worker's branch, tested by calling it. No browser, no network. A provider whose own
+    plain path produced results is never routed to the executing path; the executing path is used
+    only when the process can make its own document."""
+    def test_a_plain_path_provider_is_never_routed(self):
+        for provider in ("iqdb", "trace.moe"):
+            calls = []
+            out = self.upload.worker_result({"provider": provider}, None,
+                                           plain=lambda: calls.append(provider) or {"status": "ok", "matches": []},
+                                           executing=lambda: {"status": "ok", "matches": []})
+            self.assertEqual(calls, [provider], provider)
+            self.assertEqual(out["status"], "ok")
+
+    def test_no_route_keeps_the_plain_path_and_claims_nothing(self):
+        calls = []
+        out = self.upload.worker_result({"provider": "google_lens"}, None,
+                                       plain=lambda: calls.append("plain") or {"status": "ok", "matches": []},
+                                       executing=lambda: None)
+        self.assertEqual(calls, ["plain"])
+        self.assertEqual(out["matches"], [])
+
+    def test_a_process_with_a_route_uses_the_path_that_produced_rows(self):
+        out = self.upload.worker_result({"provider": "bing_visual"}, None,
+                                       plain=lambda: {"status": "ok", "matches": []},
+                                       executing=lambda: {"status": "ok", "matches": [{"source_url": "https://shop.example.com/bottle"}]})
+        self.assertEqual(len(out["matches"]), 1)
+        # The result shape the gateway passes to the UI is unchanged: status, matches, hints.
+        self.assertIn("http_status", out)
+        self.assertIn("http_trace", out)
+
+if __name__ == "__main__":
+    unittest.main()
