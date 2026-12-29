@@ -169,7 +169,7 @@ def reverse_image(image_url, mode="visual_similarity", provider="google_lens", m
         if provider == "google_lens":
             # The URL form needs no file, so nothing is written for it. A path is only
             # created when bytes exist.
-            out = lens_tab_page(br, bytes(), lambda data: None, image_url=image_url,
+            out = lens_tab_page(br, bytes(), resolver, lambda data: None, image_url=image_url,
                                 mode=mode, max_results=max_results)
         else:
             out = bing_url_page(br, image_url, resolver, max_results=max_results)
