@@ -62,3 +62,19 @@ class BindingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class NamespaceBindingTests(unittest.TestCase):
+    def test_a_namespace_exit_is_the_profile_itself(self):
+        launch = pb.namespace_option("private", "private")
+        on_route = pb.guard_for("private", session())
+        checked = pb.check("private", dict(launch, geoip=True), on_route)
+        self.assertEqual(checked["exit"], "namespace")
+        self.assertEqual(checked["profile"], "private")
+
+    def test_a_namespace_from_another_profile_is_refused(self):
+        with self.assertRaises(FetchError):
+            pb.namespace_option("tor", "private")
+
+    def test_a_binding_with_no_exit_is_not_a_binding(self):
+        with self.assertRaises(FetchError):
+            pb.check("private", {"geoip": True}, pb.guard_for("private", session()))

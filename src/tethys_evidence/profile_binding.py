@@ -33,6 +33,18 @@ def proxy_option(profile, transit):
         raise FetchError("transit_port")
     return {"server": f"socks5h://{host}:{port}"}
 
+def namespace_option(profile, namespace):
+    """A profile whose exit is a network namespace. There is no proxy for it; the exit is the
+    namespace, and the identity is taken through that exit. A namespace belonging to another
+    profile is refused. A browser is not given its own route: it runs inside the namespace, or
+    the broker answers for it, and the guard decides at the point of request."""
+    if profile not in PROFILES:
+        raise FetchError("profile_scope")
+    if namespace != profile:
+        raise FetchError("profile_namespace_mismatch")
+    return {"namespace": profile}
+
+
 def launch_options(profile, transit, geoip=True):
     """A browser launch bound to one profile. A proxy without geoip is refused: the lookup
     would not be taken through the exit, so the identity would not match it. That is the shape
@@ -51,13 +63,22 @@ def check(profile, launch, on_route):
     """A binding is only valid if every part names the same profile."""
     if profile not in PROFILES:
         raise FetchError("profile_scope")
-    if not isinstance(launch, dict) or "proxy" not in launch:
-        raise FetchError("binding_shape")
-    server = urlsplit(launch["proxy"].get("server", "")).hostname
-    if not server:
+    if not isinstance(launch, dict):
         raise FetchError("binding_shape")
     if on_route.profile != profile:
         raise FetchError("profile_mismatch")
     if launch.get("geoip") is not True:
         raise FetchError("geoip_required_for_bound_exit")
-    return {"profile": profile, "exit_host": server, "geoip": True}
+    exit_kind = None
+    if launch.get("proxy"):
+        server = urlsplit(launch["proxy"].get("server", "")).hostname
+        if not server:
+            raise FetchError("binding_shape")
+        exit_kind = ("proxy", server)
+    elif launch.get("namespace"):
+        if launch["namespace"] != profile:
+            raise FetchError("profile_namespace_mismatch")
+        exit_kind = ("namespace", profile)
+    else:
+        raise FetchError("no_bound_exit")
+    return {"profile": profile, "exit": exit_kind[0], "exit_host": exit_kind[1], "geoip": True}

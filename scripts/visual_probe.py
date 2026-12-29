@@ -18,8 +18,10 @@ from tethys_search.fetch_extract import extract
 from tethys_search.fetch_transport import Transport, Budget, MAX_BODY
 from tethys_search.fetch_filters import blocked, validate_allow, DOMAINS
 from tethys_quality.pool_cache import pool_for
+from tethys_quality.ledger import reason as ledger_reason
 from tethys_evidence import bing_visual as bv, google_serp as gs, lens as lg
 from tethys_evidence import guard
+from tethys_evidence import path_choice
 from tethys_evidence.visual_exec import (BING_ROW_SELECTOR, LENS_ROW_SELECTOR, bing_form_page,
                                          bing_url_page, lens_tab_page)
 
@@ -124,23 +126,81 @@ def state():
     return {"reused": POOL.reused, "opened": POOL.opened, "held": len(POOL.connections)}
 
 
-def search(query, max_results=10):
+def search(query, max_results=10, observations=None):
+    """Plain HTTP first, then the executing path only if the evidence allows it.
+
+    The path recorded is the path that produced the result. A challenge shell with no blocks is
+    a JS-shaped failure and is executable, so a page that executes is used. A refusal that has
+    not been compared across client types on the same exit names no cause, so nothing is
+    escalated on it.
+
+    observations is the evidence the caller has already gathered for this engine, so a cause is
+    not claimed from this one request.
+    """
     started = time.monotonic()
+    evidence = {"outcome": None, "observations": int(observations or 0) + 1,
+                "same_exit": True, "signals": []}
+    plain = T_plain(query, max_results)
+    path_choice, reason = path_choice.choose(dict(evidence, outcome=plain["status"],
+                                                  rows=len(plain["matches"]),
+                                                  signals=["challenge_gate"] if plain.get("challenge") else []))
+    result = {"status": plain["status"], "tokens": plain.get("tokens_seen"),
+            "rows": len(plain["matches"]),
+            "resolved": [m["source_url"] for m in plain["matches"][:max_results]],
+            "path": "http", "gate": bool(plain.get("challenge"))}
+    if path_choice != path_choice.EXECUTING:
+        result["cause"] = reason
+        result["ms"] = int((time.monotonic() - started) * 1000)
+        return result
+    result["escalated"] = reason
+    executed = T_executed(query, max_results)
+    result.update({"status": executed["status"], "tokens": executed.get("tokens_seen"),
+                   "rows": len(executed["matches"]),
+                   "resolved": [m["source_url"] for m in executed["matches"][:max_results]],
+                   "path": "executed_page"})
+    # A page that answered with rows after a gate was reached is a pass, not a verdict.
+    result["gate"] = bool(plain.get("challenge"))
+    if len(executed["matches"]) and plain.get("challenge"):
+        result["challenge_state"] = "solved"
+    result["ms"] = int((time.monotonic() - started) * 1000)
+    return result
+
+
+def T_plain(query, max_results=10):
+    """Keyless Google text access stays plain HTTP until an observation shows otherwise."""
+    from tethys_evidence import google_serp as gs
+    try:
+        reply = transport().get("https://www.google.com/search?q=" + urllib.parse.quote(query),
+                                method="GET", resource="document", follow=True, allow=ALLOW,
+                                adblock=True, limit=MAX_BODY)
+    except policy.FetchError as error:
+        return {"status": ledger_reason(str(error)), "matches": [], "tokens_seen": 0,
+                "challenge": False}
+    out = gs.serp_results(reply.body, resolver=None, max_results=max_results)
+    out["path"] = "http"
+    return out
+
+
+def T_executed(query, max_results=10):
     from camoucat.sync_api import Camoucat
+    from tethys_evidence import google_serp as gs
     with Camoucat(headless=True, i_know_what_im_doing=True) as br:
         ctx = br.new_context(service_workers="block", accept_downloads=False,
                              java_script_enabled=True)
         page = ctx.new_page()
         session = ctx.request
-        page.route("**/*", lambda route: guard_route(session, route))
+        ctx.route("**/*", guard.handler(session, PROFILE, ALLOW, True, DOMAINS))
+        resolver = resolver_for(session)
         page.goto("https://www.google.com/search?q=" + urllib.parse.quote(query), timeout=45000)
-        out = gs.serp_results(page.content(), resolver=resolver_for(session), max_results=max_results)
+        try:
+            page.wait_for_selector("a[href^='/goto'], a[href^='/url']", timeout=25000)
+        except Exception:
+            pass
+        out = gs.serp_results(page.content(), resolver=resolver, max_results=max_results)
         page.close(); ctx.close()
-    return {"status": out["status"], "tokens": out.get("tokens_seen"),
-            "rows": len(out["matches"]),
-            "resolved": [m["source_url"] for m in out["matches"][:max_results]],
-            "ms": int((time.monotonic() - started) * 1000),
-            "path": "executed_page", "connection": state()}
+    out["path"] = "executed_page"
+    return out
+
 
 def reverse_image(image_url, mode="visual_similarity", provider="google_lens", max_results=10):
     started = time.monotonic()

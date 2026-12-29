@@ -1,0 +1,63 @@
+# Offline tests for the cause gate. No network. What is tested is the decision, not the
+# outcome name: the same outcome reaches a different path depending on the evidence.
+import unittest
+
+from tethys_evidence import path_choice as pc
+
+class GateTests(unittest.TestCase):
+    def test_a_plain_path_that_produced_rows_is_not_escalated(self):
+        path, reason = pc.choose({"outcome": "ok", "observations": 1, "rows": 3})
+        self.assertEqual(path, pc.PLAIN)
+        self.assertIn("produced rows", reason)
+
+    def test_a_js_shaped_failure_reaches_the_executing_path(self):
+        path, _ = pc.choose({"outcome": "challenge", "observations": 1, "signals": ["challenge_gate"]})
+        self.assertEqual(path, pc.EXECUTING)
+
+    def test_an_ip_shaped_failure_does_not_reach_a_browser(self):
+        for outcome in ("rate_limited", "network_error"):
+            path, reason = pc.choose({"outcome": outcome, "observations": 3})
+            self.assertEqual(path, pc.PLAIN, outcome)
+            self.assertIn("exit", reason)
+        # A denial on the same exit, without a client comparison, names no cause: it may
+        # follow the exit, and on that evidence nothing is escalated.
+        path, reason = pc.choose({"outcome": "access_denied", "observations": 3})
+        self.assertEqual(path, pc.PLAIN)
+        self.assertIn("no cause claimed", reason)
+
+    def test_a_single_observation_names_no_cause_and_escalates_nothing(self):
+        path, reason = pc.choose({"outcome": "access_denied", "observations": 1,
+                                 "same_exit": True, "signals": ["client_differs"]})
+        self.assertEqual(path, pc.PLAIN)
+        self.assertIn("no cause claimed", reason)
+
+    def test_a_client_difference_proven_by_repetition_uses_the_path_that_answered(self):
+        path, reason = pc.choose({"outcome": "provider_error", "observations": 3,
+                                  "same_exit": True, "signals": ["client_differs"]})
+        self.assertEqual(path, pc.EXECUTING)
+        self.assertIn("client signature", reason)
+
+    def test_scope_rejects_bad_evidence(self):
+        for bad in (None, "text", {"outcome": "maybe"}):
+            with self.assertRaises(ValueError):
+                pc.choose(bad)
+
+class RecordingTests(unittest.TestCase):
+    def test_the_path_that_produced_rows_is_recorded_as_that_path(self):
+        state = {}
+        pc.record(state, "standard", "search", "google_serp", "http", "challenge", 120,
+                  challenge="unsolved")
+        pc.record(state, "standard", "search", "google_serp", "browser", "insufficient", 9000, rows=3)
+        row = state[("standard", "search", "google_serp")]
+        self.assertEqual(row["by_path"], {"http": 1, "browser": 1})
+        # The second observation produced rows, so it is recorded as a result, not as the
+        # status the parser carried.
+        self.assertEqual(row["by_outcome"], {"challenge": 1, "ok": 1})
+
+    def test_an_observation_with_no_rows_is_not_recorded_as_a_result(self):
+        state = {}
+        pc.record(state, "standard", "search", "bing_visual", "browser", "no_results", 500, rows=0)
+        self.assertEqual(state[("standard", "search", "bing_visual")]["by_outcome"], {"no_results": 1})
+
+if __name__ == "__main__":
+    unittest.main()

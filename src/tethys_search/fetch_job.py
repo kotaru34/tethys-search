@@ -50,7 +50,6 @@ def fetch_job(row,path,executable=None):
         use_browser=mode=="rendered" or (mode=="auto" and (static["dynamic_candidate"] or static.get("challenge_gate")))
         if use_browser:
             started_with_challenge_gate=bool(static.get("challenge_gate"))
-            started_with_challenge_gate=bool(static.get("challenge_gate"))
             try:
                 raw,stats=render(initial,profile,path,executable)
                 rendered=extract(raw,"text/html; charset=utf-8",initial["url"],profile,"auto",row["max_chars"])
@@ -71,10 +70,10 @@ def fetch_job(row,path,executable=None):
                 else:
                     static=rendered
                     if started_with_challenge_gate:
+                        # The gate flag can be dropped when the render produced clean text, so
+                        # the escalation fact is carried as a marker, not only as a warning.
                         static["warnings"].append("challenge_gate_solved")
                         static["escalated_gate"] = True
-                    if started_with_challenge_gate:
-                        static["warnings"].append("challenge_gate_solved")
             except FetchError as exc:
                 if mode=="rendered" or not static["markdown"]:
                     result.update(error=exc.code,status="unavailable")
