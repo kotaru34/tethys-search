@@ -61,3 +61,11 @@ if __name__ == '__main__':
         out3 = gs.serp_results(html, resolver=lambda u: 'https://pve.proxmox.com/wiki/Storage:_ZFS', max_results=5)
         self.assertEqual(out3['status'], 'ok')
         self.assertEqual(out3['matches'][0]['source_url'], 'https://pve.proxmox.com/wiki/Storage:_ZFS')
+
+    def test_the_same_source_reached_by_several_tokens_is_counted_once(self):
+        html = ('<div class="g"><a href="/goto?a"><h3>Storage ZFS</h3></a></div>'
+                '<div class="g"><a href="/goto?b"><h3>Storage ZFS again</h3></a></div>')
+        out = gs.serp_results(html, resolver=lambda u: 'https://pve.proxmox.com/wiki/Storage:_ZFS',
+                              max_results=5)
+        self.assertEqual(len(out['matches']), 1)
+        self.assertEqual(out['status'], 'ok')

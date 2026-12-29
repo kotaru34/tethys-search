@@ -94,6 +94,7 @@ def serp_results(body, profile='standard', resolver=None, max_results=20):
     parser.feed(html)
     blocks = parser.close_and_collect()
     matches = []
+    seen = set()
     for rank, block in enumerate(blocks[:max_results], 1):
         title = clean_text(block.get('title'), MAX_TITLE)
         if not title:
@@ -107,6 +108,10 @@ def serp_results(body, profile='standard', resolver=None, max_results=20):
         host = (urlsplit(url).hostname or '').removeprefix('www.')
         if any(host == h or host.endswith('.' + h) for h in PROVIDER_HOSTS):
             continue
+        # The same source can be reached through several tokens on one page. Counted once.
+        if url in seen:
+            continue
+        seen.add(url)
         row = result_row('google_serp', 'serp_result', rank, url, title, block.get('cite') or '')
         if row:
             matches.append(row)
