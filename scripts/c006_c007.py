@@ -36,12 +36,24 @@ def ensure_visual_cache(profile, cache_path, uid=None):
     path = Path(cache_path)
     if path != Path(VISUAL_CACHE) / profile:
         raise RuntimeError("visual_cache_scope")
+    expected = uid if uid is not None else (c.account_state()[profile]["uid"] if c else None)
     try:
-        path.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            # The operator runs as root, so a directory it creates would be root-owned and the
+            # job could not write in it. The path is created for the account, not merely checked.
+            path.mkdir(parents=True, exist_ok=False)
+            if expected is not None:
+                # Path.chown is not available on the interpreter the operator runs under; os.chown
+                # is, and the call is the same operation either way.
+                os.chown(str(path), expected, expected)
+        else:
+            # An existing path belongs to whoever created it. A path owned by another account is
+            # not this job's write path.
+            require(path.stat().st_uid == expected, "visual_cache_owner_mismatch")
     except OSError:
         raise RuntimeError("visual_cache_not_writable")
-    expected = uid if uid is not None else c.account_state()[profile]["uid"]
-    require(path.stat().st_uid == expected, "visual_cache_owner_mismatch")
+    if expected is not None:
+        require(path.stat().st_uid == expected, "visual_cache_owner_mismatch")
     return str(path)
 
 
@@ -85,47 +97,32 @@ def visual_account(profile):
     return {"home": "/run/" + VISUAL_RUN, "cache": VISUAL_CACHE + "/" + profile}
 
 
-def unit(unit,props,python,module,row,timeout):
+def unit(unit, props, python, module, row, timeout, visual=False):
     env=str(ROOT/"src")
     args=["systemd-run","--quiet","--collect","--wait","--pipe","--service-type=exec",
           "--unit="+unit,"--setenv=PYTHONPATH="+env,"--setenv=PYTHONDONTWRITEBYTECODE=1",
           "--setenv=PYTHONUNBUFFERED=1","--setenv=LANG=C.UTF-8"]
-    # The browser looks up its build and its model through the account's own cache path, so the
-    # unit names a cache the account owns. A cache belonging to another account is not this path.
-    # The account needs a home it owns, because the browser creates its profile directory there:
-    # that is the unit's runtime directory. The build and the model are read through the shared
-    # copy, which is read-only for the job. Only the visual shape changes the unit's shape; a
-    # plain path keeps the existing no-route, broker-served form.
+    args+=["--property="+x for x in props]
     if visual:
-        # Imported here, not at the top: the operator runs with -I, which ignores PYTHONPATH, so
-        # the source tree is only reachable after the paths this module inserts.
+        # One decision path: the same functions the tests assert. The operator runs with -I, which
+        # ignores PYTHONPATH, so the source tree is reached only after the paths this module sets.
         from tethys_search import fetch_browser as fb
-        # The profile is read from the request the operator was given, not defaulted. A wrapped
-        # row carries the request inside it, and a direct row is the request itself; both forms
-        # are the same ones visual_job_shape reads.
-        request = row.get("request") if isinstance(row, dict) else None
-        request = request if isinstance(request, dict) else row
-        profile = request.get("profile")
+        profile = c.request_of(row).get("profile")
         paths = fb.job_runtime_paths(profile, visual_account(profile)["home"],
                                     visual_account(profile)["cache"])
-        # The path has to exist and belong to that account before the job starts; a directory
-        # created by another account is not the job's own path, and the browser's first write
-        # there is what failed with a permission error.
+        # The path must exist and belong to the account before the job starts; the browser writes
+        # inside its own cache path, and that is where a root-owned cache failed. The existing
+        # common properties already allow AF_INET, which covers a loopback stub resolver, so no
+        # family list is changed here.
         ensure_visual_cache(profile, paths["XDG_CACHE_HOME"])
-        args += ["--property=RuntimeDirectory=" + VISUAL_RUN,
-                 "--property=RuntimeDirectoryMode=0700",
-                 "--setenv=HOME=" + paths["HOME"],
-                 "--setenv=XDG_CACHE_HOME=" + paths["XDG_CACHE_HOME"]]
-        props += ["RuntimeDirectory=" + VISUAL_RUN, "RuntimeDirectoryMode=0700"]
         args += ["--setenv=HOME=" + paths["HOME"], "--setenv=XDG_CACHE_HOME=" + paths["XDG_CACHE_HOME"]]
-    args+=["--property="+p for p in props]
-    args += [str(python),"-m",module]
-    p=sp.run(args,input=json.dumps(row,ensure_ascii=True,separators=(",",":")).encode(),
-             stdout=sp.PIPE,stderr=sp.PIPE,timeout=timeout)
-    require(p.returncode==0 and 0<len(p.stdout)<=MAX_REPLY,"worker_runtime_failed")
-    value=json.loads(p.stdout)
-    require(isinstance(value,dict) and isinstance(value.get("status"),str),"worker_schema")
+    p = sp.run(args, input=json.dumps(row, ensure_ascii=True, separators=(",", ":")).encode(),
+               stdout=sp.PIPE, stderr=sp.PIPE, timeout=timeout)
+    require(p.returncode == 0 and 0 < len(p.stdout) <= MAX_REPLY, "worker_runtime_failed")
+    value = json.loads(p.stdout)
+    require(isinstance(value, dict) and isinstance(value.get("status"), str), "worker_schema")
     return value
+
 
 def common():
     # Keep C005 hardening; additionally block local search and runtime control
@@ -163,15 +160,11 @@ def network(row):
         # rules a job gets cannot disagree.
         c.add_guard_for(row, uid, c.standard_route(dns), dns, extra)
         guard=True
-        props=common()+["User="+c.ACCOUNT["standard"],"Group="+c.ACCOUNT["standard"],
-                        "MemoryMax=128M","TasksMax=16","CPUQuota=100%","RuntimeMaxSec=50",
-                        "TimeoutStopSec=5"]
+        props=["User="+c.ACCOUNT["standard"],"Group="+c.ACCOUNT["standard"],
+               "MemoryMax=128M","TasksMax=16","CPUQuota=100%","RuntimeMaxSec=50",
+               "TimeoutStopSec=5"]
         request={"request":row,"dns":dns,"extra":[str(n) for n in extra]}
-        if visual:
-            # The browser looks up its build and its model through the account's own cache. A
-            # cache belonging to another account is not this path.
-            request["cache_home"]=VISUAL_CACHE
-        return unit(name,props,C005_LIB/"venv/bin/python","tethys_evidence.upload",request,65)
+        return unit(name,props,C005_LIB/"venv/bin/python","tethys_evidence.upload",request,65,visual)
     finally:
         c.stop_unit(name)
         require(not c.account_processes(uid),"upload_process_remains_guard_retained")

@@ -220,3 +220,23 @@ class ShadowingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class OneDefinitionTests(unittest.TestCase):
+    """A rule stated in two places can drift apart. The request form is read by one function and
+    both call sites use it."""
+    def test_c006_uses_the_definition_from_c005(self):
+        path = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "c006_c007.py"
+        source = path.read_text()
+        self.assertNotIn("def request_of(row):", source)
+        self.assertIn("c.request_of(row)", source)
+        self.assertIn("import c005", source)
+
+    def test_the_read_of_the_request_is_the_same_for_both_forms(self):
+        import c005
+        for form, expected in (({"request": {"operation": "visual_upload"}}, {"operation": "visual_upload"}),
+                               ({"operation": "visual_upload"}, {"operation": "visual_upload"}),
+                               (None, {}), ("text", {})):
+            self.assertEqual(c005.request_of(form), expected)
+
+if __name__ == "__main__":
+    unittest.main()

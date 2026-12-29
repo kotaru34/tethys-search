@@ -38,21 +38,23 @@ def resolver_file():
     return os.environ.get("TETHYS_RESOLVER_FILE", RESOLVER_FILE)
 
 
+def request_of(row):
+    """A worker is handed either the whole row or the request itself, depending on which unit
+    starts it. Both forms are read the same way, so nothing is assumed about the caller."""
+    if not isinstance(row, dict):
+        return {}
+    request = row.get("request")
+    return request if isinstance(request, dict) else row
+
+
 def visual_job_shape(row):
     """The shape is read from the request the worker was given, not from intent.
-
-    A worker is handed either the whole row or the request itself, depending on which unit starts
-    it, so both forms are read. Nothing is assumed about the caller.
 
     Only the providers whose path needs a browser to make its own top-level document change the
     shape. A visual request answered by a plain path (IQDB, trace.moe) resolves through the
     profile's own DNS server, which the plain guard already accepts; nothing is widened for it.
     """
-    if not isinstance(row, dict):
-        return False
-    request = row.get("request")
-    if not isinstance(request, dict):
-        request = row
+    request = request_of(row)
     if request.get("operation") != "visual_upload":
         return False
     return request.get("provider") in BOUND_PROVIDERS

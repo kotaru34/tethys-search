@@ -143,3 +143,20 @@ class VisualCacheTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class OwnershipTests(unittest.TestCase):
+    """A path the operator creates as root would be root-owned and the job could not write in
+    it. So a new path is created for the account, and an existing path is checked against its
+    owner. Tested as an unprivileged process, so the create path is exercised directly."""
+    def test_a_new_path_is_created_for_the_account_and_a_foreign_owner_is_refused(self):
+        root = tempfile.mkdtemp(prefix="vc-owner-")
+        op.VISUAL_CACHE = root
+        uid = os.getuid()
+        created = op.ensure_visual_cache("standard", root + "/standard", uid=uid)
+        self.assertTrue(os.path.isdir(created))
+        self.assertEqual(os.stat(created).st_uid, uid)
+        with self.assertRaises(RuntimeError):
+            op.ensure_visual_cache("standard", created, uid=uid + 1)
+
+if __name__ == "__main__":
+    unittest.main()
