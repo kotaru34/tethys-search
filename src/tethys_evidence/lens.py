@@ -218,6 +218,17 @@ def parse_page(raw,diagnostic=None):
         raise FetchError("provider_login_required")
     return parser
 
+def provider_page(url):
+    """A link that comes back to the provider is its own page, not a source. The same rule
+    the plain href path applies through source(); it must also apply after resolution,
+    because a /goto token that is not decoded returns a Google address."""
+    try:
+        host=(urlsplit(url).hostname or "").rstrip(".").lower()
+    except ValueError:
+        return False
+    return host in RESULT_HOSTS or host=="google.com" or host.endswith(".google.com")
+
+
 def normalize(parser,mode,tab_verified=False,profile='standard',resolver=None):
     matches=[]
     hints=[]
@@ -236,6 +247,12 @@ def normalize(parser,mode,tab_verified=False,profile='standard',resolver=None):
             try:
                 url=resolve_token(raw,profile,resolver)
             except FetchError:
+                url=None
+            if url is not None and provider_page(url):
+                # Measured 2026-12-29 through the listener: a token that comes back to a
+                # Google page was counted as a source. It is the provider's own page, not a
+                # result, and a token that was not decoded is not a source either. It stays
+                # a hint, the same way an undecoded token already does.
                 url=None
         if not title:
             continue
