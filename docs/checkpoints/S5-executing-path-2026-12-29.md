@@ -104,3 +104,13 @@ Do next, in order:
 4. Existing `/usr/bin/chromium` on the dev host via `connect_over_cdp` or `executable_path`; no download.
 
 My recurring error to avoid: asserting from assumption instead of a captured request or a real run. Several test failures here were my own fixtures, not the code.
+
+## Rule engraving, fourteenth session - camoucat is mandatory, not a workaround
+
+Kotaru, stated as the most important thing: camoucat is chosen because it **spoofs fingerprints that providers like Google require**. Without the spoofed fingerprint, plain requests are blocked - including plain playwright, even when it renders. So fingerprint spoofing is mandatory for the executing path, not optional and not a workaround that may be dropped later.
+
+This corrects the standing rule as it was written earlier: simulated fingerprints were listed as allowed by default. Now they are required. Record the change, do not delete the old wording.
+
+Matches what was measured on my own exit: the transport user-agent gets no state at all (404 three of three), while a browser client signature issues state on the same exit. A browser that reports the machine's real canvas and identity reads as itself, so it is not the path that answers.
+
+The work order above stands unchanged. The order now includes this: any executing path must go through a spoofed fingerprint, never through a plain client.
