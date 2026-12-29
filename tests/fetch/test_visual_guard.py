@@ -20,17 +20,26 @@ class VisualGuardTests(unittest.TestCase):
 
     def test_the_resolver_the_browser_uses_is_accepted_for_the_same_uid(self):
         rules = visual_guard(UID, NIC, DNS, resolvers=[RESOLVER])
-        self.assertIn(f'meta skuid {UID} oifname "{NIC}" ip daddr {RESOLVER} {{ udp, tcp }} dport 53 accept', rules)
+        for proto in ("udp", "tcp"):
+            self.assertIn(f'meta skuid {UID} oifname "{NIC}" ip daddr {RESOLVER} {proto} dport 53 accept', rules)
         # The profile's own DNS is still accepted; nothing replaced it.
         for kind in ("udp", "tcp"):
             self.assertIn(f'meta skuid {UID} oifname "{NIC}" ip daddr {DNS} {kind} dport 53 accept', rules)
 
     def test_the_difference_from_the_existing_guard_is_the_resolver_alone(self):
+        names = [RESOLVER, "1.1.1.1"]
         plain = lines(network_guard(UID, NIC, DNS))
-        visual = lines(visual_guard(UID, NIC, DNS, resolvers=[RESOLVER, "1.1.1.1"]))
+        visual = lines(visual_guard(UID, NIC, DNS, resolvers=names))
         extra = visual - plain
-        self.assertEqual(len(extra), 2)
-        self.assertEqual({l.split("ip daddr ")[1].split(" ")[0] for l in extra}, {RESOLVER, "1.1.1.1"})
+        # One line per protocol for each named resolver, and nothing else.
+        self.assertEqual(len(extra), 2 * len(names))
+        self.assertEqual({l.split("ip daddr ")[1].split(" ")[0] for l in extra}, set(names))
+        # Each added line is one resolver and one protocol.
+        for line in extra:
+            parts = line.split()
+            self.assertIn(parts[parts.index("daddr") + 1], names)
+            self.assertIn(parts[parts.index("daddr") + 2], {"udp", "tcp"})
+            self.assertIn("dport 53", line)
         # Each added line names one of the resolvers that were passed, the same uid, the same
         # interface, and DNS only. No other address or port may appear among them.
         named = {RESOLVER, "1.1.1.1"}

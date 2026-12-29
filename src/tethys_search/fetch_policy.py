@@ -161,9 +161,11 @@ def visual_guard(uid, nic, dns, extra=(), resolvers=()):
     if not named:
         raise FetchError("no_resolver_for_bound_browser")
     denied = ", ".join(str(n) for n in ipaddress.collapse_addresses((*BLOCKED, *extra)))
+    # One line per protocol, as the existing guard writes them; a transport set in this
+    # position is not accepted by nft and the file fails to load.
     resolver_lines = "\n".join(
-        f'  meta skuid {uid} oifname "{nic}" ip daddr {r} {{ udp, tcp }} dport 53 accept'
-        for r in dict.fromkeys(named))
+        f'  meta skuid {uid} oifname "{nic}" ip daddr {r} {proto} dport 53 accept'
+        for r in dict.fromkeys(named) for proto in ("udp", "tcp"))
     return f"""table inet tethys_c005 {{
  chain output {{
   type filter hook output priority -25; policy accept;
