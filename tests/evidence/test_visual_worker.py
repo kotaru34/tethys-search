@@ -1,0 +1,138 @@
+# Offline tests for the worker's visual operation. No browser, no network. What is tested is
+# the contract the UI uses and the shape the path reports, not a provider answer.
+import base64, hashlib, unittest
+
+from tethys_search.fetch_policy import FetchError
+from tethys_evidence import visual_worker as vw
+
+JPEG = b"\xff\xd8fixtureimage\xff\xd9"
+ROW = {'operation': 'visual_upload', 'provider': 'google_lens', 'profile': 'standard',
+       'consent': True, 'image_b64': base64.b64encode(JPEG).decode(),
+       'sha256': hashlib.sha256(JPEG).hexdigest(), 'mode': 'visual_similarity'}
+IMAGE = "https://example.org/photo.jpg"
+
+class FakeSession:
+    def __init__(self, html):
+        self.html, self.routes = html, []
+    def route(self, pattern, handler):
+        self.routes.append(handler)
+    def get(self, url):
+        self.last = url
+        # A token is decoded by the provider, so the fake answers as a provider would: the
+        # document comes back as itself, a /goto token comes back as an external page.
+        answer = "https://shop.example.com/bottle" if "/goto" in url else url
+        return type("R", (), {"url": answer})()
+    def content(self):
+        return self.html
+    def wait_for_selector(self, selector, timeout=None):
+        self.waited = selector
+
+class FakePage:
+    def __init__(self, html):
+        self.html, self.routes, self.visited, self.closed = html, [], [], False
+    def route(self, pattern, handler):
+        self.routes.append(handler)
+    def goto(self, url, timeout=None):
+        self.visited.append(url)
+    def wait_for_selector(self, selector, timeout=None):
+        self.waited = selector
+    def content(self):
+        return self.html
+    def close(self):
+        self.closed = True
+
+class FakeContext:
+    def __init__(self, session, page=None):
+        self.request, self.page, self.closed = session, page, False
+    def new_page(self):
+        return self.page or FakePage("")
+    def close(self):
+        self.closed = True
+
+class FakeBrowser:
+    own_route = True
+    def __init__(self, html):
+        self.request = FakeSession(html)
+        self.page = FakePage(html)
+        self.contexts = []
+    def new_context(self, **kwargs):
+        context = FakeContext(self.request, self.page)
+        self.contexts.append(context)
+        return context
+
+LENS_HTML = ('<div class="vEWxFf RCxtQc my5z3d"><a class="LBcIee" href="/goto?url=x">'
+             '<span class="Yt787">Bottle</span></a></div>')
+BING_HTML = '<li class="b_algo"><a href="https://shop.example.com/bottle"><h3>Bottle</h3></a></li>'
+
+class ContractTests(unittest.TestCase):
+    def test_the_request_shape_and_the_digest_are_checked_before_any_path_is_used(self):
+        with self.assertRaises(FetchError):
+            vw.decode(dict(ROW, sha256="wrong"))
+        with self.assertRaises(FetchError):
+            vw.decode(dict(ROW, image_b64="not base64!"))
+        # The mode check belongs to the operation, and it happens before any path is used.
+        browser = FakeBrowser(LENS_HTML)
+        with self.assertRaises(FetchError):
+            vw.visual_rows(dict(ROW, mode="related_search"), browser, IMAGE)
+        # The scope check happened before a context was opened.
+        self.assertEqual(browser.contexts, [])
+        self.assertEqual(browser.request.routes, [])
+        with self.assertRaises(FetchError):
+            vw.visual_rows(dict(ROW, provider="other"), FakeBrowser(LENS_HTML), IMAGE)
+        self.assertEqual(len(vw.decode(ROW)), len(JPEG))
+
+    def test_rows_come_through_the_bound_path_and_the_document_maker_is_recorded(self):
+        out = vw.visual_rows(ROW, FakeBrowser(LENS_HTML), IMAGE)
+        self.assertEqual(out["path"], "executed_page")
+        self.assertEqual(out["document_by"], "browser")
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(len(out["matches"]), 1)
+        self.assertEqual(out["matches"][0]["source_url"], "https://shop.example.com/bottle")
+
+    def test_a_local_file_with_no_public_address_is_not_sent_as_a_provider_address(self):
+        out = vw.visual_rows(ROW, FakeBrowser(LENS_HTML))
+        self.assertEqual(out["error"], "public_image_url_required")
+        self.assertEqual(out["matches"], [])
+
+    def test_a_provider_whose_plain_path_produced_results_keeps_that_path(self):
+        calls = []
+        class Transport:
+            profile = "standard"
+        def visual_upload(row, transport):
+            calls.append(row["provider"])
+            return {"status": "ok", "matches": [], "provider": row["provider"]}
+        original = vw.visual_upload
+        vw.visual_upload = lambda row, t: calls.append(row["provider"]) or {"status": "ok", "matches": []}
+        try:
+            row = dict(ROW, provider="iqdb")
+            out = vw.visual_rows(row, None, transport=object())
+            self.assertEqual(calls, ["iqdb"])
+        finally:
+            vw.visual_upload = original
+        with self.assertRaises(FetchError):
+            vw.visual_rows(dict(ROW, provider="iqdb"), None)
+
+    def test_a_bound_browser_is_refused_without_its_own_exit(self):
+        for bad in (None, {}):
+            with self.assertRaises(FetchError):
+                vw.bound(FakeBrowser(LENS_HTML), "standard", bad)
+        transit = {"profile": "standard", "host": "198.19.240.2"}
+        self.assertEqual(vw.bound(FakeBrowser(LENS_HTML), "standard", transit)["profile"], "standard")
+        with self.assertRaises(FetchError):
+            vw.bound(FakeBrowser(LENS_HTML), "standard", {"profile": "private", "host": "x"})
+
+    def test_a_browser_without_a_route_is_not_claimed_as_the_executing_path(self):
+        browser = FakeBrowser(LENS_HTML)
+        browser.own_route = False
+        out = vw.visual_rows(ROW, browser, IMAGE)
+        self.assertEqual(out["document_by"], "broker")
+        self.assertEqual(out["path"], "broker_answered")
+        # A bound path is the one that produced rows; an unbound one states which client made
+        # the document. The two are never merged.
+        bound = FakeBrowser(LENS_HTML)
+        out2 = vw.visual_rows(ROW, bound, IMAGE)
+        self.assertEqual(out2["path"], "executed_page")
+        self.assertNotEqual(out2["path"], out["path"])
+
+if __name__ == "__main__":
+    unittest.main()

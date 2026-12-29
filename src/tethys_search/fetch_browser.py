@@ -1,4 +1,11 @@
-"""Chromium has no external route. Fulfill intercepted requests via the Unix broker."""
+"""Two shapes, stated rather than assumed.
+
+A browser bound to a profile's exit keeps its own resolver and makes the top-level document
+through its own stack; that is the shape the providers read as the profile's fingerprint, and it
+is the shape that produced rows. A browser in a namespace with no route cannot make a document,
+so its requests are fulfilled through the Unix broker, and the result is recorded as answered by
+the broker rather than as the executing path.
+"""
 import os
 from pathlib import Path
 import re
@@ -6,6 +13,19 @@ import time
 from .fetch_policy import FetchError,target
 from .fetch_broker import request
 from .fetch_filters import blocked,MEDIA
+
+def launch_arguments(bound=True):
+    """The launch arguments for one shape. A bound browser must be able to resolve, so no
+    resolver rule is given; the profile's guard restricts what it may reach. An unbound browser
+    keeps the no-route rule and is served through the broker."""
+    args = ["--disable-background-networking", "--disable-quic", "--disable-sync",
+            "--no-first-run", "--disable-default-apps", "--disable-dev-shm-usage",
+            "--disable-component-update",
+            "--disable-features=MediaRouter,OptimizationHints,AutofillServerCommunication"]
+    if not bound:
+        args.insert(5, "--host-resolver-rules=MAP * ~NOTFOUND")
+    return args
+
 
 def sandbox_status(browser):
     page=browser.new_page()
@@ -39,10 +59,7 @@ def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
         counts=stats["blocked_by_reason"]
         counts[reason]=counts.get(reason,0)+1
     deadline=time.monotonic()+timeout_ms/1000
-    launch_args=["--disable-background-networking","--disable-quic","--disable-sync",
-                 "--no-first-run","--disable-default-apps","--disable-dev-shm-usage",
-                 "--host-resolver-rules=MAP * ~NOTFOUND","--disable-component-update",
-                 "--disable-features=MediaRouter,OptimizationHints,AutofillServerCommunication"]
+    launch_args=launch_arguments(bound=False)
     with sync_playwright() as pw:
         options={"headless":True,"chromium_sandbox":True,"args":launch_args}
         if executable:
@@ -109,3 +126,22 @@ def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
                 ctx.close()
         finally:
             browser.close()
+
+def job_properties(profile, visual=False, bound_exit=None):
+    """The unit properties for one job, stated as a decision.
+
+    A visual job needs the browser to make its own top-level document, because that is what the
+    provider reads as the profile's client. A job with no route cannot do that, so the browser is
+    bound to the profile's exit instead of being given PrivateNetwork. The guard is keyed on the
+    uid, so the browser reaches only what that profile is allowed to reach, and the point-of-request
+    rules still refuse media and trackers before anything is sent.
+
+    A non-visual job keeps the existing shape: no route, everything answered through the broker.
+    Nothing is claimed here for a profile whose exit is not known.
+    """
+    base = ["DynamicUser=yes", "SupplementaryGroups=tethys"]
+    if not visual:
+        return base + ["PrivateNetwork=yes"]
+    if not bound_exit:
+        raise FetchError("no_bound_exit")
+    return base + ["NetworkNamespacePath=/run/netns/" + bound_exit]

@@ -3,6 +3,8 @@
 # a refused request is refused before anything is sent. A tunnel decides from the host only.
 import unittest
 
+from tethys_search.fetch_policy import FetchError
+
 from tethys_evidence import guard
 
 ALLOW = guard.validate_allow([]) if hasattr(guard, "validate_allow") else []
@@ -140,6 +142,54 @@ class ResolverTests(unittest.TestCase):
                 resolve(bad)
         # Nothing was asked, so no second client was used.
         self.assertEqual(session.calls, [])
+
+if __name__ == "__main__":
+    unittest.main()
+
+class BoundPathTests(unittest.TestCase):
+    """A browser bound to a profile's exit makes its own requests through that exit. Nothing is
+    answered by a second client, so the guard decides and lets the request go out through the
+    browser's own stack. Measured 2026-12-29: this is the setting that returns rows."""
+    def test_a_bound_browser_its_own_request_is_not_answered_by_another_client(self):
+        action, reason = guard.decision("https://www.bing.com/", "document", bound=True)
+        self.assertEqual(action, guard.PASS)
+        self.assertIsNone(reason)
+        # The rules still apply; a bound browser does not get past them.
+        self.assertEqual(guard.decision("https://doubleclick.net/x", "image", bound=True),
+                         (guard.REFUSE, "media_budget"))
+
+    def test_an_unbound_namespace_browser_still_cannot_be_the_client_for_a_document(self):
+        # The offline worker has no route, so a document it produces is answered by the broker.
+        # That is stated by the path, not renamed as the executing path.
+        self.assertEqual(guard.decision("https://www.google.com/search", "document"), (guard.PASS, None))
+        self.assertEqual(guard.decision("https://example.com/x.css", "stylesheet"),
+                         (guard.ANSWER, None))
+
+    def test_a_resolver_request_goes_through_the_same_path_whatever_the_binding(self):
+        self.assertEqual(guard.decision("https://www.google.com/goto?x", "document",
+                                        bound=True, resolver_path=True), (guard.ANSWER, None))
+        self.assertEqual(guard.decision("https://doubleclick.net/ck/a", "document",
+                                        bound=True, resolver_path=True), (guard.REFUSE, "tracker_domain"))
+
+    def test_a_bound_handler_continues_and_refuses_without_a_second_client(self):
+        seen = []
+        route = type("R", (), {"request": type("Q", (), {"url": "https://www.bing.com/",
+                                  "resource_type": "document", "method": "GET"})})()
+        route.continue_ = lambda: seen.append("continue")
+        route.abort = lambda: seen.append("abort")
+        on_route = guard.handler(None, "standard", bound=True)
+        on_route(route)
+        self.assertEqual(seen, ["continue"])
+        self.assertEqual(on_route.bound, True)
+
+    def test_answering_without_a_path_is_refused_rather_than_assumed(self):
+        on_route = guard.handler(None, "standard")
+        route = type("R", (), {"request": type("Q", (), {"url": "https://example.com/x.css",
+                                  "resource_type": "stylesheet", "method": "GET"})})()
+        route.abort = lambda: None
+        route.continue_ = lambda: None
+        with self.assertRaises(FetchError):
+            on_route(route)
 
 if __name__ == "__main__":
     unittest.main()

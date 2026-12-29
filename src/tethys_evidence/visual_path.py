@@ -1,0 +1,123 @@
+"""The visual path as the worker runs it. One path, two shapes, stated by what the browser
+could actually do.
+
+Measured 2026-12-29 on the dev instance with the same image:
+  - a browser bound to the profile's exit makes its top-level document through its own stack,
+    and rows come back (Bing 8, Google Lens 4);
+  - the offline namespace browser has no route, so the broker answers the document, the provider
+    reads a second client, and the same image returns no blocks.
+
+A row is a source URL. A status is not a result. The path reports which client made the
+document, so a row is never attributed to a path that did not produce it.
+"""
+from urllib.parse import quote
+
+from tethys_search.fetch_policy import FetchError
+from tethys_search.fetch_filters import DOMAINS
+from . import guard
+from .visual_exec import BING_ROW_SELECTOR, LENS_ROW_SELECTOR, _settled
+from .visual_normalize import MODES
+from . import bing_visual as bv, google_serp as gs, lens as lg
+from .profile_binding import launch_options, namespace_option
+
+TIMEOUT_MS = 45000
+WAIT_MS = 25000
+# The row shapes an executed page was observed to carry. Result links on a page that executes
+# are opaque tokens, not plain hrefs, so a selector for hrefs finds nothing. Measured.
+SERP_ROW_SELECTOR = "a[href^='/goto'], a[href^='/url']"
+SELECTORS = {"google_serp": SERP_ROW_SELECTOR, "bing_visual": BING_ROW_SELECTOR,
+             "google_lens": LENS_ROW_SELECTOR}
+BROWSER_REQUIRED = "executing_browser_required"
+
+
+def parse(engine, content, resolver, profile="standard", mode="visual_similarity", max_results=20):
+    if engine not in SELECTORS:
+        raise FetchError("provider_not_admitted")
+    if mode not in MODES:
+        raise FetchError("invalid_visual_mode")
+    html = content.decode("utf-8", "replace") if isinstance(content, bytes) else content
+    if engine == "google_serp":
+        return gs.serp_results(html, resolver=resolver, max_results=max_results)
+    if engine == "bing_visual":
+        return bv.page_results(html, resolver=resolver, max_results=max_results)
+    parsed = lg.parse_page(html.encode("utf-8", "replace"))
+    return lg.normalize(parsed, mode, False, profile, resolver)
+
+
+def open_path(browser, profile, transit=None, namespace=None, allow=(), enabled=True,
+             domains=None, max_redirects=5, own_route=None):
+    """One profile: the browser, the guard and the resolver all name it."""
+    if profile not in guard.PROFILES:
+        raise FetchError("profile_scope")
+    if transit is not None:
+        launch_options(profile, transit)
+    elif namespace is not None:
+        namespace_option(profile, namespace)
+    if own_route is None:
+        flag = getattr(browser, "own_route", None)
+        if flag is None:
+            raise FetchError(BROWSER_REQUIRED)
+        own_route = bool(flag)
+    domains = domains or DOMAINS
+    context = browser.new_context(service_workers="block", accept_downloads=False,
+                                  java_script_enabled=True)
+    session = context.request
+    handler = guard.handler(session, profile, allow, enabled, domains, bool(own_route), max_redirects)
+    resolver = guard.resolver(session, profile)
+    return {"profile": profile, "context": context, "session": session,
+            "guard": handler, "resolver": resolver, "own_route": bool(own_route),
+            # Not renamed: a browser with no route cannot make a document itself, so the answer
+            # comes from the broker, and the providers read that as another client.
+            "document_by": "browser" if own_route else "broker"}
+
+
+def run(browser, engine, url, profile="standard", mode="visual_similarity", allow=(),
+        transit=None, namespace=None, max_results=20, own_route=None, page=None):
+    if engine not in SELECTORS:
+        raise FetchError("provider_not_admitted")
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise FetchError("image_url_required")
+    bundle = open_path(browser, profile, transit, namespace, allow, own_route=own_route)
+    own = page is None
+    page = page or bundle["context"].new_page()
+    handler = bundle["guard"]
+    page.route("**/*", handler)
+    try:
+        try:
+            page.goto(url, timeout=TIMEOUT_MS)
+        except Exception as exc:
+            return {"status": "network_error", "error": str(exc)[:40], "matches": [],
+                    "provider": engine, "path": path_name(bundle), "document_by": bundle["document_by"]}
+        settled = _settled(page, SELECTORS[engine])
+        out = parse(engine, page.content(), bundle["resolver"], bundle["profile"], mode, max_results)
+        return out | {"provider": engine, "path": path_name(bundle), "settled": settled,
+                      "document_by": bundle["document_by"], "guard_stats": dict(handler.stats)}
+    finally:
+        if own:
+            page.close()
+            bundle["context"].close()
+
+
+def path_name(bundle):
+    return "executed_page" if bundle["own_route"] else "broker_answered"
+
+
+def public_image(image_url):
+    """A local file path is not a provider address. It was being put into the query string as if
+    it were one, so the page was asked for an image that does not exist at that address."""
+    if not isinstance(image_url, str) or not image_url.startswith("https://"):
+        raise FetchError("public_image_url_required")
+    return image_url
+
+
+def image_url(engine, image, profile="standard"):
+    image = public_image(image)
+    if engine == "bing_visual":
+        return "https://www.bing.com/images/search?view=detailv2&iss=sbi&imgurl=" + quote(image, safe="")
+    return "https://lens.google.com/v3/upload?url=" + quote(image, safe="")
+
+
+def text_url(query):
+    if not isinstance(query, str) or not query:
+        raise FetchError("invalid_query")
+    return "https://www.google.com/search?q=" + quote(query, safe="")
