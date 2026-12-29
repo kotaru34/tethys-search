@@ -81,8 +81,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/health":
             return self.send_json({"status": "ok", "profile": PROFILE,
-                                   "connection": {"reused": POOL.reused, "opened": POOL.opened,
-                                                  "held": len(POOL.connections)},
+                                   "connection": probe.state(),
                                    "allowed_peers": sorted(ALLOWED)})
         if path == "/read":
             values = parse_qs(urlsplit(self.path).query, max_num_fields=5)

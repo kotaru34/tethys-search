@@ -53,7 +53,7 @@ def read(url):
     except policy.FetchError as error:
         return {"status": "error", "error": str(error),
                 "ms": int((time.monotonic() - started) * 1000),
-                "connection": {"reused": POOL.reused, "opened": POOL.opened}}
+                "connection": state()}
     result = lg.parse_page(reply.body) if False else None
     body = reply.body
     shell = len(body) == 0
@@ -62,6 +62,24 @@ def read(url):
             "read_state": "shell_needs_execution" if shell else "content_present",
             "connection": {"reused": POOL.reused, "opened": POOL.opened}}
 
+def guard_route(route):
+    # Only top-level documents may follow redirects, as the existing broker rule states.
+    req = route.request
+    try:
+        rep = T.get(req.url, method=req.method, resource=req.resource_type,
+                    follow=(req.resource_type == "document"), allow=ALLOW, adblock=True,
+                    limit=MAX_BODY)
+        route.fulfill(status=rep.status,
+                     content_type=rep.headers.get("content-type", "text/plain"),
+                     body=rep.body)
+    except Exception:
+        route.abort()
+
+
+def state():
+    return {"reused": POOL.reused, "opened": POOL.opened, "held": len(POOL.connections)}
+
+
 def search(query, max_results=10):
     started = time.monotonic()
     from camoucat.sync_api import Camoucat
@@ -69,26 +87,15 @@ def search(query, max_results=10):
         ctx = br.new_context(service_workers="block", accept_downloads=False,
                              java_script_enabled=True)
         page = ctx.new_page()
-        def handle(route):
-            req = route.request
-            try:
-                rep = T.get(req.url, method=req.method, resource=req.resource_type,
-                            follow=(req.resource_type == "document"), allow=ALLOW,
-                            adblock=True, limit=MAX_BODY)
-                route.fulfill(status=rep.status,
-                              content_type=rep.headers.get("content-type", "text/plain"),
-                              body=rep.body)
-            except Exception:
-                route.abort()
-        page.route("**/*", handle)
+        page.route("**/*", guard_route)
         page.goto("https://www.google.com/search?q=" + urllib.parse.quote(query), timeout=45000)
         out = gs.serp_results(page.content(), resolver=RESOLVER, max_results=max_results)
         page.close(); ctx.close()
     return {"status": out["status"], "tokens": out.get("tokens_seen"),
             "rows": len(out["matches"]),
+            "resolved": [m["source_url"] for m in out["matches"][:max_results]],
             "ms": int((time.monotonic() - started) * 1000),
-            "path": "executed_page",
-            "connection": {"reused": POOL.reused, "opened": POOL.opened}}
+            "path": "executed_page", "connection": state()}
 
 def reverse_image(image_url, mode="visual_similarity", provider="google_lens", max_results=10):
     started = time.monotonic()
@@ -103,5 +110,5 @@ def reverse_image(image_url, mode="visual_similarity", provider="google_lens", m
     return {"status": out.get("status"), "error": out.get("error"),
             "rows": len(out.get("matches", [])),
             "hints": len(out.get("image_hints", [])),
-            "path": out.get("path"), "ms": int((time.monotonic() - started) * 1000),
-            "connection": {"reused": POOL.reused, "opened": POOL.opened}}
+            "path": out.get("path"), "rows_returned": [m["source_url"] for m in out.get("matches", [])][:max_results],
+            "ms": int((time.monotonic() - started) * 1000), "connection": state()}
