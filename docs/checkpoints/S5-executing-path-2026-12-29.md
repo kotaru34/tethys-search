@@ -114,3 +114,17 @@ This corrects the standing rule as it was written earlier: simulated fingerprint
 Matches what was measured on my own exit: the transport user-agent gets no state at all (404 three of three), while a browser client signature issues state on the same exit. A browser that reports the machine's real canvas and identity reads as itself, so it is not the path that answers.
 
 The work order above stands unchanged. The order now includes this: any executing path must go through a spoofed fingerprint, never through a plain client.
+
+## Requirement, noted before handoff - fourteenth session
+
+Kotaru, stated as a requirement with no excuses accepted: **Google search, Google Lens and Bing must work** - meaning they must return rows, not a status. Any way is allowed to make it work; nothing is disallowed (spoofed fingerprint, browser form submission, the two-step token/challenge sequence, or another path that produces rows). Investigating, researching and searching the net is Yuki's task, and must actually be done.
+
+A reported status such as "unavailable" or "insufficient" is not a result. This stage is not complete until all three return rows.
+
+Work order, unchanged, now aimed only at producing rows:
+1. Bing: follow the captured sequence - `POST /images/kblobtoken` (form-urlencoded, `phase=mint&challenge=...`), then `POST /images/kblob?iss=sbiupload&FORM=SBIIRP&sbisrc=Img` with fields `imgurl`, `cbir`, `imageBin`. A single POST to kblob returns 500. Read rows from the executed page.
+2. Lens: capture the real form request and verify the field name; `p` has never been observed. Use the browser form, not a plain client.
+3. Use the existing `/usr/bin/chromium` on the dev host with a spoofed fingerprint (mandatory). `page.route()` breaks under camoucat error wrapping; use the request event path.
+4. Google text search: it is refused on Yuki's exit, so it must be made to work through the path that answers - executed page plus token resolution - not reported as blocked.
+
+State at handoff: tip `7e2ceef`, pushed, dev instance synced. Offline tests pass; live result currently broken for Bing because of the single-POST change. Nothing claimed as working beyond the 1 Bing row obtained through the browser form.
