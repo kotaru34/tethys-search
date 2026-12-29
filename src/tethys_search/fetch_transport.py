@@ -277,10 +277,15 @@ class Transport:
                 wire=len(part)
                 if inflater:
                     try:
-                        part=inflater.decompress(part,limit+1)
+                        part=inflater.decompress(part,limit+1-len(body))
                     except zlib.error:
                         raise FetchError("invalid_compression") from None
-                    if inflater.unconsumed_tail or inflater.unused_data:
+                    # A tail that was not consumed means the decoded body exceeds the
+                    # budget: that is a length problem, not a malformed stream. Only data
+                    # beyond the message boundary is a compression fault.
+                    if inflater.unconsumed_tail:
+                        raise FetchError("body_budget")
+                    if inflater.unused_data:
                         raise FetchError("invalid_compression")
                 body.extend(part)
             else:
