@@ -32,6 +32,8 @@ def route_action(bound, url, resource, allow=(), adblock=True, domains=DOMAINS):
 def block_reason(url, resource, allow=(), adblock=True, domains=DOMAINS):
     return guard.decision(url, resource, allow, adblock, domains, bound=True)[1]
 
+CACHE_ROOT = "/var/lib/tethys-search-c005-cache"
+
 def launch_arguments(bound=True):
     """The launch arguments for one shape. A bound browser must be able to resolve, so no
     resolver rule is given; the profile's guard restricts what it may reach. An unbound browser
@@ -207,13 +209,26 @@ def job_properties(profile, uid=None, visual=False, bound_exit=None, guard_activ
         raise FetchError("no_bound_exit")
     return base
 
-def job_runtime_paths(profile, cache_home):
-    """The paths a bound visual job runs with. A cache that belongs to another account is not
-    this path; the browser build and the model are looked up through the account's own cache, so
-    a root-owned cache is refused rather than used by accident."""
-    if not isinstance(cache_home, str) or not cache_home:
-        raise FetchError("no_cache_for_bound_browser")
-    if cache_home.startswith("/root/") or "/root/" in cache_home:
-        raise FetchError("cache_not_readable_by_the_job")
-    return {"HOME": cache_home, "XDG_CACHE_HOME": cache_home,
-            "profile": profile}
+def job_runtime_paths(profile, home, cache_home):
+    """The paths a bound visual job runs with, as measured rather than assumed.
+
+    The browser writes inside its own cache path: it generated a fontconfig file there and a
+    root-owned cache refused that write with a permission error for the account the job ran as. So
+    the cache must belong to the account that runs the job, not merely be readable, and HOME must
+    be a directory that account owns, because the profile directory is created under it.
+
+    A per-account path under the service cache root is the shape that satisfies both. A path
+    belonging to another account, or one the job cannot write, is refused here rather than
+    discovered later as a permission error inside the browser launch.
+
+    A job with no route is not this shape, so nothing is returned for it.
+    """
+    if profile not in PROFILES:
+        raise FetchError("profile_scope")
+    if not isinstance(home, str) or not home.startswith("/run/"):
+        raise FetchError("no_writable_home_for_bound_job")
+    # The path must be the one for the profile the job runs as, not merely somewhere under the
+    # service root. A path belonging to another account is another account's writes.
+    if cache_home != CACHE_ROOT + "/" + profile or "/root/" in cache_home:
+        raise FetchError("cache_not_writable_by_the_job")
+    return {"HOME": home, "XDG_CACHE_HOME": cache_home, "profile": profile}

@@ -19,6 +19,32 @@ MAX_IN=12*1024*1024
 MAX_REPLY=6*1024*1024
 c=None
 
+def ensure_visual_cache(profile, cache_path, uid=None):
+    """Create the account's own cache path, and refuse a path that belongs to someone else.
+
+    A shared root is not a profile path; a directory owned by another account is not this job's
+    write path, and that is what raised the permission error inside the browser launch. The uid is
+    taken from the operator's own account state when it is available, and passed by the caller when
+    it is not, so the ownership check is the same check either way.
+
+    A root-owned path is refused for the job, because creating a directory under a root-owned parent
+    is a write the job cannot perform.
+    """
+    from tethys_search.fetch_policy import PROFILES
+    if profile not in PROFILES:
+        raise RuntimeError("profile_scope")
+    path = Path(cache_path)
+    if path != Path(VISUAL_CACHE) / profile:
+        raise RuntimeError("visual_cache_scope")
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise RuntimeError("visual_cache_not_writable")
+    expected = uid if uid is not None else c.account_state()[profile]["uid"]
+    require(path.stat().st_uid == expected, "visual_cache_owner_mismatch")
+    return str(path)
+
+
 def require(ok,code):
     if not ok:
         raise RuntimeError(code)
@@ -48,6 +74,17 @@ VISUAL_CACHE="/var/lib/tethys-search-c005-cache"
 VISUAL_RUN="tethys-c006-visual"
 
 
+def visual_account(profile):
+    """The paths belong to the account that runs the job, not to whoever created them. A shared
+    cache root was refused for a write the browser performs itself, so each profile has its own
+    path under the service cache root. The segment is the profile itself; nothing is invented and
+    no other profile's path is used."""
+    from tethys_search.fetch_policy import PROFILES
+    if profile not in PROFILES:
+        raise RuntimeError("profile_scope")
+    return {"home": "/run/" + VISUAL_RUN, "cache": VISUAL_CACHE + "/" + profile}
+
+
 def unit(unit,props,python,module,row,timeout):
     env=str(ROOT/"src")
     args=["systemd-run","--quiet","--collect","--wait","--pipe","--service-type=exec",
@@ -63,8 +100,22 @@ def unit(unit,props,python,module,row,timeout):
         # Imported here, not at the top: the operator runs with -I, which ignores PYTHONPATH, so
         # the source tree is only reachable after the paths this module inserts.
         from tethys_search import fetch_browser as fb
-        paths = fb.job_runtime_paths((row.get("profile") if isinstance(row, dict) else None) or "standard",
-                                     "/run/" + VISUAL_RUN, VISUAL_CACHE)
+        # The profile is read from the request the operator was given, not defaulted. A wrapped
+        # row carries the request inside it, and a direct row is the request itself; both forms
+        # are the same ones visual_job_shape reads.
+        request = row.get("request") if isinstance(row, dict) else None
+        request = request if isinstance(request, dict) else row
+        profile = request.get("profile")
+        paths = fb.job_runtime_paths(profile, visual_account(profile)["home"],
+                                    visual_account(profile)["cache"])
+        # The path has to exist and belong to that account before the job starts; a directory
+        # created by another account is not the job's own path, and the browser's first write
+        # there is what failed with a permission error.
+        ensure_visual_cache(profile, paths["XDG_CACHE_HOME"])
+        args += ["--property=RuntimeDirectory=" + VISUAL_RUN,
+                 "--property=RuntimeDirectoryMode=0700",
+                 "--setenv=HOME=" + paths["HOME"],
+                 "--setenv=XDG_CACHE_HOME=" + paths["XDG_CACHE_HOME"]]
         props += ["RuntimeDirectory=" + VISUAL_RUN, "RuntimeDirectoryMode=0700"]
         args += ["--setenv=HOME=" + paths["HOME"], "--setenv=XDG_CACHE_HOME=" + paths["XDG_CACHE_HOME"]]
     args+=["--property="+p for p in props]

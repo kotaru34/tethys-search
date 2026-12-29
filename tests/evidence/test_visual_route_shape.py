@@ -1,120 +1,145 @@
-# Offline tests for which shape a process may use. Nothing is run. A process with only the
-# loopback interface cannot make a document, so it cannot claim an executing result; a process
-# with a route can. The claim follows the interface, not the preference.
+# Offline tests for which shape a process may use, and for the paths a bound visual job is given.
+# Nothing is run and no unit is started. What is asserted is the requirement, stated as a decision.
+
+import os
 import pathlib
+import sys
+import tempfile
 import unittest
 
+SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import c005
+import c006_c007 as op
+from tethys_search import fetch_browser as fb
 from tethys_search.fetch_policy import FetchError
-from tethys_evidence import visual_path as vp
+from tethys_evidence import visual_path
 
 class ShapeTests(unittest.TestCase):
     def test_only_loopback_is_no_route(self):
-        self.assertFalse(vp.has_route(["lo"]))
-        self.assertFalse(vp.has_route([]))
+        self.assertFalse(visual_path.has_route(["lo"]))
+        self.assertFalse(visual_path.has_route([]))
 
     def test_a_named_interface_is_a_route(self):
-        self.assertTrue(vp.has_route(["lo", "ens18"]))
-        self.assertTrue(vp.has_route(["lo", "ts4-private"]))
+        self.assertTrue(visual_path.has_route(["lo", "ens18"]))
+        self.assertTrue(visual_path.has_route(["lo", "ts4-private"]))
 
     def test_a_process_with_no_route_claims_no_executing_result(self):
-        self.assertIsNone(vp.rows_for_provider("google_lens", "https://example.org/a.jpg",
-                                              interfaces=["lo"]))
+        self.assertIsNone(visual_path.rows_for_provider("google_lens", "https://example.org/a.jpg",
+                                         interfaces=["lo"]))
 
-    def test_an_unbound_process_is_not_claimed_as_the_executing_path(self):
-        # open_path records which client made the document; a browser whose own route is unknown
-        # is refused rather than assumed.
-        class Browser:
-            def new_context(self, **kwargs):
-                return type("C", (), {"request": type("S", (), {"get": lambda self, u, **k: None})(),
-                                      "new_page": lambda self: None, "close": lambda self: None})()
-        with self.assertRaises(FetchError):
-            vp.open_path(Browser(), "standard")
+    def test_the_providers_are_named_by_the_shape_that_answered_them(self):
+        self.assertEqual(visual_path.image_url("google_lens", "https://example.org/a.jpg"),
+                         "https://lens.google.com/v3/upload?url=https%3A%2F%2Fexample.org%2Fa.jpg")
+        self.assertEqual(visual_path.image_url("bing_visual", "https://example.org/a.jpg"),
+                         "https://www.bing.com/images/search?view=detailv2&iss=sbi&imgurl=https%3A%2F%2Fexample.org%2Fa.jpg")
 
     def test_a_local_path_is_not_a_provider_address(self):
         for bad in ("/tmp/x.jpg", "http://example.org/x.jpg", "", None):
             with self.assertRaises(FetchError):
-                vp.public_image(bad)
+                visual_path.public_image(bad)
 
-    def test_the_providers_are_named_by_the_shape_that_answered_them(self):
-        self.assertEqual(vp.image_url("google_lens", "https://example.org/a.jpg"),
-                         "https://lens.google.com/v3/upload?url=https%3A%2F%2Fexample.org%2Fa.jpg")
-        self.assertEqual(vp.image_url("bing_visual", "https://example.org/a.jpg"),
-                         "https://www.bing.com/images/search?view=detailv2&iss=sbi&imgurl=https%3A%2F%2Fexample.org%2Fa.jpg")
+    def test_an_unbound_process_is_not_claimed_as_the_executing_path(self):
+        class Browser:
+            def new_context(self, **kwargs):
+                return type("C", (), {"request": type("S", (), {"get": lambda self, u, **k: None})()})()
+        with self.assertRaises(FetchError):
+            visual_path.open_path(Browser(), "standard")
 
-if __name__ == "__main__":
-    unittest.main()
-
-class VisualUnitTests(unittest.TestCase):
-    """The unit a visual request runs through. No unit is started; what is asserted is that the
-    shape, the guard and the cache belong to the same decision. A visual upload is the only case
-    where the browser must make its own document, so only that case changes."""
-    def test_a_visual_request_changes_only_the_visual_shape(self):
-        import sys
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
-        import c005 as c
-        self.assertTrue(c.visual_job_shape({"request": {"operation": "visual_upload",
-                                                        "provider": "google_lens"}}))
-        self.assertFalse(c.visual_job_shape({"request": {"operation": "fetch_public_image"}}))
-        # A plain-path provider does not change the shape, even on a visual request.
-        self.assertFalse(c.visual_job_shape({"request": {"operation": "visual_upload",
-                                                        "provider": "iqdb"}}))
-        self.assertFalse(c.visual_job_shape({"request": {"operation": "visual_upload"}}))
-
-    def test_a_visual_upload_needs_a_cache_the_account_owns(self):
-        import sys
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
-        import c005 as c
-        from tethys_search import fetch_browser as fb
-        row = {"request": {"operation": "visual_upload", "provider": "google_lens"}}
-        self.assertTrue(c.visual_job_shape(row))
-        paths = fb.job_runtime_paths("standard", "/var/lib/tethys-search-c005-cache")
-        self.assertEqual(paths["XDG_CACHE_HOME"], "/var/lib/tethys-search-c005-cache")
-        with self.assertRaises(Exception):
-            fb.job_runtime_paths("standard", "/root/.cache")
-
-if __name__ == "__main__":
-    unittest.main()
 
 class RequestShapeTests(unittest.TestCase):
     """Both forms are read, because which form a worker receives depends on the unit that starts
     it. Nothing is assumed about the caller."""
-    def setUp(self):
-        import sys
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
-        self.c = __import__("c005")
 
     def test_the_row_form_and_the_request_form_agree(self):
         request = {"operation": "visual_upload", "provider": "google_lens"}
-        self.assertTrue(self.c.visual_job_shape({"request": request}))
-        self.assertTrue(self.c.visual_job_shape(request))
+        self.assertTrue(c005.visual_job_shape({"request": request}))
+        self.assertTrue(c005.visual_job_shape(request))
 
     def test_a_plain_path_provider_changes_neither_form(self):
         for form in ({"request": {"operation": "visual_upload", "provider": "iqdb"}},
                      {"operation": "visual_upload", "provider": "iqdb"}):
-            self.assertFalse(self.c.visual_job_shape(form))
+            self.assertFalse(c005.visual_job_shape(form))
 
-    def test_no_cache_path_is_refused_for_an_unbound_account(self):
-        from tethys_search import fetch_browser as fb
-        with self.assertRaises(Exception):
-            fb.job_runtime_paths("standard", "/root/.cache")
+    def test_a_request_naming_no_provider_is_not_a_shape(self):
+        for bad in (None, {}, {"request": None}, {"operation": "visual_upload"}):
+            self.assertFalse(c005.visual_job_shape(bad))
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_the_profile_is_read_from_the_request_in_either_form(self):
+        for form in ({"request": {"operation": "visual_upload", "provider": "google_lens",
+                                  "profile": "private"}, "dns": "9.9.9.9"},
+                     {"operation": "visual_upload", "provider": "google_lens", "profile": "tor"}):
+            request = form.get("request")
+            request = request if isinstance(request, dict) else form
+            profile = request.get("profile")
+            paths = fb.job_runtime_paths(profile, "/run/x", op.VISUAL_CACHE + "/" + profile)
+            self.assertEqual(paths["profile"], profile)
+
+        with self.assertRaises(FetchError):
+            fb.job_runtime_paths(None, "/run/x", op.VISUAL_CACHE + "/standard")
+
 
 class ImportShapeTests(unittest.TestCase):
-    """The operator is loaded with -I, which ignores PYTHONPATH. A top-level import in the
-    operator module therefore fails before any path is inserted, and the deploy stops. What is
-    tested is that the operator module does not import the source tree at top level."""
+    """The operator is loaded with -I, which ignores PYTHONPATH, so a top-level import of the
+    source tree fails before any path is inserted and the deploy stops."""
+
     def test_the_operator_module_imports_the_source_tree_only_after_the_paths_are_set(self):
-        path = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "c006_c007.py"
-        lines = path.read_text().splitlines()
-        top_level = [l for l in lines if l.startswith(("import tethys", "from tethys"))]
-        self.assertEqual(top_level, [])
-        # The decision function is reached through the module that inserted the path.
+        lines = (SCRIPTS / "c006_c007.py").read_text().splitlines()
+        self.assertEqual([l for l in lines if l.startswith(("import tethys", "from tethys"))], [])
         body = "\n".join(lines)
         self.assertIn("from tethys_search import fetch_browser as fb", body)
         self.assertIn("def preflight", body)
         self.assertIn("c.add_guard_for(row", body)
+
+    def test_c005_inserts_its_own_path_before_importing_the_source_tree(self):
+        lines = (SCRIPTS / "c005.py").read_text().splitlines()
+        insert = next(i for i, l in enumerate(lines) if "sys.path.insert" in l and '"src"' in l)
+        for i, l in enumerate(lines):
+            if l.startswith("from tethys_search"):
+                self.assertGreater(i, insert, l)
+
+
+class VisualCacheTests(unittest.TestCase):
+    """The cache path is the profile's own path under the service root, created for the account
+    that runs the job. A root-owned path is refused because the browser writes inside its own
+    cache; that is what raised the permission error in the measured run."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="vc-")
+        op.VISUAL_CACHE = self.root
+
+    def test_the_path_must_be_the_profiles_own_segment(self):
+        for bad in (self.root, self.root + "/private"):
+            with self.assertRaises(RuntimeError):
+                op.ensure_visual_cache("standard", bad, uid=os.getuid())
+
+    def test_a_path_the_account_owns_is_created(self):
+        created = op.ensure_visual_cache("standard", self.root + "/standard", uid=os.getuid())
+        self.assertTrue(os.path.isdir(created))
+
+    def test_a_path_owned_by_another_account_is_refused(self):
+        with self.assertRaises(RuntimeError):
+            op.ensure_visual_cache("standard", self.root + "/standard", uid=os.getuid() + 1)
+
+    def test_an_unknown_profile_is_refused_before_any_path_is_created(self):
+        with self.assertRaises(RuntimeError):
+            op.ensure_visual_cache("other", self.root + "/other", uid=os.getuid())
+
+    def test_the_paths_follow_the_profile_not_the_caller(self):
+        for profile in ("standard", "private", "tor"):
+            paths = op.visual_account(profile)
+            self.assertEqual(paths["cache"], op.VISUAL_CACHE + "/" + profile)
+            self.assertEqual(paths["home"], "/run/" + op.VISUAL_RUN)
+        with self.assertRaises(RuntimeError):
+            op.visual_account("other")
+
+    def test_a_root_owned_cache_is_refused_for_a_job_that_cannot_write_there(self):
+        with self.assertRaises(FetchError):
+            fb.job_runtime_paths("standard", "/run/x", "/root/.cache")
+        for bad in (fb.CACHE_ROOT, fb.CACHE_ROOT + "/private", ""):
+            with self.assertRaises(FetchError):
+                fb.job_runtime_paths("standard", "/run/x", bad)
 
 if __name__ == "__main__":
     unittest.main()

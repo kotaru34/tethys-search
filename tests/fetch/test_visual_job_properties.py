@@ -48,17 +48,25 @@ class VisualJobTests(unittest.TestCase):
             fb.job_properties("private", visual=True, bound_exit="ts4-private")
 
     def test_a_bound_visual_job_needs_a_cache_the_account_can_read(self):
-        # The browser build and the model are looked up through the account's own cache path. A
-        # cache belonging to another account is not this path, so the job must be given one it
-        # can read; that is stated rather than assumed.
-        for good in ("/run/tsfetch-standard/cache", "/var/tmp/pw"):
-            paths = fb.job_runtime_paths("standard", good)
-            self.assertEqual(paths["XDG_CACHE_HOME"], good)
-            self.assertEqual(paths["profile"], "standard")
-        with self.assertRaises(FetchError):
-            fb.job_runtime_paths("standard", "/root/.cache")
-        with self.assertRaises(FetchError):
-            fb.job_runtime_paths("standard", "")
+        # Measured: the browser writes inside its own cache path, so a root-owned shared cache
+        # failed with a permission error for the job account. The cache must be that profile's own
+        # path under the service root, and HOME must be a directory the account owns because the
+        # profile directory is created there.
+        paths = fb.job_runtime_paths("standard", "/run/tethys-c006-visual",
+                                    fb.CACHE_ROOT + "/standard")
+        self.assertEqual(paths["HOME"], "/run/tethys-c006-visual")
+        self.assertEqual(paths["XDG_CACHE_HOME"], fb.CACHE_ROOT + "/standard")
+        self.assertEqual(paths["profile"], "standard")
+        for bad in (fb.CACHE_ROOT, fb.CACHE_ROOT + "/private", "/root/.cache", ""):
+            with self.assertRaises(FetchError):
+                fb.job_runtime_paths("standard", "/run/x", bad)
+        # A home outside the unit's own runtime path is refused; a path inside it is the job's own.
+        for bad in ("", "/var/tmp/pw", "/var/lib/tethys-search-c005-cache/standard"):
+            with self.assertRaises(FetchError):
+                fb.job_runtime_paths("standard", bad, fb.CACHE_ROOT + "/standard")
+        self.assertEqual(fb.job_runtime_paths("standard", "/run/tethys-c006-visual",
+                                             fb.CACHE_ROOT + "/standard")["HOME"],
+                         "/run/tethys-c006-visual")
 
     def test_a_visual_job_never_uses_an_exit_belonging_to_another_profile(self):
         props = fb.job_properties("tor", uid=998, visual=True, bound_exit="ts4-tor")
@@ -84,6 +92,29 @@ class SelfSufficientImportTests(unittest.TestCase):
         self.assertTrue(imports, "the module must import what it uses")
         for i in imports:
             self.assertGreater(i, insert, lines[i])
+
+if __name__ == "__main__":
+    unittest.main()
+
+class AccountPathTests(unittest.TestCase):
+    """The paths belong to the account that runs the job. A shared cache root was refused for a
+    write the browser performs itself, so a path that is the root itself, or belongs to another
+    account, is refused here rather than as a permission error later."""
+    def test_a_path_under_the_service_root_belongs_to_the_profile(self):
+        for profile in ("standard", "private", "tor"):
+            paths = fb.job_runtime_paths(profile, "/run/x", fb.CACHE_ROOT + "/" + profile)
+            self.assertEqual(paths["XDG_CACHE_HOME"], fb.CACHE_ROOT + "/" + profile)
+            self.assertEqual(paths["profile"], profile)
+
+    def test_the_shared_root_itself_is_not_a_profile_path(self):
+        with self.assertRaises(FetchError):
+            fb.job_runtime_paths("standard", "/run/x", fb.CACHE_ROOT)
+
+    def test_another_accounts_path_is_not_used(self):
+        with self.assertRaises(FetchError):
+            fb.job_runtime_paths("standard", "/run/x", fb.CACHE_ROOT + "/private")
+        with self.assertRaises(FetchError):
+            fb.job_runtime_paths("private", "/root/.cache", fb.CACHE_ROOT + "/private")
 
 if __name__ == "__main__":
     unittest.main()
