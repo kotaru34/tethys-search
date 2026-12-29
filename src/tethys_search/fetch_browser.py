@@ -127,7 +127,7 @@ def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
         finally:
             browser.close()
 
-def job_properties(profile, visual=False, bound_exit=None):
+def job_properties(profile, visual=False, bound_exit=None, guard_active=False):
     """The unit properties for one job, stated as a decision.
 
     A visual job needs the browser to make its own top-level document, because that is what the
@@ -142,6 +142,10 @@ def job_properties(profile, visual=False, bound_exit=None):
     base = ["DynamicUser=yes", "SupplementaryGroups=tethys"]
     if not visual:
         return base + ["PrivateNetwork=yes"]
-    if not bound_exit:
+    if bound_exit:
+        return base + ["NetworkNamespacePath=/run/netns/" + bound_exit]
+    # The standard profile's exit is the guarded route itself. Without the guard installed for
+    # the job's uid, a visual job would have no profile exit and no claim to make.
+    if not guard_active:
         raise FetchError("no_bound_exit")
-    return base + ["NetworkNamespacePath=/run/netns/" + bound_exit]
+    return base

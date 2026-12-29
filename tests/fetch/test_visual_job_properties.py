@@ -21,8 +21,18 @@ class VisualJobTests(unittest.TestCase):
             self.assertNotIn("PrivateNetwork=yes", props)
 
     def test_a_visual_job_with_no_known_exit_is_refused_before_any_unit_is_built(self):
+        # A profile whose exit is not known cannot be bound, so nothing is claimed for it.
         with self.assertRaises(FetchError):
             fb.job_properties("tor", visual=True, bound_exit=None)
+
+    def test_the_standard_exit_is_the_guarded_route_and_requires_the_guard(self):
+        with self.assertRaises(FetchError):
+            fb.job_properties("standard", visual=True)
+        props = fb.job_properties("standard", visual=True, guard_active=True)
+        self.assertNotIn("PrivateNetwork=yes", props)
+        # The guard is keyed on the uid, so the browser reaches only what that profile may reach;
+        # no namespace property is added for the standard profile.
+        self.assertFalse(any("NetworkNamespacePath" in p for p in props))
 
     def test_a_visual_job_never_uses_an_exit_belonging_to_another_profile(self):
         props = fb.job_properties("tor", visual=True, bound_exit="ts4-tor")
