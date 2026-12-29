@@ -119,3 +119,38 @@ class BoundRenderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RouteActionTests(unittest.TestCase):
+    """Both shapes, decided without a browser. A bound browser is the profile's path, so nothing
+    is answered by a second client. An unbound browser has no route, so an accepted subresource
+    is answered through the broker and a document is never answered at all."""
+    def test_bound_always_decides_between_refuse_and_pass(self):
+        for url, resource in (("https://example.com/", "document"),
+                              ("https://example.com/a.css", "stylesheet"),
+                              ("https://example.com/a.jpg", "image")):
+            self.assertIn(fb.route_action(True, url, resource), (fb.REFUSED, fb.PASSED))
+        self.assertEqual(fb.route_action(True, "https://example.com/", "document"), fb.PASSED)
+        self.assertEqual(fb.route_action(True, "https://doubleclick.net/x", "script"), fb.REFUSED)
+
+    def test_unbound_answers_a_subresource_and_never_the_document(self):
+        self.assertEqual(fb.route_action(False, "https://example.com/", "document"), fb.PASSED)
+        self.assertEqual(fb.route_action(False, "https://example.com/x.css", "stylesheet"), "answer")
+        self.assertEqual(fb.route_action(False, "https://example.com/a.png", "image"), fb.REFUSED)
+
+    def test_the_reason_counted_is_the_reason_the_guard_returned(self):
+        # A media resource is refused by the media rule before the host is looked at; a script on
+        # the same host is refused by the domain rule. The recorded reason must be the one the
+        # guard actually returned, not the one assumed from the host.
+        self.assertEqual(fb.block_reason("https://doubleclick.net/x", "image"), "media_budget")
+        self.assertEqual(fb.block_reason("https://doubleclick.net/x", "script"), "tracker_domain")
+
+    def test_adblock_off_still_refuses_media(self):
+        # The media budget is separate from the adblock switch, as the existing rule states.
+        self.assertEqual(fb.route_action(False, "https://example.com/a.png", "image",
+                                        adblock=False), fb.REFUSED)
+        # With the switch off, a tracker host is no longer refused by the domain rule.
+        self.assertEqual(fb.route_action(False, "https://doubleclick.net/x", "script",
+                                        adblock=False), "answer")
+
+if __name__ == "__main__":
+    unittest.main()

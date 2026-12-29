@@ -15,6 +15,22 @@ from .fetch_broker import request
 from .fetch_filters import blocked, MEDIA, DOMAINS
 from tethys_evidence import guard
 
+REFUSED, PASSED, ANSWERED = guard.REFUSE, guard.PASS, "answer"
+
+
+def route_action(bound, url, resource, allow=(), adblock=True, domains=DOMAINS):
+    """The guard's decision for one request. A bound browser is the profile's own path, so a
+    request is either refused or goes out through its own stack; the guard is never the client.
+    An unbound browser has no route, so an accepted subresource is answered through the broker,
+    and a top-level document is never answered by another client.
+
+    This is a function rather than a closure so the decision can be tested without a browser."""
+    return guard.decision(url, resource, allow, adblock, domains, bound=bound)[0]
+
+
+def block_reason(url, resource, allow=(), adblock=True, domains=DOMAINS):
+    return guard.decision(url, resource, allow, adblock, domains, bound=True)[1]
+
 def launch_arguments(bound=True):
     """The launch arguments for one shape. A bound browser must be able to resolve, so no
     resolver rule is given; the profile's guard restricts what it may reach. An unbound browser
@@ -58,7 +74,6 @@ def render(initial, profile, socket_path, executable=None, timeout_ms=28000, bou
         raise FetchError("render_requires_http_200")
     if initial["headers"].get("content-type","").split(";",1)[0].lower() not in ("text/html","application/xhtml+xml",""):
         raise FetchError("render_requires_html")
-    REFUSED, PASSED, ANSWERED = guard.REFUSE, guard.PASS, "answer"
     stats={"served":0,"passed":0,"blocked":0,"blocked_by_reason":{},"cache_ttl":initial.get("cache_ttl",0),
            "client":"browser" if bound else "broker"}
     def record(reason):
@@ -67,17 +82,13 @@ def render(initial, profile, socket_path, executable=None, timeout_ms=28000, bou
         counts[reason]=counts.get(reason,0)+1
 
     def decide(url, resource):
-        """The guard's decision for one request. A bound browser is the profile's own path, so
-        nothing is answered by a second client; a request is either refused here or goes out
-        through the browser's own stack."""
-        action, reason = guard.decision(url, resource, allow, adblock, domains, bound=bound)
-        if action == guard.REFUSE:
-            record(reason)
-            return REFUSED, reason
-        if bound:
+        """One decision path: the same function the tests assert."""
+        action = route_action(bound, url, resource, allow, adblock, domains)
+        if action == REFUSED:
+            record(block_reason(url, resource, allow, adblock, domains))
+        elif action == PASSED:
             stats["passed"] += 1
-            return PASSED, None
-        return ANSWERED, None
+        return action
 
     deadline=time.monotonic()+timeout_ms/1000
     launch_args=launch_arguments(bound=bound)
@@ -103,6 +114,17 @@ def render(initial, profile, socket_path, executable=None, timeout_ms=28000, bou
                             raise FetchError("method_blocked")
                         t=target(r.url,profile)
                         resource=r.resource_type
+                        # The guard decides first, at the point of request. A bound browser is the
+                        # profile's own path, so an accepted request goes out through its own
+                        # stack and the provider reads the profile's client; nothing is answered by
+                        # a second client.
+                        action,reason=decide(r.url,resource)
+                        if action==REFUSED:
+                            route.abort("blockedbyclient")
+                            return
+                        if bound:
+                            route.continue_()
+                            return
                         if resource in MEDIA:
                             raise FetchError("media_budget")
                         if not seen_initial and resource=="document" and t.url==url:
