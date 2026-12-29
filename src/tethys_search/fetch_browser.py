@@ -127,21 +127,27 @@ def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
         finally:
             browser.close()
 
-def job_properties(profile, visual=False, bound_exit=None, guard_active=False):
+def job_properties(profile, uid=None, visual=False, bound_exit=None, guard_active=False):
     """The unit properties for one job, stated as a decision.
 
     A visual job needs the browser to make its own top-level document, because that is what the
     provider reads as the profile's client. A job with no route cannot do that, so the browser is
-    bound to the profile's exit instead of being given PrivateNetwork. The guard is keyed on the
-    uid, so the browser reaches only what that profile is allowed to reach, and the point-of-request
-    rules still refuse media and trackers before anything is sent.
+    bound to the profile's exit instead of being given PrivateNetwork.
+
+    The guard is keyed on the uid that makes requests. A job started with DynamicUser gets a
+    different uid on every run, so a guard keyed on the static account uid does not apply to the
+    process that is actually connecting: it would reach anything the default policy allows. A bound
+    visual job therefore runs as the account uid the guard was written for. If the uid is not
+    known, the job is not started, because nothing about its reach could be claimed.
 
     A non-visual job keeps the existing shape: no route, everything answered through the broker.
     Nothing is claimed here for a profile whose exit is not known.
     """
-    base = ["DynamicUser=yes", "SupplementaryGroups=tethys"]
     if not visual:
-        return base + ["PrivateNetwork=yes"]
+        return ["DynamicUser=yes", "SupplementaryGroups=tethys", "PrivateNetwork=yes"]
+    if uid is None:
+        raise FetchError("no_uid_for_bound_job")
+    base = ["User=" + str(int(uid)), "SupplementaryGroups=tethys"]
     if bound_exit:
         return base + ["NetworkNamespacePath=/run/netns/" + bound_exit]
     # The standard profile's exit is the guarded route itself. Without the guard installed for
