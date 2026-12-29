@@ -94,9 +94,17 @@ class ConnectionPool:
             self._drop((profile, origin), (reader, sock))
             return False
         key = (profile, origin)
-        if key in self.connections:
-            self._drop(key, (reader, socket_of(reader)))
-        self.connections[key] = ((reader, sock), self.clock(), 0)
+        held = self.connections.get(key)
+        # A request on a pooled connection can follow a redirect on the same connection, so
+        # the same reader is handed back more than once. Dropping it here would close the
+        # very connection being kept. A different reader means a different connection: the
+        # old one is closed and the new one is stored.
+        if held is None:
+            self.connections[key] = ((reader, sock), self.clock(), 0)
+            return True
+        if held[0][0] is not reader:
+            self._drop(key, held[0])
+            self.connections[key] = ((reader, sock), self.clock(), 0)
         return True
 
     def stats(self):

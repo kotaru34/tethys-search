@@ -120,3 +120,28 @@ class ReaderWithoutSocketTests(unittest.TestCase):
         pool.close()
         self.assertEqual(pool.connections, {})
         self.assertTrue(sock.closed)
+
+
+class SameReaderReturnTests(unittest.TestCase):
+    def test_a_reader_handed_back_for_its_own_connection_is_not_closed(self):
+        # A request on a pooled connection may follow a redirect on the same connection, so
+        # the reader is handed back more than once. The connection must survive that.
+        pool = ConnectionPool()
+        sock = FakeSocket()
+        reader = FakeReader(sock)
+        self.assertTrue(pool.give('standard', ('a.example.org', 443), reader))
+        self.assertTrue(pool.give('standard', ('a.example.org', 443), reader))
+        self.assertFalse(reader.closed)
+        self.assertIs(pool.take('standard', ('a.example.org', 443)), reader)
+
+    def test_a_different_reader_on_the_same_connection_replaces_the_old_one(self):
+        pool = ConnectionPool()
+        first_sock = FakeSocket()
+        first = FakeReader(first_sock)
+        pool.give('standard', ('a.example.org', 443), first)
+        second_sock = FakeSocket()
+        second = FakeReader(second_sock)
+        pool.give('standard', ('a.example.org', 443), second)
+        self.assertTrue(first.closed)
+        self.assertFalse(second.closed)
+        self.assertIs(pool.take('standard', ('a.example.org', 443)), second)
