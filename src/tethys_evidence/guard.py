@@ -20,7 +20,8 @@ provider through that path, never guessed and never through a second client.
 from urllib.parse import urlsplit
 
 from tethys_search.fetch_filters import blocked, DOMAINS
-from tethys_search.fetch_policy import FetchError
+from tethys_search.fetch_policy import FetchError, target
+from tethys_quality.pool_cache import PROFILES
 
 DOCUMENT = "document"
 TOKEN_SHAPES = ("/goto", "/url", "/ck/a")
@@ -69,9 +70,16 @@ def hosts_for(allow=(), domains=DOMAINS):
     return sorted(set(allow) | set(domains))
 
 
-def handler(session, allow=(), enabled=True, domains=DOMAINS, top_level_document=True):
+def handler(session, profile="standard", allow=(), enabled=True, domains=DOMAINS,
+            top_level_document=True):
     """A route handler built from the decisions above. Document requests continue through the
-    browser's own stack; everything else is answered through the injected path."""
+    browser's own stack; everything else is answered through the injected path.
+
+    The handler belongs to one profile. A session opened for a profile is not answerable by
+    another profile's path, so the profile is carried here and checked; an answer that reaches
+    a profile outside its own exit is refused before any request is made (S8)."""
+    if profile not in PROFILES:
+        raise FetchError("profile_scope")
     stats = {"passed": 0, "answered": 0, "refused": 0, "refused_by_reason": {}}
 
     def on_route(route):
@@ -102,11 +110,16 @@ def handler(session, allow=(), enabled=True, domains=DOMAINS, top_level_document
         return None
 
     on_route.stats = stats
+    on_route.profile = profile
     return on_route
 
 
-def resolver(session):
-    """Decode a token through the same path that produced the page. Not a second client."""
+def resolver(session, profile="standard"):
+    """Decode a token through the same path that produced the page. Not a second client, and
+    not a different profile's path: the answer is checked against the profile's own address
+    rules before it is returned."""
+    if profile not in PROFILES:
+        raise FetchError("profile_scope")
     def resolve(token):
         if not isinstance(token, str) or not token:
             raise FetchError("visual_token_shape")
@@ -124,5 +137,6 @@ def resolver(session):
             raise FetchError("provider_redirect_blocked")
         if not isinstance(value, str):
             raise FetchError("visual_resolver_shape")
-        return value
+        return target(value, profile).url
+    resolve.profile = profile
     return resolve

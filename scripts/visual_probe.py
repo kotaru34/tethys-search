@@ -113,22 +113,11 @@ def guard_route(session, route):
         return "request_failed"
 
 
-def resolver_for(session):
-    def resolve(token):
-        if not isinstance(token, str) or not token:
-            raise policy.FetchError("token_shape")
-        base = "https://www.google.com" if "/goto" in token else "https://www.bing.com"
-        url = token if token.startswith("https://") else base + token
-        if blocked(url, "document", ALLOW, True, DOMAINS):
-            raise policy.FetchError("provider_redirect_blocked")
-        try:
-            value = session.get(url).url
-        except Exception:
-            raise policy.FetchError("provider_redirect_blocked")
-        if not isinstance(value, str):
-            raise policy.FetchError("resolver_shape")
-        return value
-    return resolve
+def resolver_for(session, profile=PROFILE):
+    """One path, not two. The resolver is the guard's: the same session that produced the
+    page, and the answer is checked against that profile's own address rules before it is
+    returned. A token is never guessed and never decoded through another profile."""
+    return guard.resolver(session, profile)
 
 
 def state():
@@ -162,8 +151,8 @@ def reverse_image(image_url, mode="visual_similarity", provider="google_lens", m
         session = ctx.request
         # The guard decides at the point of request; a top-level document is passed through,
         # because the guard is not the client that made it. Measured 2026-12-29.
-        ctx.route("**/*", guard.handler(session, ALLOW, True, DOMAINS))
-        resolver = guard.resolver(session)
+        ctx.route("**/*", guard.handler(session, PROFILE, ALLOW, True, DOMAINS))
+        resolver = resolver_for(session)
         # The path that answers is the provider's URL form. The upload form on this build
         # answers 500 with no token, so bytes are used only when no public address exists.
         if provider == "google_lens":
