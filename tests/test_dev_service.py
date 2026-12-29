@@ -154,6 +154,12 @@ class PerRequestBudgetTests(unittest.TestCase):
             late.budget.remaining()
 
 class CauseGateWiringTests(unittest.TestCase):
+    def setUp(self):
+        # A decision made from a record is only testable against a record of the same shape.
+        # An empty record names nothing, so plain is tried first; that is what these tests
+        # assert. A record that already proves a path is asserted separately, in
+        # tests/evidence/test_path_choice.py.
+        self.state = {}
     def test_plain_http_is_used_first_and_nothing_is_escalated_without_a_cause(self):
         calls = []
         def plain(query, max_results=10):
@@ -164,7 +170,7 @@ class CauseGateWiringTests(unittest.TestCase):
             return {"status": "ok", "matches": [], "tokens_seen": 0, "challenge": False}
         d.probe.T_plain, d.probe.T_executed = plain, executed
         try:
-            out = d.probe.search("Proxmox VE ZFS storage documentation")
+            out = d.probe.search("Proxmox VE ZFS storage documentation", state=self.state)
         finally:
             d.probe.T_plain, d.probe.T_executed = old_plain, old_executed
         self.assertEqual(calls, ["plain"])
@@ -182,7 +188,7 @@ class CauseGateWiringTests(unittest.TestCase):
                     "tokens_seen": 1, "challenge": False}
         d.probe.T_plain, d.probe.T_executed = plain, executed
         try:
-            out = d.probe.search("Proxmox VE ZFS storage documentation")
+            out = d.probe.search("Proxmox VE ZFS storage documentation", state=self.state)
         finally:
             d.probe.T_plain, d.probe.T_executed = old_plain, old_executed
         self.assertEqual(calls, ["plain", "executed"])

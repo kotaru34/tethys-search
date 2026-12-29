@@ -102,3 +102,52 @@ class RowsBeforeTheGateTests(unittest.TestCase):
                                    "signals": ["no_content_shell"]})[0], pc.EXECUTING)
         self.assertEqual(pc.choose({"outcome": "access_denied", "observations": 1, "same_exit": True,
                                    "signals": []})[0], pc.PLAIN)
+
+class RecordPathTests(unittest.TestCase):
+    """The path a record already proves, before a request is made. Counts alone cannot say
+    which path produced rows, so a record that does not show it claims nothing."""
+    def setUp(self):
+        self.state = {}
+
+    def _row(self, path, outcome, rows):
+        # The record is written through the function that carries rows against the path, so
+        # what is asserted is what the code actually stores.
+        pc.record(self.state, "standard", "search", "google_serp", path, outcome, 100, rows=rows)
+
+    def test_one_observation_claims_no_path(self):
+        self._row("http", "insufficient", 0)
+        path, reason = pc.path_from_record(self.state, "standard", "search", "google_serp")
+        self.assertEqual(path, pc.PLAIN)
+        self.assertIn("1 observations", reason)
+
+    def test_rows_only_through_the_executing_path_use_that_path_first(self):
+        self._row("browser", "ok", 3)
+        self._row("browser", "ok", 2)
+        path, reason = pc.path_from_record(self.state, "standard", "search", "google_serp")
+        self.assertEqual(path, pc.EXECUTING)
+        self.assertIn("only through the executing path", reason)
+
+    def test_an_engine_that_answered_through_both_paths_starts_plain(self):
+        self._row("http", "insufficient", 0)
+        self._row("browser", "ok", 3)
+        path, reason = pc.path_from_record(self.state, "standard", "search", "google_serp")
+        self.assertEqual(path, pc.PLAIN)
+        self.assertIn("both paths answered", reason)
+
+    def test_rows_on_the_plain_path_keep_the_plain_path(self):
+        self._row("http", "ok", 4)
+        self._row("http", "ok", 1)
+        path, _ = pc.path_from_record(self.state, "standard", "search", "google_serp")
+        self.assertEqual(path, pc.PLAIN)
+
+    def test_scope_is_checked_before_any_claim(self):
+        for bad in ("other", ""):
+            with self.assertRaises(ValueError):
+                pc.path_from_record(self.state, bad, "search", "google_serp")
+        with self.assertRaises(ValueError):
+            pc.path_from_record(self.state, "standard", "unknown_scope", "google_serp")
+
+    def test_no_record_means_no_path_claimed(self):
+        path, reason = pc.path_from_record({}, "standard", "search", "bing_visual")
+        self.assertEqual(path, pc.PLAIN)
+        self.assertIn("no record", reason)

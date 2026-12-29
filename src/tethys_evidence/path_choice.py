@@ -11,7 +11,7 @@ volume-shaped or IP-shaped outcome does not reach a browser: a browser cannot an
 that follows the exit, and a single observation names no cause.
 """
 from tethys_quality.shape import cause_shape
-from tethys_quality.ledger import failure_shape
+from tethys_quality.ledger import failure_shape, OUTCOMES, PROFILES, SCOPES
 
 PLAIN = "http"
 EXECUTING = "browser"
@@ -46,9 +46,63 @@ def choose(evidence):
 
 
 def record(state, profile, scope, engine, path, outcome, elapsed_ms, challenge="not_challenged", rows=0):
-    """The path that produced the rows is recorded as that path. A row is a result; a status
-    is not, so an outcome that produced rows is recorded as ok."""
+    """The path that produced the rows is recorded as that path, and the rows are recorded
+    against that path, so a later reading can say which path answered. A row is a result; a
+    status is not, so an outcome that produced rows is recorded as ok."""
     from tethys_quality import ledger
-    return ledger.record(state, profile=profile, scope=scope, target_name=engine, path=path,
-                         outcome="ok" if rows else outcome, elapsed_ms=int(elapsed_ms),
-                         challenge=challenge)
+    row = ledger.record(state, profile=profile, scope=scope, target_name=engine, path=path,
+                        outcome="ok" if rows else outcome, elapsed_ms=int(elapsed_ms),
+                        challenge=challenge)
+    counts = dict(row.get("rows_by_path") or {})
+    counts[path] = counts.get(path, 0) + int(rows)
+    row["rows_by_path"] = counts
+    return row
+
+
+def path_from_record(state, profile, scope, target_name):
+    """The path the record already proves, before a request is made.
+
+    A shape is named only from evidence, and the record is evidence when it holds more than one
+    observation. Precedence is stated, not implied:
+      1. a record with one observation names no path, so the plain path is still tried first;
+      2. rows on the plain path keep the plain path - it produced a result;
+      3. rows through the executing path and never through the plain one are a difference proven
+         by repetition, so that path is used and no request is spent proving it again;
+      4. rows through both paths: both answered, so the cheaper path is tried first;
+      5. a gate the record shows as passed, or reached and not passed on a shape a page can
+         execute, uses the executing path;
+      6. a refusal not compared across client types names no cause and changes no path.
+    """
+    if profile not in PROFILES:
+        raise ValueError("profile_scope")
+    if scope not in SCOPES:
+        raise ValueError("scope_scope")
+    row = state.get((profile, scope, target_name))
+    if not row:
+        return PLAIN, "no record for this engine"
+    observations = int(row.get("observations") or 0)
+    if observations < 2:
+        return PLAIN, "the record holds " + str(observations) + " observations; no cause is named from them"
+    by_path = row.get("by_path") or {}
+    by_rows = row.get("rows_by_path") or {}
+    plain_rows = int(by_rows.get("http") or 0)
+    executing_rows = int(by_rows.get("browser") or 0)
+    if plain_rows:
+        return PLAIN, "the plain path produced rows for this engine"
+    if executing_rows and not by_path.get("http"):
+        return EXECUTING, "the record shows rows only through the executing path"
+    if executing_rows and by_path.get("http"):
+        return PLAIN, "both paths answered this engine; the plain path is tried first"
+    challenge = row.get("by_challenge") or {}
+    if row.get("solved"):
+        return EXECUTING, "the record shows this engine passed a gate"
+    outcome = next(iter(row.get("by_outcome") or {}), "unknown")
+    if challenge.get("unsolved") and cause_shape({"outcome": outcome, "observations": observations,
+                                                  "same_exit": True, "signals": ["challenge_gate"]})[1] == "executable":
+        return EXECUTING, "shape client-shaped named from " + str(observations) + " observations in the record"
+    return PLAIN, "no path claimed from the record"
+
+
+def write(state, path):
+    from tethys_quality import ledger
+    return ledger.write(state, path)

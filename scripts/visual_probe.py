@@ -136,71 +136,81 @@ def observations_for(engine, scope):
     return int(row.get("observations") or 0) if row else 0
 
 
-def search(query, max_results=10, observations=None):
+def record_state():
+    return ledger.read(STATE_PATH)
+
+
+def record_result(engine, scope, path, outcome, elapsed_ms, challenge, rows, state=None):
+    """The path that produced the rows is recorded as that path, and the rows are recorded
+    against that path so a later reading can say which path answered. A row is a result; a
+    status is not, so an outcome that produced rows is recorded as ok."""
+    stored = state if state is not None else record_state()
+    path_choice.record(stored, PROFILE, scope, engine, path, outcome, elapsed_ms,
+                       challenge, rows)
+    try:
+        path_choice.write(stored, STATE_PATH)
+    except OSError:
+        # A record that cannot be written is not a reason to refuse an answer.
+        pass
+    return stored
+
+
+def search(query, max_results=10, observations=None, state=None):
     """Plain HTTP first, then the executing path only if the evidence allows it.
 
-    The gate reads the observation count the record holds for this engine; one request cannot
-    name a cause. The path recorded is the path that produced the result, and the outcome is
-    recorded for the engine that answered.
+    The record is read before a request is made. If it already shows rows only through the
+    executing path, that path is used and no request is spent proving the same fact again. If
+    the plain path produced rows, the plain path is used. A record with one observation names
+    no cause, so plain is still tried first.
+
+    The path recorded is the path that produced the result.
     """
     started = time.monotonic()
+    # The record is read through the same path the answer is written to, so the decision and
+    # the record cannot disagree. An empty record names nothing, so plain is tried first.
+    record_path, record_reason = path_choice.path_from_record(
+        state if state is not None else record_state(), PROFILE, "search", "google_serp")
     prior = int(observations or observations_for("google_serp", "search"))
+    if record_path == path_choice.EXECUTING:
+        return answered("google_serp", "search", "executed_page", T_executed(query, max_results),
+                        started, "path claimed from the record: " + record_reason, None)
     plain = T_plain(query, max_results)
-    # A signal is what the answer actually was, not what was assumed about it. A page that
-    # executed nothing is a shell; a page that carried a gate is a gate. Both are shapes a
-    # page that executes can answer, so they are recorded as observed.
     signals = []
     if plain.get("challenge"):
         signals.append("challenge_gate")
     if plain["status"] == "insufficient" and not plain.get("challenge"):
         signals.append("no_content_shell")
-    # Rows from this request count before the decision: an answer that produced rows is a
-    # result and is not replaced by another path.
     rows_now = len(plain["matches"])
     gate, reason = path_choice.choose({"outcome": plain["status"],
                                       "observations": prior + 1 if rows_now == 0 else prior,
                                       "same_exit": True, "signals": signals, "rows": rows_now})
-    result = {"status": plain["status"], "tokens": plain.get("tokens_seen"),
-            "rows": len(plain["matches"]),
+    result = {"status": plain["status"], "tokens": plain.get("tokens_seen"), "rows": rows_now,
             "resolved": [m["source_url"] for m in plain["matches"][:max_results]],
-            "path": "http", "gate": bool(plain.get("challenge")),
-            "signals": signals}
-    if gate != path_choice.EXECUTING:
+            "path": "http", "gate": bool(plain.get("challenge")), "signals": signals}
+    if gate != path_choice.EXECUTING and record_path != path_choice.EXECUTING:
         result["cause"] = reason
         result["ms"] = int((time.monotonic() - started) * 1000)
         record_result("google_serp", "search", "http", result["status"], result["ms"],
-                     "unsolved" if result["gate"] else "not_challenged", result["rows"])
+                      "unsolved" if result["gate"] else "not_challenged", rows_now, state)
         return result
-    result["escalated"] = reason
-    executed = T_executed(query, max_results)
-    result.update({"status": executed["status"], "tokens": executed.get("tokens_seen"),
-                   "rows": len(executed["matches"]),
-                   "resolved": [m["source_url"] for m in executed["matches"][:max_results]],
-                   "path": "executed_page"})
-    # A gate reached on one path and passed on the other is a pass, not a verdict; both facts
-    # stay separate in the record.
-    result["challenge_state"] = "solved" if result["rows"] and result["gate"] else (
-        "unsolved" if result["gate"] else "not_challenged")
+    decision = result.get("cause") or record_reason
+    return answered("google_serp", "search", "executed_page", T_executed(query, max_results),
+                    started, decision, bool(plain.get("challenge")), state)
+
+
+def answered(engine, scope, path_name, out, started, decision, gate_was_reached, state=None):
+    result = {"status": out["status"], "tokens": out.get("tokens_seen"),
+            "rows": len(out["matches"]),
+            "resolved": [m["source_url"] for m in out["matches"]][:10],
+            "path": path_name, "gate": bool(gate_was_reached),
+            "cause": decision}
+    # A gate reached on one path and passed on the other is a pass, not a verdict.
+    result["challenge_state"] = "solved" if result["rows"] and gate_was_reached else (
+        "unsolved" if gate_was_reached else "not_challenged")
     result["ms"] = int((time.monotonic() - started) * 1000)
-    record_result("google_serp", "search", "browser", result["status"], result["ms"],
-                  result["challenge_state"], result["rows"])
+    record_result(engine, scope, "browser", result["status"], result["ms"],
+                  result["challenge_state"], result["rows"], state)
     return result
-
-
-def record_result(engine, scope, path, outcome, elapsed_ms, challenge, rows):
-    stored = ledger.read(STATE_PATH)
-    row = ledger.record(stored, profile=PROFILE, scope=scope, target_name=engine, path=path,
-                       outcome="ok" if rows else outcome, elapsed_ms=int(elapsed_ms),
-                       challenge=challenge)
-    # A row is a result; an outcome that produced rows is recorded as ok, so the two are
-    # not merged. The count of rows is kept beside the outcome, not inside it.
-    row["rows"] = int(row.get("rows", 0)) + int(rows)
-    try:
-        ledger.write(stored, STATE_PATH)
-    except OSError:
-        # A record that cannot be written is not a reason to refuse an answer.
-        pass
-    return stored
 
 
 def T_plain(query, max_results=10):
