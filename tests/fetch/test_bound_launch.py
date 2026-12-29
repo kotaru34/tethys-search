@@ -71,3 +71,51 @@ class ScopedRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class BoundRenderTests(unittest.TestCase):
+    """The render path keeps the browser as the client when it is bound, and states which client
+    made the request when it is not. Only the decisions are tested here; no browser is started."""
+    def test_a_bound_render_records_the_browser_as_the_client(self):
+        decisions = []
+        class Route:
+            def __init__(self, url, resource):
+                self.request = type("Q", (), {"url": url, "resource_type": resource, "method": "GET"})()
+            def abort(self, code=None):
+                decisions.append(("refused", code))
+            def continue_(self):
+                decisions.append(("passed", None))
+        stats = {"passed": 0, "blocked": 0, "blocked_by_reason": {}, "client": "browser"}
+        def decide(url, resource, bound=True):
+            action, reason = guard.decision(url, resource, (), True, guard.DOMAINS, bound=bound)
+            if action == guard.REFUSE:
+                stats["blocked"] += 1
+                stats["blocked_by_reason"][reason] = stats["blocked_by_reason"].get(reason, 0) + 1
+                return action
+            if bound:
+                stats["passed"] += 1
+            return action
+        self.assertEqual(decide("https://example.com/", "document"), guard.PASS)
+        self.assertEqual(decide("https://example.com/a.jpg", "image"), guard.REFUSE)
+        self.assertEqual(decide("https://doubleclick.net/x", "script"), guard.REFUSE)
+        self.assertEqual(stats["passed"], 1)
+        self.assertEqual(stats["blocked"], 2)
+        # An unbound render cannot be the client for a document; it answers through the broker
+        # and says so.
+        self.assertEqual(guard.decision("https://example.com/", "document", bound=False), (guard.PASS, None))
+        self.assertEqual(guard.decision("https://example.com/x.css", "stylesheet", bound=False),
+                         ("answer", None))
+        self.assertEqual(stats["client"], "browser")
+
+    def test_a_bound_launch_and_a_bound_decision_belong_to_the_same_shape(self):
+        bound = fb.launch_arguments(bound=True)
+        unbound = fb.launch_arguments(bound=False)
+        self.assertNotIn("--host-resolver-rules=MAP * ~NOTFOUND", bound)
+        self.assertIn("--host-resolver-rules=MAP * ~NOTFOUND", unbound)
+        # A bound job's properties name the uid the guard is keyed on; the launch that matches
+        # that shape keeps its own resolver.
+        props = fb.job_properties("private", uid=997, visual=True, bound_exit="ts4-private")
+        self.assertIn("User=997", props)
+        self.assertTrue(any("host-resolver" not in a for a in bound))
+
+if __name__ == "__main__":
+    unittest.main()

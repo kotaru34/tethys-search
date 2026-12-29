@@ -12,7 +12,8 @@ import re
 import time
 from .fetch_policy import FetchError,target
 from .fetch_broker import request
-from .fetch_filters import blocked,MEDIA
+from .fetch_filters import blocked, MEDIA, DOMAINS
+from tethys_evidence import guard
 
 def launch_arguments(bound=True):
     """The launch arguments for one shape. A bound browser must be able to resolve, so no
@@ -44,7 +45,11 @@ def sandbox_status(browser):
     finally:
         page.close()
 
-def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
+def render(initial, profile, socket_path, executable=None, timeout_ms=28000, bound=False,
+          allow=(), adblock=True, domains=DOMAINS):
+    """A bound render keeps the browser as the client; an unbound render is served through the
+    broker. The result says which one it was, so a row is never attributed to a path that did
+    not produce it."""
     from playwright.sync_api import sync_playwright,TimeoutError as PWTimeout
     # Browser only receives final URL and body via offline route.fulfill.
     # Initial redirects have already been checked and resolved by the broker.
@@ -53,13 +58,29 @@ def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
         raise FetchError("render_requires_http_200")
     if initial["headers"].get("content-type","").split(";",1)[0].lower() not in ("text/html","application/xhtml+xml",""):
         raise FetchError("render_requires_html")
-    stats={"served":0,"blocked":0,"blocked_by_reason":{},"cache_ttl":initial.get("cache_ttl",0)}
+    REFUSED, PASSED, ANSWERED = guard.REFUSE, guard.PASS, "answer"
+    stats={"served":0,"passed":0,"blocked":0,"blocked_by_reason":{},"cache_ttl":initial.get("cache_ttl",0),
+           "client":"browser" if bound else "broker"}
     def record(reason):
         stats["blocked"]+=1
         counts=stats["blocked_by_reason"]
         counts[reason]=counts.get(reason,0)+1
+
+    def decide(url, resource):
+        """The guard's decision for one request. A bound browser is the profile's own path, so
+        nothing is answered by a second client; a request is either refused here or goes out
+        through the browser's own stack."""
+        action, reason = guard.decision(url, resource, allow, adblock, domains, bound=bound)
+        if action == guard.REFUSE:
+            record(reason)
+            return REFUSED, reason
+        if bound:
+            stats["passed"] += 1
+            return PASSED, None
+        return ANSWERED, None
+
     deadline=time.monotonic()+timeout_ms/1000
-    launch_args=launch_arguments(bound=False)
+    launch_args=launch_arguments(bound=bound)
     with sync_playwright() as pw:
         options={"headless":True,"chromium_sandbox":True,"args":launch_args}
         if executable:
@@ -104,7 +125,14 @@ def render(initial,profile,socket_path,executable=None,timeout_ms=28000):
                     except Exception:
                         record("resource_failed")
                         route.abort("failed")
-                ctx.route("**/*",handler)
+                def bound_handler(route):
+                    action, reason = decide(route.request.url, route.request.resource_type)
+                    if action == REFUSED:
+                        route.abort("blockedbyclient")
+                        return
+                    route.continue_()
+
+                ctx.route("**/*", bound_handler if bound else handler)
                 ctx.route_web_socket("**/*",lambda ws:ws.close())
                 page=ctx.new_page()
                 page.on("popup",lambda p:p.close())
