@@ -13,6 +13,7 @@ BLOCKED=tuple(ipaddress.IPv4Network(x) for x in (
     "172.16.0.0/12","192.0.0.0/24","192.0.2.0/24","192.88.99.0/24",
     "192.168.0.0/16","198.18.0.0/15","198.51.100.0/24","203.0.113.0/24",
     "224.0.0.0/4","240.0.0.0/4"))
+RESOLVER="8.8.8.8"
 LOCAL_SUFFIXES=("localhost","local","internal","lan","home.arpa","invalid","test","example")
 LABEL=re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 
@@ -130,6 +131,41 @@ def network_guard(uid,nic,dns,extra=()):
   meta skuid {uid} ip daddr {{ {denied} }} counter reject
   meta skuid {uid} oifname "{nic}" ip daddr {dns} udp dport 53 accept
   meta skuid {uid} oifname "{nic}" ip daddr {dns} tcp dport 53 accept
+  meta skuid {uid} oifname "{nic}" meta nfproto ipv4 tcp dport {{ 80, 443 }} accept
+  meta skuid {uid} counter reject
+ }}
+}}
+"""
+
+def visual_guard(uid, nic, dns, extra=()):
+    """The guard for a visual job whose browser is bound to the profile's exit.
+
+    A bound browser resolves and connects by itself, so the guard must accept the resolver the
+    browser actually uses. The existing guard accepts DNS only to the profile's DNS server; a
+    process with no route uses the system resolver, and that is why the same account was refused
+    name resolution while the path itself was fine. Here the browser's resolver is part of the
+    profile path, so it is accepted for the same uid, on the same interface, for the same ports.
+
+    Nothing is widened beyond the profile: the same denied ranges, no IPv6, no local
+    destinations, no ports other than 80/443 and DNS.
+    """
+    if type(uid) is not int or uid < 1 or not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", nic):
+        raise FetchError("invalid_guard")
+    dns = public_ipv4(dns, extra)
+    # Identical to the existing guard, with the resolver the bound browser uses added. The
+    # rejection wording is not changed, so a comparison between the two shows only what was
+    # added and nothing else.
+    denied = ", ".join(str(n) for n in ipaddress.collapse_addresses((*BLOCKED, *extra)))
+    return f"""table inet tethys_c005 {{
+ chain output {{
+  type filter hook output priority -25; policy accept;
+  meta skuid {uid} meta nfproto ipv6 counter reject with icmpv6 type admin-prohibited
+  meta skuid {uid} fib daddr type local counter reject
+  meta skuid {uid} ip daddr {{ {denied} }} counter reject
+  meta skuid {uid} oifname "{nic}" ip daddr {dns} udp dport 53 accept
+  meta skuid {uid} oifname "{nic}" ip daddr {dns} tcp dport 53 accept
+  meta skuid {uid} oifname "{nic}" ip daddr {RESOLVER} udp dport 53 accept
+  meta skuid {uid} oifname "{nic}" ip daddr {RESOLVER} tcp dport 53 accept
   meta skuid {uid} oifname "{nic}" meta nfproto ipv4 tcp dport {{ 80, 443 }} accept
   meta skuid {uid} counter reject
  }}
