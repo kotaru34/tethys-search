@@ -5,7 +5,7 @@ import unittest
 from tethys_search.fetch_policy import FetchError
 from tethys_evidence import bing_visual as bv
 from tethys_evidence.visual_exec import (BING_FILE_FIELD, BING_ROW_SELECTOR, LENS_FILE_FIELD,
-                                         LENS_ROW_SELECTOR, bing_form_page, bing_multipart,
+                                         LENS_ROW_SELECTOR, bing_form_page, bing_multipart, bing_url_page,
                                          lens_tab_page, same_session_resolver)
 
 BING_PAGE = ('<div class="iusc"><li class="b_algo"><a href="/ck/a?url=abc&token=x">'
@@ -199,6 +199,24 @@ class ExecutedPathTests(unittest.TestCase):
         with self.assertRaises(FetchError):
             bing_form_page(browser, b"x" * (4 * 1024 * 1024 + 1), lambda u: u, write)
         self.assertEqual(opened, [])
+
+    def test_bing_rows_are_read_from_the_pages_url_form_when_a_public_address_is_given(self):
+        # Measured: this build's upload form answers 500 with no token, so the path that
+        # produces rows is the provider's search-by-image page with the image as a URL.
+        page = FakePage("https://www.bing.com/images/search", BING_PAGE)
+        seen = []
+        resolver = same_session_resolver(lambda u: seen.append(u) or "https://shop.example.com/bottle")
+        out = bing_url_page(FakeBrowser(page), "https://example.org/photo.jpg", resolver)
+        self.assertEqual(out["path"], "url_form")
+        self.assertEqual(len(out["matches"]), 1)
+        # The address used is the one the caller supplied; nothing was constructed.
+        self.assertIn("url=https%3A%2F%2Fexample.org%2Fphoto.jpg", page.visited[0])
+        self.assertTrue(page.waited)
+
+    def test_bytes_with_no_public_address_are_not_sent_as_a_url(self):
+        # A local file is not a provider URL. The path refuses it rather than inventing one.
+        with self.assertRaises(FetchError):
+            bing_url_page(FakeBrowser(FakePage("", "")), "/tmp/lens-fixture.jpg", lambda u: u)
 
     def test_pages_are_closed_after_each_request(self):
         closed = []

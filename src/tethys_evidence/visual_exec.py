@@ -122,6 +122,24 @@ def lens_tab_page(browser, data, resolver, write, image_url=None, mode="visual_s
         page.close()
 
 
+def bing_url_page(browser, image_url, resolver, max_results=20):
+    """Rows from Bing through the provider's own search-by-image page with the image as a
+    public URL. Measured 2026-12-29: the upload form on this build carries imageBin as a
+    hidden field that only the page's own handler fills, and submitting it returns 500 with
+    no token; the page that answers is the URL form. The address is read from what the caller
+    supplied, never invented. A local file has no public URL, so it stays on the form path."""
+    if not isinstance(image_url, str) or not image_url.startswith("https://"):
+        raise FetchError("image_url_required")
+    page = browser.new_page()
+    try:
+        page.goto(bv.search_url(image_url), timeout=TIMEOUT_MS)
+        _settled(page, BING_ROW_SELECTOR)
+        out = bv.page_results(page.content(), resolver=resolver, max_results=max_results)
+        return out | {"path": "url_form", "state": page.url}
+    finally:
+        page.close()
+
+
 def bing_multipart(data, resolver, mode="visual_similarity", max_results=20, post=None):
     """The hand-built form, kept as measured: text parts, field names from the captured
     markup. It answers only after the challenge step, so a single POST is not the request;

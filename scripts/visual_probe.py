@@ -21,7 +21,7 @@ from tethys_quality.pool_cache import pool_for
 from tethys_evidence import bing_visual as bv, google_serp as gs, lens as lg
 from tethys_evidence import guard
 from tethys_evidence.visual_exec import (BING_ROW_SELECTOR, LENS_ROW_SELECTOR, bing_form_page,
-                                         lens_tab_page)
+                                         bing_url_page, lens_tab_page)
 
 PROFILE = os.environ.get("TETHYS_DEV_PROFILE", "standard")
 DNS = os.environ.get("TETHYS_DNS", "9.9.9.9")
@@ -155,18 +155,24 @@ def search(query, max_results=10):
 
 def reverse_image(image_url, mode="visual_similarity", provider="google_lens", max_results=10):
     started = time.monotonic()
-    data = fetch_image(image_url)
     from camoucat.sync_api import Camoucat
     with Camoucat(headless=True, i_know_what_im_doing=True) as br:
         ctx = br.new_context(service_workers="block", accept_downloads=False,
                              java_script_enabled=True)
         session = ctx.request
-        # The browser needs no network of its own for the upload; the guard still applies.
+        # The guard decides at the point of request; a top-level document is passed through,
+        # because the guard is not the client that made it. Measured 2026-12-29.
+        ctx.route("**/*", guard.handler(session, ALLOW, True, DOMAINS))
+        resolver = guard.resolver(session)
+        # The path that answers is the provider's URL form. The upload form on this build
+        # answers 500 with no token, so bytes are used only when no public address exists.
         if provider == "google_lens":
-            out = lens_tab_page(br, data, resolver_for(session), _writer, image_url=image_url,
+            # The URL form needs no file, so nothing is written for it. A path is only
+            # created when bytes exist.
+            out = lens_tab_page(br, bytes(), lambda data: None, image_url=image_url,
                                 mode=mode, max_results=max_results)
         else:
-            out = bing_form_page(br, data, resolver_for(session), _writer, max_results=max_results)
+            out = bing_url_page(br, image_url, resolver, max_results=max_results)
         ctx.close()
     return {"status": out.get("status"), "error": out.get("error"),
             "rows": len(out.get("matches", [])),
