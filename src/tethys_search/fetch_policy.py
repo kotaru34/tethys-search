@@ -13,7 +13,6 @@ BLOCKED=tuple(ipaddress.IPv4Network(x) for x in (
     "172.16.0.0/12","192.0.0.0/24","192.0.2.0/24","192.88.99.0/24",
     "192.168.0.0/16","198.18.0.0/15","198.51.100.0/24","203.0.113.0/24",
     "224.0.0.0/4","240.0.0.0/4"))
-RESOLVER="8.8.8.8"
 LOCAL_SUFFIXES=("localhost","local","internal","lan","home.arpa","invalid","test","example")
 LABEL=re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 
@@ -137,7 +136,7 @@ def network_guard(uid,nic,dns,extra=()):
 }}
 """
 
-def visual_guard(uid, nic, dns, extra=()):
+def visual_guard(uid, nic, dns, extra=(), resolver=None):
     """The guard for a visual job whose browser is bound to the profile's exit.
 
     A bound browser resolves and connects by itself, so the guard must accept the resolver the
@@ -152,9 +151,12 @@ def visual_guard(uid, nic, dns, extra=()):
     if type(uid) is not int or uid < 1 or not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", nic):
         raise FetchError("invalid_guard")
     dns = public_ipv4(dns, extra)
-    # Identical to the existing guard, with the resolver the bound browser uses added. The
-    # rejection wording is not changed, so a comparison between the two shows only what was
-    # added and nothing else.
+    # Identical to the existing guard, plus the resolver the bound browser actually uses. The
+    # caller passes it; nothing is assumed here. Without it there is no difference to make, so
+    # the function refuses rather than hard-coding an address.
+    if resolver is None:
+        raise FetchError("no_resolver_for_bound_browser")
+    resolver = public_ipv4(resolver, extra)
     denied = ", ".join(str(n) for n in ipaddress.collapse_addresses((*BLOCKED, *extra)))
     return f"""table inet tethys_c005 {{
  chain output {{
@@ -164,8 +166,8 @@ def visual_guard(uid, nic, dns, extra=()):
   meta skuid {uid} ip daddr {{ {denied} }} counter reject
   meta skuid {uid} oifname "{nic}" ip daddr {dns} udp dport 53 accept
   meta skuid {uid} oifname "{nic}" ip daddr {dns} tcp dport 53 accept
-  meta skuid {uid} oifname "{nic}" ip daddr {RESOLVER} udp dport 53 accept
-  meta skuid {uid} oifname "{nic}" ip daddr {RESOLVER} tcp dport 53 accept
+  meta skuid {uid} oifname "{nic}" ip daddr {resolver} udp dport 53 accept
+  meta skuid {uid} oifname "{nic}" ip daddr {resolver} tcp dport 53 accept
   meta skuid {uid} oifname "{nic}" meta nfproto ipv4 tcp dport {{ 80, 443 }} accept
   meta skuid {uid} counter reject
  }}
