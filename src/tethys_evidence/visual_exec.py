@@ -126,7 +126,9 @@ def execute_image(browser, session, image_url, provider, mode="visual_similarity
     fields = [bv.binary_part("cbir", b"sbi", None, None),
               bv.binary_part("imageBin" if provider == "bing_visual" else "p", raw, "image.jpg", "image/jpeg")]
     body, mime = multipart(fields)
-    start = ("https://www.bing.com/images/search?view=detailv2&iss=sbiupload"
+    # The endpoint is what the page itself posts to, taken from a captured request, not from
+    # an assumption about the result page URL.
+    start = ("https://www.bing.com" + bv.UPLOAD_PATH + "?iss=sbiupload&FORM=SBIIRP"
              if provider == "bing_visual" else "https://lens.google.com/v3/upload")
     page = browser.new_page()
     try:

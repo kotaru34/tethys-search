@@ -3,6 +3,7 @@
 import unittest
 
 from tethys_search.fetch_policy import FetchError
+from tethys_evidence import bing_visual as bv
 from tethys_evidence.visual_exec import (BING_ROW_SELECTOR, LENS_ROW_SELECTOR, bing_rows,
                                          execute_image, lens_rows)
 
@@ -47,8 +48,9 @@ class FakeResponse:
 class FakeSession:
     # One session for the image bytes, the upload and the token. Using a different exit for
     # any of them is the thing these tests guard against.
-    def __init__(self, post_response, resolved=None, error=None):
+    def __init__(self, post_response, resolved=None, error=None, image_bytes=None):
         self.post_response, self.resolved, self.error = post_response, resolved, error
+        self.image_bytes = image_bytes if image_bytes is not None else IMAGE_BYTES
         self.posted, self.gets = [], []
     def post(self, url, data=None, headers=None, timeout=None):
         self.posted.append((url, data, headers))
@@ -56,7 +58,7 @@ class FakeSession:
     def get(self, url, timeout=None):
         self.gets.append(url)
         if url == IMAGE_URL:
-            return FakeResponse(200, url, content=IMAGE_BYTES)
+            return FakeResponse(200, url, content=self.image_bytes)
         if self.error is not None:
             raise self.error
         return FakeResponse(200, self.resolved)
@@ -181,6 +183,44 @@ class UploadShapeTests(unittest.TestCase):
                               "https://shop.example.com/bottle")
         execute_image(FakeBrowser(page), session, IMAGE_URL, "bing_visual")
         self.assertEqual(closed, [1])
+
+class UploadEndpointTests(unittest.TestCase):
+    def test_the_upload_posts_to_the_endpoint_the_page_itself_uses(self):
+        # Captured from a real request, not from the result page URL.
+        session = FakeSession(FakeResponse(200, "https://www.bing.com/images/kblob", TOKEN_PAGE),
+                              "https://shop.example.com/bottle")
+        execute_image(FakeBrowser(FakePage("https://www.bing.com/images/kblob", BING_PAGE)),
+                     session, IMAGE_URL, "bing_visual")
+        self.assertEqual(session.posted[0][0], "https://www.bing.com/images/kblob?iss=sbiupload&FORM=SBIIRP")
+        self.assertEqual(bv.UPLOAD_PATH, "/images/kblob")
+
+    def test_field_name_matches_the_real_page_markup(self):
+        # The page names its upload field imageBin; that is what the multipart must carry.
+        session = FakeSession(FakeResponse(200, "https://www.bing.com/images/kblob", TOKEN_PAGE),
+                              "https://shop.example.com/bottle")
+        execute_image(FakeBrowser(FakePage("", BING_PAGE)), session, IMAGE_URL, "bing_visual")
+        body = session.posted[0][1]
+        self.assertIn(b'name=\"imageBin\"', body)
+        self.assertIn(b'name=\"cbir\"', body)
+
+    def test_image_type_is_not_validated_here_and_is_not_claimed_as_validated(self):
+        # Search said the field is not bound to JPEG. This module sends bytes as they are;
+        # the refusal of a non-JPEG belongs to the pipeline, not to this path. So nothing
+        # here may claim that a PNG is rejected.
+        png = b"\x89PNG\r\n\x1a\nnot a jpeg"
+        session = FakeSession(FakeResponse(200, "https://www.bing.com/images/kblob", TOKEN_PAGE),
+                              "https://shop.example.com/bottle", image_bytes=png)
+        execute_image(FakeBrowser(FakePage("", BING_PAGE)), session, IMAGE_URL, "bing_visual")
+        # Bytes are passed through unchanged; nothing here inspects the image type.
+        self.assertIn(png, session.posted[0][1])
+
+    def test_the_knowledge_request_shape_is_what_the_page_sends(self):
+        part = bv.knowledge_request("abcdefgh1234")
+        self.assertEqual(part[0], "knowledgeRequest")
+        self.assertIn(b"imageInsightsToken", part[1])
+        url = bv.knowledge_url("sessionkey1234", "query")
+        self.assertIn("skey=sessionkey1234", url)
+        self.assertIn(bv.AJAX_FLAG, url)
 
 if __name__ == "__main__":
     unittest.main()

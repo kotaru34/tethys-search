@@ -16,6 +16,7 @@ TITLE_KEYS = ("title", "name", "displayText", "text")
 EXCLUDED_HOSTS = ("bing.com", "microsoft.com", "msftauth.net", "bing.net")
 KNOWLEDGE_PATH = "/images/api/custom/knowledge"
 SEARCH_PATH = "/images/search"
+UPLOAD_PATH = "/images/kblob"
 AJAX_FLAG = "ajaxreq"
 TOKEN_PATTERN = "bcid=[A-Za-z0-9._-]{8,120}"
 SESSION_KEY_PATTERN = "skey=[A-Za-z0-9_-]{8,64}"

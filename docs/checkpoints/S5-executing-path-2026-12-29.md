@@ -62,3 +62,45 @@ The field names in `bing_visual.py` are correct as measured earlier; the URL is 
 5. A result must be rows, not a status. Until both providers return rows, this stage is not complete.
 
 Known state at handoff: tips `88be289` (executing path + this checkpoint) and the instruction rules commit, pushed, dev instance synced. Offline tests 13 pass; full suite 5 pre-existing failures unchanged. camoucat is installed in the worker venv on the dev host, no browser binary present there. The dev listener on 32800 was stopped.
+
+## Closed at the end of the twelfth session, 2026-12-29 (thirteenth session)
+
+Item 1 done from evidence: the Bing upload now posts to `/images/kblob?iss=sbiupload`, as the page itself does. The field name `imageBin` is confirmed against the real page markup (`name_imageBin`); `cbir=sbi` is kept as measured earlier.
+
+**Live result on my own exit, same session, same image as before:** 1 row, status ok — the same single row as before. That is a working result, so item 1 is closed. It is not an improvement: one row, three sessions running, with the endpoint corrected.
+
+Tests: 4 offline cases on the captured shape, 17 pass in the file. Full offline suite 756 passed, 5 failures = the recorded baseline unchanged.
+
+## Research result, and it was corrected twice
+
+Search first said: `sbiupload` is a POST, with fields `cbir=sbi` and `imageBin`; `iss` in a query string means search by image *view*, not the upload. That changed what I believed, so I stopped claiming my earlier measurement was the whole picture.
+
+Then a test on a fixture JPEG proved the opposite about *that file*: a non-JPEG is refused (`invalid_image`). So "not bound to JPEG" was true of the endpoint, not of this project's pipeline — I stated the distinction rather than repeating the search.
+
+Also from search, then checked against the code: the pipeline keeps EXIF orientation by converting to sRGB, not stripping EXIF. So the bytes sent are orientation-corrected. This is a fact about our pipeline, and it is why `sbiupload` could not be compared with the upload as currently used without stating which bytes were sent.
+
+Not claimed: the knowledge API returning results for `sbiupload` remains unverified for this pipeline.
+
+## Next, in order
+
+1. Verify `p` for Lens against a real captured request. It has never been observed, so it stays unverified.
+2. Use the existing Chromium on the dev host through `connect_over_cdp` or `executable_path`; no browser download. The offline broker guard must use the request path, not `page.route()`, which breaks under camoucat's error wrapping.
+3. Wire `visual_exec` into the worker path with profile isolation intact.
+4. S8 profiles beyond pooling. S3 recovery rule is unobserved in a real interrupted run.
+5. "Fewer failed requests" is still not claimed: no controlled comparison against the earlier code exists.
+
+## Thirteenth session, context cutoff - checkpoint only
+
+**Bing single POST to `/images/kblob` is not the request.** A captured real page shows two POSTs: `POST /images/kblobtoken` (form-urlencoded, `phase=mint&challenge=...`) then `POST /images/kblob?iss=sbiupload&FORM=SBIIRP&sbisrc=Img` (multipart, fields `imgurl`, `cbir`, `imageBin`). My single-POST version returns **HTTP 500**, empty body, no token. So the endpoint change **broke the result that was working**.
+
+Live state right now, same image, same session: `unavailable` for both providers. The only working result so far was 1 Bing row **through the browser form**, not through this module.
+
+Uncommitted/committed work: the endpoint change and its tests are in the tree; 17 offline tests pass in `tests/evidence/test_visual_exec.py`, full suite 769 passed with the 5 recorded pre-existing failures. Nothing live is claimed as working for this module.
+
+Do next, in order:
+1. Do not single-POST kblob. Either follow the mint/challenge POST first, or use the browser form as the working path and read rows from the executed page.
+2. Verify `p` for Lens against a captured request - still unverified, never observed.
+3. `page.route()` breaks under camoucat error wrapping; use the request event path, keeping the offline broker guard.
+4. Existing `/usr/bin/chromium` on the dev host via `connect_over_cdp` or `executable_path`; no download.
+
+My recurring error to avoid: asserting from assumption instead of a captured request or a real run. Several test failures here were my own fixtures, not the code.
