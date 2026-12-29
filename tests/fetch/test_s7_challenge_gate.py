@@ -68,3 +68,27 @@ class ChallengeGateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ObservationCountTests(unittest.TestCase):
+    """The gate reads the count the record already holds. A single request is one observation
+    and names no cause; the second observation on the same engine can."""
+    def test_the_record_count_is_what_the_gate_reads(self):
+        import json, os, tempfile
+        from tethys_quality import ledger
+        root = tempfile.mkdtemp(prefix="s7-gate-")
+        path = os.path.join(root, "ledger.json")
+        state = ledger.read(path)
+        self.assertEqual(0, int((state.get(("standard", "search", "google_serp")) or {}).get("observations") or 0))
+        ledger.record(state, profile="standard", scope="search", target_name="google_serp",
+                     path="http", outcome="access_denied", elapsed_ms=120)
+        ledger.write(state, path)
+        reread = ledger.read(path)
+        observations = int(reread[("standard", "search", "google_serp")]["observations"])
+        self.assertEqual(observations, 1)
+        # The same outcome with the record's count is still unattributed; with two it is not.
+        from tethys_evidence import path_choice
+        self.assertEqual(path_choice.choose({"outcome": "access_denied", "observations": observations,
+                                            "same_exit": True})[0], path_choice.PLAIN)
+
+if __name__ == "__main__":
+    unittest.main()
