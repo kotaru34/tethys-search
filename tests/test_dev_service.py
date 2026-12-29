@@ -47,3 +47,81 @@ class PeerGateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FilterAtRequestTests(unittest.TestCase):
+    def test_a_tracker_domain_is_refused_before_the_request_is_made(self):
+        calls = []
+        class Session:
+            def get(self, url, max_redirects=0):
+                calls.append((url, max_redirects))
+                return None
+        route = type("R", (), {"request": type("Q", (), {"url": "https://doubleclick.net/x",
+                                  "resource_type": "image", "method": "GET"})})()
+        aborted = []
+        route.abort = lambda: aborted.append(1)
+        reason = d.probe.guard_route(Session(), route)
+        self.assertEqual(reason, d.probe.blocked("https://doubleclick.net/x", "image", d.probe.ALLOW, True, d.probe.DOMAINS))
+        self.assertEqual(calls, [])
+        self.assertEqual(aborted, [1])
+
+    def test_only_top_level_documents_follow_redirects(self):
+        seen = []
+        class Session:
+            def get(self, url, max_redirects=0):
+                seen.append((url, max_redirects))
+                return type("Res", (), {"status": 200, "headers": {}, "body": lambda: b"",
+                                        "url": url})()
+        def route_for(url, resource):
+            route = type("R", (), {"request": type("Q", (), {"url": url, "resource_type": resource,
+                                      "method": "GET"})})()
+            route.fulfill = lambda **kw: None
+            route.abort = lambda: None
+            return route
+        d.probe.guard_route(Session(), route_for("https://example.com/", "document"))
+        d.probe.guard_route(Session(), route_for("https://example.com/x.css", "stylesheet"))
+        self.assertEqual([c[1] for c in seen], [5, 0])
+
+    def test_the_resolver_refuses_a_url_the_filter_blocks(self):
+        resolver = d.probe.resolver_for(type("S", (), {"get": lambda self, u, **k: None})())
+        with self.assertRaises(d.probe.policy.FetchError):
+            resolver("/goto?url=x")
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class FilterAtRequestTests(unittest.TestCase):
+    def test_a_tracker_domain_is_refused_before_the_request_is_made(self):
+        calls = []
+        class Session:
+            def get(self, url, max_redirects=0):
+                calls.append((url, max_redirects))
+                return None
+        route = type("R", (), {"request": type("Q", (), {"url": "https://doubleclick.net/x",
+                                  "resource_type": "image", "method": "GET"})})()
+        aborted = []
+        route.abort = lambda: aborted.append(1)
+        reason = d.probe.guard_route(Session(), route)
+        self.assertEqual(reason, d.probe.blocked("https://doubleclick.net/x", "image", d.probe.ALLOW, True, d.probe.DOMAINS))
+        self.assertEqual(calls, [])
+        self.assertEqual(aborted, [1])
+
+    def test_only_top_level_documents_follow_redirects(self):
+        seen = []
+        class Session:
+            def get(self, url, max_redirects=0):
+                seen.append((url, max_redirects))
+                return type("Res", (), {"status": 200, "headers": {}, "body": lambda: b""})()
+        route = type("R", (), {"request": type("Q", (), {"url": "https://example.com/",
+                                  "resource_type": "document", "method": "GET"})})()
+        route.fulfill = lambda **kw: None
+        route.abort = lambda: None
+        d.probe.guard_route(Session(), route)
+        self.assertEqual(seen, [("https://example.com/", 5)])
+        route2 = type("R", (), {"request": type("Q", (), {"url": "https://example.com/x.css",
+                                  "resource_type": "stylesheet", "method": "GET"})})()
+        route2.fulfill = lambda **kw: None
+        route2.abort = lambda: None
+        d.probe.guard_route(Session(), route2)
+        self.assertEqual(seen[1][1], 0)

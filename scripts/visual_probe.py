@@ -14,11 +14,11 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from tethys_search import fetch_policy as policy
 from tethys_search.fetch_transport import Transport, Budget, MAX_BODY
-from tethys_search.fetch_filters import validate_allow, DOMAINS
+from tethys_search.fetch_filters import blocked, validate_allow, DOMAINS
 from tethys_quality.pool_cache import pool_for
 from tethys_evidence import bing_visual as bv, google_serp as gs, lens as lg
 from tethys_evidence.visual_exec import (BING_ROW_SELECTOR, LENS_ROW_SELECTOR, bing_form_page,
-                                         lens_tab_page, same_session_resolver)
+                                         lens_tab_page)
 
 PROFILE = os.environ.get("TETHYS_DEV_PROFILE", "standard")
 DNS = os.environ.get("TETHYS_DNS", "9.9.9.9")
@@ -26,9 +26,6 @@ ALLOW = validate_allow([])
 WORK = os.environ.get("TETHYS_PROBE_WORK", "/tmp")
 POOL = pool_for(PROFILE)
 T = Transport(PROFILE, DNS, domains=DOMAINS, budget=Budget(60), pool=POOL)
-RESOLVER = same_session_resolver(lambda u: T.get(u, method="GET", resource="document",
-                                                  follow=True, allow=ALLOW, adblock=True,
-                                                  limit=MAX_BODY).url)
 
 def encode_bytes(data):
     return base64.b64encode(data).decode("ascii")
@@ -39,14 +36,20 @@ def _writer(data):
         handle.write(data)
     return path
 
-def _fetch_image(url):
-    # Media is never fetched by the browser inside the guard; the bytes reach the form
-    # through a file the caller controls.
+def fetch_image(url):
+    # Media is never fetched by the browser inside the guard. The bytes are taken by the
+    # probe, and the filter still applies to them.
+    reason = blocked(url, "image", ALLOW, True, DOMAINS)
+    if reason:
+        raise policy.FetchError(reason)
     return T.get(url, method="GET", resource="document", follow=True, allow=ALLOW,
                  adblock=True, limit=MAX_BODY).body
 
 def read(url):
     started = time.monotonic()
+    reason = blocked(url, "document", ALLOW, True, DOMAINS)
+    if reason:
+        return {"status": "blocked", "error": reason, "ms": 0, "connection": state()}
     try:
         reply = T.get(url, method="GET", resource="document", follow=True, allow=ALLOW,
                       adblock=True, limit=MAX_BODY)
@@ -54,26 +57,53 @@ def read(url):
         return {"status": "error", "error": str(error),
                 "ms": int((time.monotonic() - started) * 1000),
                 "connection": state()}
-    result = lg.parse_page(reply.body) if False else None
-    body = reply.body
-    shell = len(body) == 0
-    return {"status": reply.status, "url": reply.url, "bytes": len(body),
+    result = lg.parse_page(reply.body)
+    out = lg.normalize(result, "visual_similarity", False, PROFILE)
+    words = len(" ".join(result.page_title).split()) + sum(
+        len(str(x[2]).split()) for x in result.rows)
+    return {"status": reply.status, "url": reply.url, "bytes": len(reply.body),
             "ms": int((time.monotonic() - started) * 1000),
-            "read_state": "shell_needs_execution" if shell else "content_present",
-            "connection": {"reused": POOL.reused, "opened": POOL.opened}}
+            "read_state": "shell_needs_execution" if not words and not result.known_cards else "content_present",
+            "cards": result.known_cards, "rows": len(out.get("matches", [])),
+            "connection": state()}
 
-def guard_route(route):
-    # Only top-level documents may follow redirects, as the existing broker rule states.
+def guard_route(session, route):
+    # The filter is enforced at the point of the request. The request itself goes out
+    # through the browser's own stack, because the fingerprint is produced by that stack:
+    # a request made by a plain client on the same exit is refused. Only top-level documents
+    # may follow redirects, as the existing broker rule states.
     req = route.request
+    reason = blocked(req.url, req.resource_type, ALLOW, True, DOMAINS)
+    if reason:
+        route.abort()
+        return reason
+    follow = req.resource_type == "document"
     try:
-        rep = T.get(req.url, method=req.method, resource=req.resource_type,
-                    follow=(req.resource_type == "document"), allow=ALLOW, adblock=True,
-                    limit=MAX_BODY)
-        route.fulfill(status=rep.status,
-                     content_type=rep.headers.get("content-type", "text/plain"),
-                     body=rep.body)
+        response = session.get(req.url, max_redirects=5 if follow else 0)
+        route.fulfill(status=response.status,
+                     content_type=response.headers.get("content-type", "text/plain"),
+                     body=response.body())
     except Exception:
         route.abort()
+        return "request_failed"
+
+
+def resolver_for(session):
+    def resolve(token):
+        if not isinstance(token, str) or not token:
+            raise policy.FetchError("token_shape")
+        base = "https://www.google.com" if "/goto" in token else "https://www.bing.com"
+        url = token if token.startswith("https://") else base + token
+        if blocked(url, "document", ALLOW, True, DOMAINS):
+            raise policy.FetchError("provider_redirect_blocked")
+        try:
+            value = session.get(url).url
+        except Exception:
+            raise policy.FetchError("provider_redirect_blocked")
+        if not isinstance(value, str):
+            raise policy.FetchError("resolver_shape")
+        return value
+    return resolve
 
 
 def state():
@@ -87,9 +117,10 @@ def search(query, max_results=10):
         ctx = br.new_context(service_workers="block", accept_downloads=False,
                              java_script_enabled=True)
         page = ctx.new_page()
-        page.route("**/*", guard_route)
+        session = ctx.request
+        page.route("**/*", lambda route: guard_route(session, route))
         page.goto("https://www.google.com/search?q=" + urllib.parse.quote(query), timeout=45000)
-        out = gs.serp_results(page.content(), resolver=RESOLVER, max_results=max_results)
+        out = gs.serp_results(page.content(), resolver=resolver_for(session), max_results=max_results)
         page.close(); ctx.close()
     return {"status": out["status"], "tokens": out.get("tokens_seen"),
             "rows": len(out["matches"]),
@@ -99,14 +130,19 @@ def search(query, max_results=10):
 
 def reverse_image(image_url, mode="visual_similarity", provider="google_lens", max_results=10):
     started = time.monotonic()
-    data = _fetch_image(image_url)
+    data = fetch_image(image_url)
     from camoucat.sync_api import Camoucat
     with Camoucat(headless=True, i_know_what_im_doing=True) as br:
+        ctx = br.new_context(service_workers="block", accept_downloads=False,
+                             java_script_enabled=True)
+        session = ctx.request
+        # The browser needs no network of its own for the upload; the guard still applies.
         if provider == "google_lens":
-            out = lens_tab_page(br, data, RESOLVER, _writer, image_url=image_url,
+            out = lens_tab_page(br, data, resolver_for(session), _writer, image_url=image_url,
                                 mode=mode, max_results=max_results)
         else:
-            out = bing_form_page(br, data, RESOLVER, _writer, max_results=max_results)
+            out = bing_form_page(br, data, resolver_for(session), _writer, max_results=max_results)
+        ctx.close()
     return {"status": out.get("status"), "error": out.get("error"),
             "rows": len(out.get("matches", [])),
             "hints": len(out.get("image_hints", [])),
