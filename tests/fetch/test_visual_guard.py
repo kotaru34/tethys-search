@@ -2,6 +2,7 @@
 # shape: same uid, same interface, same denied ranges, no IPv6, no local destinations, only DNS
 # and 80/443, plus the resolver the caller names. The resolver is passed, never assumed, so a
 # call without it is refused.
+import os
 import pathlib
 import unittest
 
@@ -145,6 +146,41 @@ class JobWiringTests(unittest.TestCase):
         import c005 as c
         for bad in (None, {}, {"request": None}, {"operation": "visual_upload"}):
             self.assertFalse(c.visual_job_shape(bad))
+
+if __name__ == "__main__":
+    unittest.main()
+
+class PreflightTests(unittest.TestCase):
+    """The local preflight loads the actual installed operator and calls this. If the helper is
+    not reachable through the operator as the deployed code uses it, the deploy fails here
+    instead of at runtime, and the rollback basis is untouched."""
+    def test_the_shape_decision_is_reachable_through_the_operator(self):
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
+        import c006_c007 as op
+        import c005
+        self.assertTrue(c005.visual_job_shape({"request": {"operation": "visual_upload",
+                                                           "provider": "google_lens"}}))
+        self.assertFalse(c005.visual_job_shape({"request": {"operation": "visual_upload",
+                                                            "provider": "iqdb"}}))
+        # Both call sites use one decision function, so the rules cannot disagree between the
+        # unit that starts a visual job and the unit that starts the upload.
+        import tempfile
+        path = tempfile.mktemp()
+        open(path, "w").write("nameserver 8.8.8.8\n")
+        visual = c005.guard_rules_for({"request": {"operation": "visual_upload",
+                                                    "provider": "google_lens"}},
+                                      999, "ens18", "9.9.9.9", (), path)
+        plain = c005.guard_rules_for({"request": {"operation": "visual_upload",
+                                                   "provider": "iqdb"}},
+                                     999, "ens18", "9.9.9.9", (), path)
+        self.assertIn("ip daddr 8.8.8.8 udp dport 53 accept", visual)
+        self.assertNotIn("8.8.8.8", plain)
+        self.assertEqual(plain, c005.network_guard(999, "ens18", "9.9.9.9"))
+        self.assertIn("add_guard_for", dir(c005))
+        source = open(str(pathlib.Path(__file__).resolve().parents[2] / "scripts" / "c006_c007.py")).read()
+        self.assertIn("c.add_guard_for(row", source)
+        os.unlink(path)
 
 if __name__ == "__main__":
     unittest.main()

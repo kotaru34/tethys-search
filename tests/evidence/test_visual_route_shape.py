@@ -74,3 +74,29 @@ class VisualUnitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RequestShapeTests(unittest.TestCase):
+    """Both forms are read, because which form a worker receives depends on the unit that starts
+    it. Nothing is assumed about the caller."""
+    def setUp(self):
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
+        self.c = __import__("c005")
+
+    def test_the_row_form_and_the_request_form_agree(self):
+        request = {"operation": "visual_upload", "provider": "google_lens"}
+        self.assertTrue(self.c.visual_job_shape({"request": request}))
+        self.assertTrue(self.c.visual_job_shape(request))
+
+    def test_a_plain_path_provider_changes_neither_form(self):
+        for form in ({"request": {"operation": "visual_upload", "provider": "iqdb"}},
+                     {"operation": "visual_upload", "provider": "iqdb"}):
+            self.assertFalse(self.c.visual_job_shape(form))
+
+    def test_no_cache_path_is_refused_for_an_unbound_account(self):
+        from tethys_search import fetch_browser as fb
+        with self.assertRaises(Exception):
+            fb.job_runtime_paths("standard", "/root/.cache")
+
+if __name__ == "__main__":
+    unittest.main()

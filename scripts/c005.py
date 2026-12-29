@@ -41,6 +41,9 @@ def resolver_file():
 def visual_job_shape(row):
     """The shape is read from the request the worker was given, not from intent.
 
+    A worker is handed either the whole row or the request itself, depending on which unit starts
+    it, so both forms are read. Nothing is assumed about the caller.
+
     Only the providers whose path needs a browser to make its own top-level document change the
     shape. A visual request answered by a plain path (IQDB, trace.moe) resolves through the
     profile's own DNS server, which the plain guard already accepts; nothing is widened for it.
@@ -48,7 +51,9 @@ def visual_job_shape(row):
     if not isinstance(row, dict):
         return False
     request = row.get("request")
-    if not isinstance(request, dict) or request.get("operation") != "visual_upload":
+    if not isinstance(request, dict):
+        request = row
+    if request.get("operation") != "visual_upload":
         return False
     return request.get("provider") in BOUND_PROVIDERS
 LIB=Path("/usr/local/lib/tethys-search-c005")
@@ -318,6 +323,31 @@ def account_processes(uid):
 def guard_exists():
     return call("nft","list","table","inet",TABLE,check=False).returncode==0
 
+def guard_rules_for(row, uid, nic, dns, extra, resolver_file=None):
+    """The rules for one request, decided from the request itself.
+
+    A browser-shape request must make its own top-level document, and it resolves through the
+    nameservers its own process reads; the guard has to accept them for that uid. A plain-path
+    provider (IQDB, trace.moe) resolves through the profile's own DNS server, which the plain
+    guard already accepts, so nothing is widened for it. A job with no route is served through
+    the broker and keeps the plain guard.
+    """
+    if visual_job_shape(row):
+        resolvers = system_resolvers(resolver_file or resolver_file(), extra)
+        return visual_guard(uid, nic, dns, extra, resolvers)
+    return network_guard(uid, nic, dns, extra)
+
+
+def add_guard_for(row, uid, nic, dns, extra, resolver_file=None):
+    """Install the rules decided above, and nothing else."""
+    require(not guard_exists(), "C005 nft guard remains; inspect before retry")
+    rules = guard_rules_for(row, uid, nic, dns, extra, resolver_file).encode()
+    call("nft", "-c", "-f", "-", data=rules)
+    call("nft", "-f", "-", data=rules)
+    require(guard_exists(), "C005 guard not installed")
+    return rules.decode()
+
+
 def add_guard(uid,nic,dns,extra,resolvers=None):
     require(not guard_exists(),"C005 nft guard remains; inspect before retry")
     # A bound browser resolves through the nameservers its own process reads. A guard that
@@ -389,12 +419,8 @@ def job_run(row,allow=(),smoke=False,admission=None):
     python=str(LIB/"venv/bin/python")
     try:
         if role=="standard":
-            # A visual job resolves through the nameservers its own process reads, so the guard
-            # for that uid has to accept them. A job without a route is served through the broker
-            # and the plain guard is enough.
-            bound = bool((row.get("request") or {}).get("operation") == "visual_upload")
-            add_guard(a["uid"],standard_route(dns),dns,extra,
-                      system_resolvers(resolver_file()) if bound else None)
+            # One decision path: the same function the tests assert.
+            add_guard_for(row, a["uid"], standard_route(dns), dns, extra)
             guard=True
         stage="broker_start"
         check_job_admission(role,smoke,admission)

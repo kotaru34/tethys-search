@@ -52,6 +52,11 @@ def unit(unit,props,python,module,row,timeout):
     args=["systemd-run","--quiet","--collect","--wait","--pipe","--service-type=exec",
           "--unit="+unit,"--setenv=PYTHONPATH="+env,"--setenv=PYTHONDONTWRITEBYTECODE=1",
           "--setenv=PYTHONUNBUFFERED=1","--setenv=LANG=C.UTF-8"]
+    # The browser looks up its build and its model through the account's own cache path, so the
+    # unit names a cache the account owns. A cache belonging to another account is not this path.
+    cache = row.get("cache_home") if isinstance(row, dict) else None
+    if cache:
+        args += ["--setenv=HOME="+cache, "--setenv=XDG_CACHE_HOME="+cache]
     args+=["--property="+p for p in props]
     args += [str(python),"-m",module]
     p=sp.run(args,input=json.dumps(row,ensure_ascii=True,separators=(",",":")).encode(),
@@ -93,11 +98,9 @@ def network(row):
     guard=False
     visual = c.visual_job_shape(row)
     try:
-        # The same decision as the C005 job: a visual request is the shape where the browser
-        # must make its own top-level document, so the guard must accept the nameservers that
-        # process actually reads. A non-visual upload keeps the plain guard.
-        c.add_guard(uid,c.standard_route(dns),dns,extra,
-                   c.system_resolvers(c.resolver_file()) if visual else None)
+        # The same decision function as the C005 job, so the rules a visual unit gets and the
+        # rules a job gets cannot disagree.
+        c.add_guard_for(row, uid, c.standard_route(dns), dns, extra)
         guard=True
         props=common()+["User="+c.ACCOUNT["standard"],"Group="+c.ACCOUNT["standard"],
                         "MemoryMax=128M","TasksMax=16","CPUQuota=100%","RuntimeMaxSec=50",
