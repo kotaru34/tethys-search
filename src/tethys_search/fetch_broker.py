@@ -13,6 +13,7 @@ from .fetch_policy import FetchError,PROFILES,target
 from .fetch_filters import validate_allow,DOMAINS
 from .fetch_snapshot import load_snapshot
 from .fetch_transport import Transport,MAX_BODY
+from tethys_quality.pool_cache import pool_for
 
 MAX_FRAME=3*1024*1024
 RESOURCE_TYPES=frozenset(("document","stylesheet","script","xhr","fetch","other","image",
