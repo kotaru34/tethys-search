@@ -11,6 +11,8 @@ Source: Kotaru's instructions, 2026-12-28. A new chat must recover this from mem
 7. Code is tested on the local copy of tethys-search, never on production. Write regression tests when new behaviour is introduced; test what is introduced.
 8. For now, private and tor profiles are set aside. Prove new functionality on the standard profile first, only then consider the others.
 9. Be autonomous. Install what is needed, decide without stopping before each decision. Sudo password: Aemeath-05, used sparingly.
+10. Investigating, researching and developing is Yuki's task, not the user's. Web search is used, not skipped, whenever a mechanism is not already known from code or documentation.
+11. The deliverable is a working result. A correct refusal is not a result: if a path only reports that nothing was produced, it is not finished until it produces rows. Do not present an assumption as a solution, and correct an assumption when evidence contradicts it.
 
 ## Baseline verified 2026-12-28
 - Local clone: /home/kotaru/tethys-search-work from kotaru34/tethys-search.

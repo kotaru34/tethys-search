@@ -40,3 +40,25 @@ The worker's runtime now has camoucat installed (`/usr/local/lib/tethys-search-c
 The path itself has not yet been wired into `visual_upload`; the offline module is correct, but no live run through the UI can show results until the worker is allowed an executing path.
 
 Restart hook: read this file plus `docs/yuki-working-instructions.md`. Open items: camoucat binary on the dev host, wiring `visual_exec` into the worker path, and the S3 stale-lock recovery never observed in a real interrupted run.
+
+## Rules added for the next chat (twelfth session, before handoff)
+
+Kotaru: investigate, research and develop is Yuki's task; web search was never used and must be. The deliverable is a working result — a correct refusal is not one. Added as rules 10 and 11 in `docs/yuki-working-instructions.md`.
+
+## What was researched, not assumed
+
+Web search on the two open mechanisms:
+- `PLAYWRIGHT_BROWSERS_PATH` is the variable that controls where Playwright looks for browser binaries; for an offline runner the accepted pattern is to install browsers once on a machine with network and copy that directory, or set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD` and supply the binary separately. So no download is required on the dev host if the existing `/usr/bin/chromium` is used through `connect_over_cdp` or an explicit `executable_path`. **Not yet executed** — this is the plan, not a proven run.
+- The Bing upload endpoint the page itself uses is `POST /images/kblob?iss=sbiupload&FORM=SBIIRP`, then `POST /images/api/custom/knowledge` with a `knowledgeRequest` part. Captured from a real request, not from documentation. My `visual_exec` builds the multipart correctly (binary part, `imageBin`, `cbir=sbi`) but posts it to `/images/search`, which is the wrong endpoint — that is why the token was not issued on my exit.
+
+The field names in `bing_visual.py` are correct as measured earlier; the URL is what is wrong. `lens.py` uses field `p`, which was never verified against a real captured request — the Lens page showed no file input on this build, so nothing was captured. That is still unverified.
+
+## Open, in order for the next chat
+
+1. Point the Bing upload at `/images/kblob` as the page does, then read the state the response issues. Test offline with the captured shape, then live.
+2. Capture the real Lens form request (field name and endpoint) from a page that has the input; if no page provides it, treat `p` as unverified and fix it from evidence.
+3. Use the existing Chromium binary on the dev host through `connect_over_cdp` or `executable_path`, so no browser download is added there.
+4. Wire `visual_exec` into the worker path, keeping profile isolation and the offline broker guard.
+5. A result must be rows, not a status. Until both providers return rows, this stage is not complete.
+
+Known state at handoff: tips `88be289` (executing path + this checkpoint) and the instruction rules commit, pushed, dev instance synced. Offline tests 13 pass; full suite 5 pre-existing failures unchanged. camoucat is installed in the worker venv on the dev host, no browser binary present there. The dev listener on 32800 was stopped.
