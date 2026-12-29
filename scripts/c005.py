@@ -323,7 +323,7 @@ def account_processes(uid):
 def guard_exists():
     return call("nft","list","table","inet",TABLE,check=False).returncode==0
 
-def guard_rules_for(row, uid, nic, dns, extra, resolver_file=None):
+def guard_rules_for(row, uid, nic, dns, extra, resolver_path=None):
     """The rules for one request, decided from the request itself.
 
     A browser-shape request must make its own top-level document, and it resolves through the
@@ -333,7 +333,8 @@ def guard_rules_for(row, uid, nic, dns, extra, resolver_file=None):
     the broker and keeps the plain guard.
     """
     if visual_job_shape(row):
-        resolvers = system_resolvers(resolver_file or resolver_file(), extra)
+        # The path is the one this process reads when nothing else is named.
+        resolvers = system_resolvers(resolver_path or RESOLVER_FILE, extra)
         return visual_guard(uid, nic, dns, extra, resolvers)
     return network_guard(uid, nic, dns, extra)
 

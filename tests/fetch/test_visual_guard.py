@@ -89,9 +89,11 @@ class SystemResolverTests(unittest.TestCase):
         import tempfile, os
         path = tempfile.mktemp()
         open(path, "w").write("nameserver 8.8.8.8 1.1.1.1\n# nameserver 9.9.9.9 commented\n")
-        # Only the first value on a nameserver line is a nameserver; a second address on the
-        # same line is not read as one.
-        self.assertEqual(fetch_policy.system_resolvers(path), ("8.8.8.8",))
+        # Only the first value on a nameserver line is a nameserver; a comment is not one. Each
+        # entry carries whether it is a local destination, because that decides where the guard
+        # places the exception.
+        self.assertEqual(fetch_policy.system_resolvers(path), (("8.8.8.8", False),))
+
         os.unlink(path)
 
     def test_no_named_resolver_is_refused_rather_than_assumed(self):
@@ -101,12 +103,19 @@ class SystemResolverTests(unittest.TestCase):
         with self.assertRaises(FetchError):
             fetch_policy.system_resolvers(path)
 
-    def test_a_private_or_local_nameserver_is_not_a_public_resolver(self):
+    def test_a_stub_resolver_is_read_as_a_local_destination_and_stays_a_resolver(self):
+        # A stub resolver is not a public address. Read as an address it fails the public check,
+        # and the guard's local-destination deny would stop the browser from resolving at all;
+        # that is what was measured for the same account.
         import tempfile
         path = tempfile.mktemp()
         open(path, "w").write("nameserver 127.0.0.53\n")
-        with self.assertRaises(FetchError):
-            fetch_policy.system_resolvers(path)
+        self.assertEqual(fetch_policy.system_resolvers(path), (("127.0.0.53", True),))
+        rules = fetch_policy.visual_guard(UID, NIC, DNS, resolvers=fetch_policy.system_resolvers(path))
+        self.assertIn(f'ip daddr 127.0.0.53 udp dport 53 accept', rules)
+        order = [l.strip() for l in rules.splitlines() if l.strip()]
+        deny = min(i for i, x in enumerate(order) if "fib daddr type local" in x)
+        self.assertLess(order.index([l for l in order if "127.0.0.53" in l][0]), deny)
 
 if __name__ == "__main__":
     unittest.main()
@@ -180,6 +189,33 @@ class PreflightTests(unittest.TestCase):
         self.assertIn("add_guard_for", dir(c005))
         source = open(str(pathlib.Path(__file__).resolve().parents[2] / "scripts" / "c006_c007.py")).read()
         self.assertIn("c.add_guard_for(row", source)
+        os.unlink(path)
+
+if __name__ == "__main__":
+    unittest.main()
+
+class ShadowingTests(unittest.TestCase):
+    """A parameter that shares a name with the function it calls is not the same as that
+    function; the decision would call None. The path is named separately and defaults to the
+    file the process reads."""
+    def test_the_decision_calls_the_function_not_its_parameter(self):
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
+        import c005
+        row = {"request": {"operation": "visual_upload", "provider": "google_lens"}}
+        rules = c005.guard_rules_for(row, 999, "ens18", "9.9.9.9", ())
+        self.assertIn("9.9.9.9", rules)
+        # A named path is used as given, not the default.
+        import tempfile
+        path = tempfile.mktemp()
+        open(path, "w").write("nameserver 1.1.1.1\n")
+        named = c005.guard_rules_for(row, 999, "ens18", "9.9.9.9", (), path)
+        self.assertIn("ip daddr 1.1.1.1", named)
+        self.assertNotIn("8.8.8.8", named)
+        # A plain-path request never reaches the resolver branch.
+        plain = c005.guard_rules_for({"request": {"operation": "visual_upload", "provider": "iqdb"}},
+                                     999, "ens18", "9.9.9.9", (), path)
+        self.assertNotIn("1.1.1.1", plain)
         os.unlink(path)
 
 if __name__ == "__main__":
