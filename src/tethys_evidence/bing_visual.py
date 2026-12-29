@@ -1,6 +1,6 @@
 import base64, json, re
 from html.parser import HTMLParser
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from tethys_search.fetch_policy import FetchError, target
 from .visual_normalize import clean_text, result_row
 
@@ -162,11 +162,16 @@ class VisualPageParser(HTMLParser):
         low = (a.get('class') or '').lower()
         if tag == 'li' and 'b_algo' in low:
             self.in_row = True
-            self.current = {'token': None, 'title': ''}
+            self.current = {'token': None, 'url': None, 'title': ''}
         if tag == 'a' and self.in_row and self.current is not None:
             href = a.get('href') or ''
             if any(href.startswith(p) for p in TOKEN_PREFIXES):
                 self.current['token'] = href[:MAX_TOKEN]
+                self.title_depth = len(self.stack)
+            elif href.startswith('https://'):
+                # A row whose link the provider wrote as an absolute URL already carries its
+                # source. It is read as given, never decoded into a guess.
+                self.current['url'] = href[:4096]
                 self.title_depth = len(self.stack)
         if any(m in (a.get('class') or '').lower() for m in CHALLENGE_MARKERS):
             self.challenge = True
@@ -187,13 +192,13 @@ class VisualPageParser(HTMLParser):
         if self.title_depth is not None and len(self.stack) < self.title_depth:
             self.title_depth = None
         if tag == 'li' and self.in_row:
-            if self.current is not None and self.current.get('token'):
+            if self.current is not None and (self.current.get('token') or self.current.get('url')):
                 self.rows.append(self.current)
             self.current = None
             self.in_row = False
 
     def close_and_collect(self):
-        if self.current is not None and self.current.get('token'):
+        if self.current is not None and (self.current.get('token') or self.current.get('url')):
             self.rows.append(self.current)
         return self.rows
 
@@ -227,9 +232,27 @@ def page_results(html, profile='standard', resolver=None, max_results=20):
         title = clean_text(block.get('title'), MAX_TITLE)
         if not title:
             continue
-        try:
-            url = resolve_token(block['token'], profile, resolver)
-        except FetchError:
+        # A block that already carries its source is read as given; only an opaque token is
+        # decoded, by asking the provider through the same session.
+        given = block.get('url')
+        if given:
+            url = given
+        else:
+            try:
+                url = resolve_token(block['token'], profile, resolver)
+            except FetchError:
+                continue
+        # A token that comes back unchanged was not decoded, and a link to the provider's own
+        # page is not a source. Both stay as tokens, never counted as results - the same rule
+        # the API path applies through EXCLUDED_HOSTS.
+        host = (urlsplit(url).hostname or "").removeprefix("www.")
+        token = block.get('token')
+        # A token that comes back unchanged was not decoded, and a link to the provider's own
+        # page is not a source. Both stay as tokens, never counted as results - the same rule
+        # the API path applies through EXCLUDED_HOSTS.
+        if any(host == h or host.endswith("." + h) for h in EXCLUDED_HOSTS):
+            continue
+        if token is not None and url == (token if token.startswith("https://") else "https://www.bing.com" + token):
             continue
         if url in seen:
             continue

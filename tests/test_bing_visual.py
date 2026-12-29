@@ -182,3 +182,33 @@ class AbsoluteTokenTests(unittest.TestCase):
         out = bv.page_results(html, resolver=lambda u: 'https://example.org/page')
         self.assertEqual(out['status'], 'ok')
         self.assertEqual(out['matches'][0]['source_url'], 'https://example.org/page')
+
+    def test_a_provider_link_is_not_counted_as_a_source(self):
+        # The page path and the API path must apply the same rule. A /ck/a link that the
+        # resolver returns unchanged was not decoded, so it is not a source.
+        html = '<li class="b_algo"><a href="/ck/a?u=a1&pid=abc"><h2>T</h2></a></li>'
+        out = bv.page_results(html, resolver=lambda u: u, max_results=5)
+        self.assertEqual(out["status"], "no_results")
+        self.assertEqual(out["rows_seen"], 1)
+        self.assertEqual(out["matches"], [])
+        out2 = bv.page_results(html, resolver=lambda u: "https://shop.example.com/bottle", max_results=5)
+        self.assertEqual(out2["status"], "ok")
+        self.assertEqual(len(out2["matches"]), 1)
+
+    def test_a_row_that_carries_its_source_is_read_as_given_not_resolved(self):
+        # The provider wrote the source as an absolute link inside the block. That is its own
+        # statement, so no decoding is needed and none is invented.
+        html = '<li class="b_algo"><a href="https://shop.example.com/bottle"><h2>Real source</h2></a></li>'
+        called = []
+        def resolver(u):
+            called.append(u)
+            return 'https://never-used.example/'
+        out = bv.page_results(html, resolver=resolver, max_results=5)
+        self.assertEqual(out['status'], 'ok')
+        self.assertEqual(out['matches'][0]['source_url'], 'https://shop.example.com/bottle')
+        self.assertEqual(called, [])  # a given link is not sent through the resolver
+
+    def test_a_given_link_to_the_provider_is_still_not_a_source(self):
+        html = '<li class="b_algo"><a href="https://www.bing.com/ck/a?u=a1"><h2>T</h2></a></li>'
+        out = bv.page_results(html, resolver=lambda u: u, max_results=5)
+        self.assertEqual(out['matches'], [])
