@@ -31,3 +31,7 @@ One correction recorded: an early test of mine ran as root and got `peer_denied`
 ## Also true, and unchanged by the fix
 
 Isolated mode (`-I`) ignores PYTHONPATH. The worker resolves modules only through its own copy under `/usr/local/lib/tethys-search-c005/src`, which does not contain `pool_cache`. I added links in that venv's site-packages pointing at the deployed checkout during this investigation; that is a change to the machine, so it is recorded here rather than left silent. Whether the worker should read the deployed code or its own copy is still an open decision, and it decides whether the pool is live in the fetch path.
+
+## Correction to the paragraph above
+
+I wrote that isolated mode ignores PYTHONPATH as if the service used it. Checked again: the C005 unit runs `python -B -m tethys_search.fetch_broker`, **without `-I`**. So the worker does resolve the deployed code through PYTHONPATH, and `pool_for` is present in the running module. The earlier `-I` tests were my own mistake, made by adding `-I` to a command the service does not use. The links I added in the venv site-packages were unnecessary and have been removed. The fix that mattered is the missing import, not the path.
