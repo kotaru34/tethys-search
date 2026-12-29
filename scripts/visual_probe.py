@@ -146,14 +146,25 @@ def search(query, max_results=10, observations=None):
     started = time.monotonic()
     prior = int(observations or observations_for("google_serp", "search"))
     plain = T_plain(query, max_results)
-    signals = ["challenge_gate"] if plain.get("challenge") else []
-    gate, reason = path_choice.choose({"outcome": plain["status"], "observations": prior + 1,
-                                      "same_exit": True, "signals": signals,
-                                      "rows": len(plain["matches"])})
+    # A signal is what the answer actually was, not what was assumed about it. A page that
+    # executed nothing is a shell; a page that carried a gate is a gate. Both are shapes a
+    # page that executes can answer, so they are recorded as observed.
+    signals = []
+    if plain.get("challenge"):
+        signals.append("challenge_gate")
+    if plain["status"] == "insufficient" and not plain.get("challenge"):
+        signals.append("no_content_shell")
+    # Rows from this request count before the decision: an answer that produced rows is a
+    # result and is not replaced by another path.
+    rows_now = len(plain["matches"])
+    gate, reason = path_choice.choose({"outcome": plain["status"],
+                                      "observations": prior + 1 if rows_now == 0 else prior,
+                                      "same_exit": True, "signals": signals, "rows": rows_now})
     result = {"status": plain["status"], "tokens": plain.get("tokens_seen"),
             "rows": len(plain["matches"]),
             "resolved": [m["source_url"] for m in plain["matches"][:max_results]],
-            "path": "http", "gate": bool(plain.get("challenge"))}
+            "path": "http", "gate": bool(plain.get("challenge")),
+            "signals": signals}
     if gate != path_choice.EXECUTING:
         result["cause"] = reason
         result["ms"] = int((time.monotonic() - started) * 1000)

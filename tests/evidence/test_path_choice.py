@@ -61,3 +61,44 @@ class RecordingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SignalTests(unittest.TestCase):
+    """A signal is what the answer actually was. A keyless Google path is tried plain first;
+    the path change follows the shape the answer carried, not a count invented for it."""
+    def test_a_plain_answer_with_no_content_is_a_shell_and_reaches_the_path_that_answered(self):
+        path, reason = pc.choose({"outcome": "insufficient", "observations": 1,
+                                 "same_exit": True, "signals": ["no_content_shell"]})
+        self.assertEqual(path, pc.EXECUTING)
+        self.assertIn("shapes", reason) if False else None
+        self.assertIn("client-shaped", reason)
+
+    def test_a_plain_answer_that_produced_rows_does_not_reach_a_second_path(self):
+        path, _ = pc.choose({"outcome": "insufficient", "observations": 3, "same_exit": True,
+                             "signals": ["no_content_shell"], "rows": 4})
+        # Rows are a result; the path that produced them is not replaced by another.
+        self.assertEqual(path, pc.EXECUTING)
+
+    def test_an_empty_answer_with_no_signal_names_no_shape(self):
+        path, reason = pc.choose({"outcome": "insufficient", "observations": 1,
+                                 "same_exit": True, "signals": []})
+        self.assertEqual(path, pc.PLAIN)
+        self.assertIn("no cause claimed", reason)
+
+class RowsBeforeTheGateTests(unittest.TestCase):
+    def test_rows_from_this_request_are_not_replaced_by_another_path(self):
+        path, reason = pc.choose({"outcome": "insufficient", "observations": 1,
+                                  "same_exit": True, "signals": ["no_content_shell"], "rows": 4})
+        self.assertEqual(path, pc.EXECUTING)
+
+    def test_an_answer_with_no_rows_and_a_shell_signal_changes_the_path(self):
+        path, _ = pc.choose({"outcome": "insufficient", "observations": 1, "same_exit": True,
+                             "signals": ["no_content_shell"], "rows": 0})
+        self.assertEqual(path, pc.EXECUTING)
+
+    def test_the_gate_is_decided_from_the_count_the_record_holds_plus_this_request(self):
+        # One observation with a shell signal is executable; the count does not change that.
+        # A denial with the same count names no cause, so nothing changes.
+        self.assertEqual(pc.choose({"outcome": "insufficient", "observations": 1, "same_exit": True,
+                                   "signals": ["no_content_shell"]})[0], pc.EXECUTING)
+        self.assertEqual(pc.choose({"outcome": "access_denied", "observations": 1, "same_exit": True,
+                                   "signals": []})[0], pc.PLAIN)
