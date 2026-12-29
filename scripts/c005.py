@@ -17,16 +17,40 @@ import time
 
 import c002 as base
 import c004_config as c4cfg
+from tethys_search import fetch_browser as fb
 import c004_runtime as c4rt
 
 ROOT=base.ROOT
 sys.path.insert(0,str(ROOT/"src"))
-from tethys_search.fetch_policy import FetchError,PROFILES,target,public_ipv4,network_guard
+from tethys_search.fetch_policy import (FetchError,PROFILES,target,public_ipv4,network_guard,
+                                        visual_guard,system_resolvers)
 from tethys_search.fetch_filters import validate_allow
 from tethys_search.fetch_snapshot import download_snapshot,load_snapshot
 from tethys_search.fetch_job import validate_job
 
 STATE=Path("/etc/tethys-search/c005")
+VISUAL_ROLES=("standard",)
+BOUND_PROVIDERS=("google_lens","bing_visual")
+RESOLVER_FILE="/etc/resolv.conf"
+
+
+def resolver_file():
+    return os.environ.get("TETHYS_RESOLVER_FILE", RESOLVER_FILE)
+
+
+def visual_job_shape(row):
+    """The shape is read from the request the worker was given, not from intent.
+
+    Only the providers whose path needs a browser to make its own top-level document change the
+    shape. A visual request answered by a plain path (IQDB, trace.moe) resolves through the
+    profile's own DNS server, which the plain guard already accepts; nothing is widened for it.
+    """
+    if not isinstance(row, dict):
+        return False
+    request = row.get("request")
+    if not isinstance(request, dict) or request.get("operation") != "visual_upload":
+        return False
+    return request.get("provider") in BOUND_PROVIDERS
 LIB=Path("/usr/local/lib/tethys-search-c005")
 RUN=Path("/run/tethys-c005-control")
 RECEIPT=Path("/var/lib/tethys-search/acceptance/C005.json")
@@ -294,9 +318,16 @@ def account_processes(uid):
 def guard_exists():
     return call("nft","list","table","inet",TABLE,check=False).returncode==0
 
-def add_guard(uid,nic,dns,extra):
+def add_guard(uid,nic,dns,extra,resolvers=None):
     require(not guard_exists(),"C005 nft guard remains; inspect before retry")
-    rules=network_guard(uid,nic,dns,extra).encode()
+    # A bound browser resolves through the nameservers its own process reads. A guard that
+    # accepts only the profile's DNS server leaves that browser unable to resolve, which is what
+    # was measured: the same account was refused name resolution while the path itself was fine.
+    # No resolver is added for a job that has no route.
+    if resolvers:
+        rules=visual_guard(uid,nic,dns,extra,resolvers).encode()
+    else:
+        rules=network_guard(uid,nic,dns,extra).encode()
     call("nft","-c","-f","-",data=rules)
     call("nft","-f","-",data=rules)
     require(guard_exists(),"C005 nft guard not installed")
@@ -358,7 +389,12 @@ def job_run(row,allow=(),smoke=False,admission=None):
     python=str(LIB/"venv/bin/python")
     try:
         if role=="standard":
-            add_guard(a["uid"],standard_route(dns),dns,extra)
+            # A visual job resolves through the nameservers its own process reads, so the guard
+            # for that uid has to accept them. A job without a route is served through the broker
+            # and the plain guard is enough.
+            bound = bool((row.get("request") or {}).get("operation") == "visual_upload")
+            add_guard(a["uid"],standard_route(dns),dns,extra,
+                      system_resolvers(resolver_file()) if bound else None)
             guard=True
         stage="broker_start"
         check_job_admission(role,smoke,admission)
@@ -384,8 +420,15 @@ def job_run(row,allow=(),smoke=False,admission=None):
         # and all HTML parsing run in a namespace with no external interface.
         stage="offline_job"
         jobdir="tethys-c005-job-"+role
-        jprops=COMMON+["DynamicUser=yes","SupplementaryGroups="+user,"PrivateNetwork=yes",
-                      "RuntimeDirectory="+jobdir,"RuntimeDirectoryMode=0700",
+        # Which shape this job may use is decided by the tested function, not by preference:
+        # a visual job needs the browser to make its own document, so it runs as the account uid
+        # the guard is keyed on and is bound to the profile's exit. Anything else keeps the
+        # existing shape, a namespace with no external interface served through the broker.
+        visual = bool((row.get("request") or {}).get("operation") == "visual_upload") and role in VISUAL_ROLES
+        props = fb.job_properties(role, uid=a["uid"], visual=visual,
+                                  bound_exit=c4cfg.NS.get(role) if visual else None,
+                                  guard_active=bool(guard))
+        jprops=props+["RuntimeDirectory="+jobdir,"RuntimeDirectoryMode=0700",
                       "MemoryMax=768M","TasksMax=192","CPUQuota=150%","RuntimeMaxSec=95",
                       "RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK",
                       "StandardError=null"]

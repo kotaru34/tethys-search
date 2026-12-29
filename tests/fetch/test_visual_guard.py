@@ -2,6 +2,7 @@
 # shape: same uid, same interface, same denied ranges, no IPv6, no local destinations, only DNS
 # and 80/443, plus the resolver the caller names. The resolver is passed, never assumed, so a
 # call without it is refused.
+import pathlib
 import unittest
 
 from tethys_search import fetch_policy
@@ -105,6 +106,45 @@ class SystemResolverTests(unittest.TestCase):
         open(path, "w").write("nameserver 127.0.0.53\n")
         with self.assertRaises(FetchError):
             fetch_policy.system_resolvers(path)
+
+if __name__ == "__main__":
+    unittest.main()
+
+class JobWiringTests(unittest.TestCase):
+    """The guard the job gets must match the shape the job runs with. A visual job resolves
+    through its own nameservers; a job with no route is served through the broker and the plain
+    guard is enough. Tested without starting a unit."""
+    def test_a_visual_job_is_bound_and_gets_the_guard_for_a_bound_browser(self):
+        import sys, os
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
+        import c005 as c
+        # Only a provider whose path needs the browser to make its own document changes the
+        # shape. A request naming no provider is not a shape, and a plain-path provider keeps
+        # the plain guard.
+        self.assertTrue(c.visual_job_shape({"request": {"operation": "visual_upload",
+                                                        "provider": "google_lens"}}))
+        self.assertTrue(c.visual_job_shape({"request": {"operation": "visual_upload",
+                                                        "provider": "bing_visual"}}))
+        self.assertFalse(c.visual_job_shape({"request": {"operation": "pdf_text"}}))
+        self.assertFalse(c.visual_job_shape({"request": {"operation": "visual_upload",
+                                                        "provider": "iqdb"}}))
+        self.assertFalse(c.visual_job_shape({"request": {"operation": "visual_upload"}}))
+        # The resolver is read from the file the process actually reads; nothing is assumed.
+        import tempfile
+        path = tempfile.mktemp()
+        open(path, "w").write("nameserver 8.8.8.8\n")
+        rules = c.visual_guard(999, "ens18", "9.9.9.9", resolvers=c.system_resolvers(path))
+        self.assertIn('meta skuid 999 oifname "ens18" ip daddr 8.8.8.8 udp dport 53 accept', rules)
+        # A plain job keeps the plain guard.
+        self.assertNotIn("8.8.8.8", c.network_guard(999, "ens18", "9.9.9.9"))
+        os.unlink(path)
+
+    def test_visual_shape_is_read_from_the_request_not_from_the_caller_intent(self):
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
+        import c005 as c
+        for bad in (None, {}, {"request": None}, {"operation": "visual_upload"}):
+            self.assertFalse(c.visual_job_shape(bad))
 
 if __name__ == "__main__":
     unittest.main()

@@ -44,6 +44,9 @@ def preflight():
     c.accepted_runtime(c.installed())
     c.c004_state()
 
+VISUAL_CACHE="/var/lib/tethys-search-c005-cache"
+
+
 def unit(unit,props,python,module,row,timeout):
     env=str(ROOT/"src")
     args=["systemd-run","--quiet","--collect","--wait","--pipe","--service-type=exec",
@@ -88,14 +91,23 @@ def network(row):
     dns=v["dns"]
     name="tethys-c006-upload-"+secrets.token_hex(8)+".service"
     guard=False
+    visual = c.visual_job_shape(row)
     try:
-        c.add_guard(uid,c.standard_route(dns),dns,extra)
+        # The same decision as the C005 job: a visual request is the shape where the browser
+        # must make its own top-level document, so the guard must accept the nameservers that
+        # process actually reads. A non-visual upload keeps the plain guard.
+        c.add_guard(uid,c.standard_route(dns),dns,extra,
+                   c.system_resolvers(c.resolver_file()) if visual else None)
         guard=True
         props=common()+["User="+c.ACCOUNT["standard"],"Group="+c.ACCOUNT["standard"],
                         "MemoryMax=128M","TasksMax=16","CPUQuota=100%","RuntimeMaxSec=50",
                         "TimeoutStopSec=5"]
-        return unit(name,props,C005_LIB/"venv/bin/python","tethys_evidence.upload",
-                    {"request":row,"dns":dns,"extra":[str(n) for n in extra]},65)
+        request={"request":row,"dns":dns,"extra":[str(n) for n in extra]}
+        if visual:
+            # The browser looks up its build and its model through the account's own cache. A
+            # cache belonging to another account is not this path.
+            request["cache_home"]=VISUAL_CACHE
+        return unit(name,props,C005_LIB/"venv/bin/python","tethys_evidence.upload",request,65)
     finally:
         c.stop_unit(name)
         require(not c.account_processes(uid),"upload_process_remains_guard_retained")

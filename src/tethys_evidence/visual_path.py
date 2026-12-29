@@ -121,3 +121,34 @@ def text_url(query):
     if not isinstance(query, str) or not query:
         raise FetchError("invalid_query")
     return "https://www.google.com/search?q=" + quote(query, safe="")
+
+def has_route(interfaces=None):
+    """Whether the process can reach the network by itself. A process with only the loopback
+    interface cannot make a document, so its requests are answered through the broker. This is
+    read from the process, not assumed, and it decides which shape is being used."""
+    if interfaces is None:
+        import socket
+        interfaces = [name for _, name in socket.if_nameindex()]
+    return any(name != "lo" for name in interfaces)
+
+def rows_for_provider(provider, image, profile="standard", mode="visual_similarity",
+                     allow=(), max_results=20, browser=None, interfaces=None):
+    """Rows for one provider, through the shape this process can actually use.
+
+    A process with a route launches the browser bound to the profile's exit, so the browser makes
+    the top-level document through its own stack and the provider reads the profile's client. That
+    is the shape that produced rows on the same image where the plain path produced none. A
+    process with no route cannot make a document, so the caller keeps the plain path; nothing here
+    claims an executing result for it.
+    """
+    if not has_route(interfaces):
+        return None
+    if browser is None:
+        from playwright.sync_api import sync_playwright
+        import camoucat
+        with sync_playwright() as pw:
+            with camoucat.NewBrowser(pw, headless=True, i_know_what_im_doing=True) as br:
+                return run(br, provider, image_url(provider, image, profile), profile, mode,
+                           allow, max_results=max_results, own_route=True)
+    return run(browser, provider, image_url(provider, image, profile), profile, mode, allow,
+              max_results=max_results, own_route=True)
