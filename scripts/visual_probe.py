@@ -19,6 +19,7 @@ from tethys_search.fetch_transport import Transport, Budget, MAX_BODY
 from tethys_search.fetch_filters import blocked, validate_allow, DOMAINS
 from tethys_quality.pool_cache import pool_for
 from tethys_evidence import bing_visual as bv, google_serp as gs, lens as lg
+from tethys_evidence import guard
 from tethys_evidence.visual_exec import (BING_ROW_SELECTOR, LENS_ROW_SELECTOR, bing_form_page,
                                          lens_tab_page)
 
@@ -75,18 +76,26 @@ def read(url):
             "connection": state()}
 
 def guard_route(session, route):
-    # The filter is enforced at the point of the request. The request itself goes out
-    # through the browser's own stack, because the fingerprint is produced by that stack:
-    # a request made by a plain client on the same exit is refused. Only top-level documents
-    # may follow redirects, as the existing broker rule states.
-    req = route.request
-    reason = blocked(req.url, req.resource_type, ALLOW, True, DOMAINS)
-    if reason:
+    """The guard decides; it does not become the client that made the request.
+
+    Corrected from the earlier reading, on measured evidence (2026-12-29): answering a
+    top-level document through the injected path removed the rows for Google, while the same
+    document continued by the browser's own stack produced them. The fingerprint is produced
+    by the browser's stack, so a top-level document is passed through, and only subresources
+    are answered through the profile's own path. Refused requests are refused before anything
+    is sent. Only top-level documents follow redirects, as the existing broker rule states.
+    """
+    action, reason = guard.decision(route.request.url, route.request.resource_type, ALLOW,
+                                   True, DOMAINS)
+    if action == guard.REFUSE:
         route.abort()
         return reason
-    follow = req.resource_type == "document"
+    if action == guard.PASS:
+        route.continue_()
+        return None
     try:
-        response = session.get(req.url, max_redirects=5 if follow else 0)
+        response = session.get(route.request.url,
+                               max_redirects=5 if route.request.resource_type == "document" else 0)
         route.fulfill(status=response.status,
                      content_type=response.headers.get("content-type", "text/plain"),
                      body=response.body())
