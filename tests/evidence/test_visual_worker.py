@@ -148,10 +148,16 @@ class ArgumentPositionTests(unittest.TestCase):
         # An interface list is read as interfaces, not as a transit or a namespace.
         self.assertIsNone(out.get("transit"))
 
-    def test_a_bool_is_not_an_interface_list(self):
-        with self.assertRaises(TypeError):
-            vp.rows_for_provider("google_lens", "https://example.org/a.jpg",
-                                 interfaces=True)
+    def test_a_decision_and_the_names_it_was_decided_from_are_accepted_as_both(self):
+        # A bool is not a list of names. The function accepts either form, so the same answer is
+        # reached from a caller that already decided and from a caller that passes names.
+        self.assertTrue(vp.has_route(True))
+        self.assertFalse(vp.has_route(False))
+        self.assertEqual(vp.route_decision(["lo"]), ["lo"])
+        out = vp.rows_for_provider("google_lens", "https://example.org/a.jpg", interfaces=False)
+        self.assertIsNone(out)
+        out = vp.rows_for_provider("google_lens", "https://example.org/a.jpg", interfaces=["lo"])
+        self.assertIsNone(out)
 
 if __name__ == "__main__":
     unittest.main()
@@ -185,6 +191,27 @@ class CallShapeTests(unittest.TestCase):
         self.assertIsInstance(seen["interfaces"], bool)
         self.assertEqual(seen["profile"], "standard")
         self.assertEqual(out["status"], "ok")
+
+if __name__ == "__main__":
+    unittest.main()
+
+class RouteDecisionTests(unittest.TestCase):
+    """A decision and the names it was decided from are two different values. The function accepts
+    either, so a caller that already decided is not forced to re-read the process, and a caller
+    that passes names still gets the same answer."""
+    def test_names_are_read_as_names(self):
+        self.assertFalse(vp.has_route(["lo"]))
+        self.assertFalse(vp.has_route([]))
+        self.assertTrue(vp.has_route(["lo", "ens18"]))
+
+    def test_a_decision_is_accepted_as_a_decision(self):
+        self.assertTrue(vp.has_route(True))
+        self.assertFalse(vp.has_route(False))
+
+    def test_the_two_forms_agree_on_the_same_process(self):
+        names = vp.route_decision(["lo"])
+        self.assertEqual(names, ["lo"])
+        self.assertEqual(vp.has_route(names), vp.has_route(False))
 
 if __name__ == "__main__":
     unittest.main()

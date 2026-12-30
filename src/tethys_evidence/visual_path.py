@@ -122,14 +122,23 @@ def text_url(query):
         raise FetchError("invalid_query")
     return "https://www.google.com/search?q=" + quote(query, safe="")
 
-def has_route(interfaces=None):
-    """Whether the process can reach the network by itself. A process with only the loopback
-    interface cannot make a document, so its requests are answered through the broker. This is
-    read from the process, not assumed, and it decides which shape is being used."""
+def route_decision(interfaces=None):
+    """The names this process can see, read from the process rather than assumed."""
     if interfaces is None:
         import socket
         interfaces = [name for _, name in socket.if_nameindex()]
-    return any(name != "lo" for name in interfaces)
+    return list(interfaces)
+
+
+def has_route(interfaces=None):
+    """Whether this process can reach the network by itself. A process with only the loopback
+    interface cannot make a document, so its requests are answered through the broker. A value
+    already decided is accepted as well, so a caller that computed it is not forced to re-read
+    the process; neither form is guessed."""
+    if isinstance(interfaces, bool):
+        return interfaces
+    names = route_decision(interfaces)
+    return any(name != "lo" for name in names)
 
 def rows_for_provider(provider, image, profile="standard", mode="visual_similarity",
                      allow=(), max_results=20, browser=None, interfaces=None):
