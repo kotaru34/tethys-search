@@ -27,9 +27,16 @@ class FakeSession:
     def wait_for_selector(self, selector, timeout=None):
         self.waited = selector
 
+class NoGateFrame:
+    """A page with no gate cannot be answered, so nothing is claimed as an answer for it."""
+    def locator(self, selector):
+        return type("N", (), {"count": lambda self: 0})()
+
+
 class FakePage:
     def __init__(self, html):
         self.html, self.routes, self.visited, self.closed = html, [], [], False
+        self.frames = [NoGateFrame()]
     def route(self, pattern, handler):
         self.routes.append(handler)
     def goto(self, url, timeout=None):
