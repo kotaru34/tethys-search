@@ -3,7 +3,7 @@
 import base64, hashlib, unittest
 
 from tethys_search.fetch_policy import FetchError
-from tethys_evidence import visual_worker as vw
+from tethys_evidence import visual_worker as vw, visual_path as vp
 
 JPEG = b"\xff\xd8fixtureimage\xff\xd9"
 ROW = {'operation': 'visual_upload', 'provider': 'google_lens', 'profile': 'standard',
@@ -133,6 +133,25 @@ class ContractTests(unittest.TestCase):
         out2 = vw.visual_rows(ROW, bound, IMAGE)
         self.assertEqual(out2["path"], "executed_page")
         self.assertNotEqual(out2["path"], out["path"])
+
+if __name__ == "__main__":
+    unittest.main()
+
+class ArgumentPositionTests(unittest.TestCase):
+    """A positional argument that is not the one the function expects is not caught by a type
+    check; it fails inside the function. The parameter is named so the call cannot be off by one."""
+    def test_named_arguments_are_passed_to_the_right_parameters(self):
+        out = vp.run(FakeBrowser(LENS_HTML), "google_lens", "https://lens.google.com/v3/upload?url=https%3A%2F%2Fexample.org%2Fa.jpg",
+                     profile="standard", mode="visual_similarity", allow=(),
+                     interfaces=["lo", "ens18"], max_results=20, own_route=True)
+        self.assertEqual(out["path"], "executed_page")
+        # An interface list is read as interfaces, not as a transit or a namespace.
+        self.assertIsNone(out.get("transit"))
+
+    def test_a_bool_is_not_an_interface_list(self):
+        with self.assertRaises(TypeError):
+            vp.rows_for_provider("google_lens", "https://example.org/a.jpg",
+                                 interfaces=True)
 
 if __name__ == "__main__":
     unittest.main()

@@ -72,12 +72,12 @@ def open_path(browser, profile, transit=None, namespace=None, allow=(), enabled=
 
 
 def run(browser, engine, url, profile="standard", mode="visual_similarity", allow=(),
-        transit=None, namespace=None, max_results=20, own_route=None, page=None):
+        interfaces=None, max_results=20, own_route=None, page=None):
     if engine not in SELECTORS:
         raise FetchError("provider_not_admitted")
     if not isinstance(url, str) or not url.startswith("https://"):
         raise FetchError("image_url_required")
-    bundle = open_path(browser, profile, transit, namespace, allow, own_route=own_route)
+    bundle = open_path(browser, profile, None, None, allow, own_route=own_route)
     own = page is None
     page = page or bundle["context"].new_page()
     handler = bundle["guard"]
