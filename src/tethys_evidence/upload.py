@@ -35,10 +35,13 @@ def worker_result(request, transport, plain=None, executing=None):
     if plain is None:
         plain = lambda: visual_upload(request, transport)
     if executing is None:
-        executing = lambda: visual_path.rows_for_provider(provider, request.get("url"),
-                                                          transport.profile, request.get("mode"),
-                                                          validate_allow([]),
-                                                          request.get("max_results") or 20,
+        # Every argument named, so a positional call cannot shift the parameters.
+        executing = lambda: visual_path.rows_for_provider(provider=provider,
+                                                          image=request.get("url"),
+                                                          profile=transport.profile,
+                                                          mode=request.get("mode"),
+                                                          allow=validate_allow([]),
+                                                          max_results=request.get("max_results") or 20,
                                                           interfaces=visual_path.has_route())
     if provider not in BOUND_PROVIDERS:
         return plain()

@@ -155,3 +155,36 @@ class ArgumentPositionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CallShapeTests(unittest.TestCase):
+    """A positional call that is off by one passes a value of the wrong kind and nothing in the
+    code catches it. The test calls through the worker's own branch with a browser that records
+    what it was asked to do, so the arguments are checked as they are used."""
+    def test_the_branch_passes_the_arguments_to_the_named_parameters(self):
+        import base64, hashlib
+        from tethys_evidence import upload
+        seen = {}
+        def fake_rows(**kwargs):
+            seen.update(kwargs)
+            return {"status": "ok", "matches": []}
+        transport = type("T", (), {"profile": "standard"})()
+        jpeg = b"\xff\xd8fixtureimage\xff\xd9"
+        row = {"operation": "visual_upload", "provider": "google_lens", "profile": "standard",
+               "consent": True, "mode": "visual_similarity",
+               "image_b64": base64.b64encode(jpeg).decode(),
+               "sha256": hashlib.sha256(jpeg).hexdigest()}
+        original = upload.visual_path.rows_for_provider
+        try:
+            upload.visual_path.rows_for_provider = fake_rows
+            out = upload.worker_result(request=row, transport=transport)
+        finally:
+            upload.visual_path.rows_for_provider = original
+        self.assertEqual(sorted(seen), sorted(["provider", "image", "profile", "mode",
+                                               "allow", "max_results", "interfaces"]))
+        # An interface decision is a value read from the process, not a positional argument.
+        self.assertIsInstance(seen["interfaces"], bool)
+        self.assertEqual(seen["profile"], "standard")
+        self.assertEqual(out["status"], "ok")
+
+if __name__ == "__main__":
+    unittest.main()

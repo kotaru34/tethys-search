@@ -143,12 +143,15 @@ def rows_for_provider(provider, image, profile="standard", mode="visual_similari
     """
     if not has_route(interfaces):
         return None
+    # Every argument is named. A positional call put a bool where the function expects an
+    # interface list, and nothing in the code catches that; it fails inside the function.
+    url = image_url(provider, image, profile)
     if browser is None:
         from playwright.sync_api import sync_playwright
         import camoucat
         with sync_playwright() as pw:
             with camoucat.NewBrowser(pw, headless=True, i_know_what_im_doing=True) as br:
-                return run(br, provider, image_url(provider, image, profile), profile, mode,
-                           allow, max_results=max_results, own_route=True)
-    return run(browser, provider, image_url(provider, image, profile), profile, mode, allow,
-              max_results=max_results, own_route=True)
+                return run(browser=br, engine=provider, url=url, profile=profile, mode=mode,
+                           allow=allow, max_results=max_results, own_route=True)
+    return run(browser=browser, engine=provider, url=url, profile=profile, mode=mode,
+               allow=allow, max_results=max_results, own_route=True)
