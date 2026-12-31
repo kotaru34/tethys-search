@@ -38,7 +38,7 @@ RUNTIME={"src/tethys_quality/profile_search.py","src/tethys_quality/profile_visu
 
 # Fixed public fixtures reused from the accepted C006 provider trials.
 FIXTURES=(
-    ("yandex_cbir","visual_similarity","https://upload.wikimedia.org/wikipedia/commons/4/47/Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg"),
+    ("google_lens","visual_similarity","https://upload.wikimedia.org/wikipedia/commons/4/47/Nalgene_Wide_Mouth_water_bottle_(49126638208).jpg"),
     ("iqdb","visual_similarity","https://raw.githubusercontent.com/kitUIN/PicImageSearch/784713e546273a09aae4b247a8b6f798825efafa/demo/images/test01.jpg"),
     ("trace.moe","anime_scene","https://images.plurk.com/32B15UXxymfSMwKGTObY5e.jpg"),
 )
@@ -167,7 +167,7 @@ def live(c,values,report):
         p.require(a.get("status")=="ok" and a.get("profile")==role and isinstance(a.get("attachment_id"),str),"profile_visual_attachment_failed")
         aid=a["attachment_id"]
         try:
-            g=consent("attachment_grant",{"profile":role,"attachment_id":aid,"mode":"duplicate","providers":["yandex_cbir"]})
+            g=consent("attachment_grant",{"profile":role,"attachment_id":aid,"mode":"duplicate","providers":["google_lens"]})
             report["checks"][role+"_attachment_grant"]=g.get("status")=="ok" and g.get("profile")==role and isinstance(g.get("consent_id"),str)
         finally:
             removed=consent("attachment_remove",{"profile":role,"attachment_id":aid})

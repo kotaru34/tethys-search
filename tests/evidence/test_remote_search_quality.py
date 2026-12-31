@@ -89,7 +89,7 @@ class ToolTests(unittest.TestCase):
         self.consent.add_attachment.assert_not_called()
         self.model.search_web.return_value={"status":"unavailable"}
         self.tool.execute(args,user="u",chat="c",attachment=b"image",mime="image/jpeg",allow_upload=True)
-        self.consent.grant_visual.assert_called_once_with("u","c","img_fixture","product",["yandex_cbir"],None)
+        self.consent.grant_visual.assert_called_once_with("u","c","img_fixture","product",["google_lens"],None)
         self.assertEqual(self.model.search_web.call_args.args[2]["consent_id"],"grant_fixture")
         self.consent.remove_attachment.assert_called_once_with("u","c","img_fixture")
     def test_grant_failure_still_removes_attachment(self):

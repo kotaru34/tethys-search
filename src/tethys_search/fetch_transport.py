@@ -11,6 +11,7 @@ import zlib
 from .fetch_policy import FetchError,target,redirect,checked_answers,public_ipv4
 from .fetch_filters import blocked,DOMAINS
 from .fetch_cache_policy import origin_ttl,MAX_TTL
+from tethys_quality.pool_cache import socket_of, wrap
 
 MAX_BODY=2*1024*1024
 MAX_TOTAL=12*1024*1024
@@ -107,7 +108,7 @@ def socks_request(proxy,auth,cmd,host,port,timeout):
         raise
 
 class Transport:
-    def __init__(self,profile,dns,extra=(),tor_proxy=None,budget=None,domains=DOMAINS):
+    def __init__(self,profile,dns,extra=(),tor_proxy=None,budget=None,domains=DOMAINS,pool=None):
         self.profile=profile
         self.extra=tuple(extra)
         self.dns=public_ipv4(dns,self.extra) if profile!="tor" else None
@@ -115,6 +116,7 @@ class Transport:
         self.auth=secrets.token_hex(16)
         self.budget=budget or Budget()
         self.domains=domains
+        self.pool=pool
         self.ssl=ssl.create_default_context()
     def resolve(self,t):
         if t.literal:
@@ -133,6 +135,49 @@ class Transport:
         except (dns.exception.DNSException,OSError):
             raise FetchError("dns_failed") from None
         return checked_answers([x.address for x in a],self.extra)[0]
+    def origin(self,t):
+        # A connection is only ever reused for the same profile and the same origin.
+        return (t.host,t.port)
+
+    def read_exact(self,fp,n):
+        # BufferedReader.read(n) returns at most n bytes and does not close the reader, so
+        # the reader stays attached to the connection at the end of the message.
+        part=fp.read(n)
+        if len(part)!=n:
+            raise FetchError("incomplete_body")
+        self.budget.add(len(part))
+        return part
+
+    def read_boundary(self,fp,limit):
+        """Read to the end of a chunked message and stop there, so the reader sits at the
+        boundary of the next message."""
+        body=bytearray()
+        while True:
+            line=fp.readline(64)
+            if not line:
+                raise FetchError("incomplete_body")
+            try:
+                size=int(line.split(b";")[0],16)
+            except ValueError:
+                raise FetchError("invalid_chunk")
+            if size==0:
+                # Terminal chunk: optional trailers, then an empty line. Reading that line
+                # leaves the reader exactly at the next message boundary.
+                while True:
+                    trailer=fp.readline(256)
+                    if not trailer:
+                        raise FetchError("incomplete_body")
+                    if trailer in (b"\r\n",b"\n"):
+                        break
+                    if len(trailer)>256:
+                        raise FetchError("header_budget")
+                return bytes(body)
+            if len(body)+size>limit:
+                raise FetchError("body_budget")
+            body.extend(self.read_exact(fp,size))
+            if fp.readline(2)!=b"\r\n":
+                raise FetchError("invalid_chunk")
+
     def connect(self,t):
         if t.onion:
             if self.profile!="tor":
@@ -153,18 +198,34 @@ class Transport:
             raise
     def once(self,t,method="GET",limit=MAX_BODY):
         self.budget.request()
-        sock=self.connect(t)
+        pooled=self.pool is not None
+        # The pooled object is always the buffered reader that owns the connection. Bytes
+        # already in its buffer belong to the next message, so a connection must be handed
+        # back with its reader, not as a bare socket.
+        reader=self.pool.take(self.profile,self.origin(t)) if pooled else None
+        if reader is not None:
+            sock=socket_of(reader)
+        else:
+            sock=self.connect(t)
+            if pooled:
+                reader,sock=wrap(sock)
         conn=http.client.HTTPConnection(t.host,t.port,timeout=self.budget.remaining())
         conn.sock=sock
         conn.auto_open=0 # never invoke HTTPConnection's own resolver/reconnect
         resp=None
+        boundary=False
         try:
             conn.request(method,t.path,headers={"Host":t.host,
                 "User-Agent":"Mozilla/5.0 (compatible; TethysSearch/1.0; retrieval)",
-                "Accept":"*/*","Accept-Encoding":"gzip, identity","Connection":"close"})
+                "Accept":"*/*","Accept-Encoding":"gzip, identity",
+                "Connection":"keep-alive" if pooled else "close"})
             # HTTPConnection.getresponse closes the underlying socket early on
             # Connection: close responses; retain it for deadline-controlled reads.
             resp=http.client.HTTPResponse(sock,method=method)
+            if reader is not None:
+                # Reuse the reader that owns this connection; a new makefile would discard
+                # bytes already read for the next message.
+                resp.fp=reader
             resp.begin()
             if sum(len(k)+len(v) for k,v in resp.getheaders())>65536:
                 raise FetchError("header_budget")
@@ -180,6 +241,17 @@ class Transport:
                         continue
                     headers[k]=v
             if resp.status in REDIRECTS or method=="HEAD":
+                # A message with no body ends at the header block, which is a boundary.
+                # A body is pooled only when its framing is known, so nothing past the
+                # boundary is read.
+                if pooled:
+                    if resp.length is None and not resp.chunked:
+                        boundary=True
+                    elif resp.length is not None:
+                        if resp.length>limit:
+                            raise FetchError("body_budget")
+                        self.read_exact(resp.fp,resp.length)
+                        boundary=True
                 return Reply(t.url,resp.status,headers,b"",cache_ttl=cache_ttl)
             enc=resp.getheader("Content-Encoding","identity").strip().lower()
             if enc not in ("","identity","gzip","deflate"):
@@ -195,37 +267,66 @@ class Transport:
                         raise FetchError("body_budget")
                 except ValueError:
                     raise FetchError("invalid_length") from None
+            if pooled and (length is not None or transfer=="chunked"):
+                boundary=True
             body=bytearray()
             wire=0
-            while True:
-                sock.settimeout(self.budget.remaining())
-                part=resp.read1(65536)
-                if not part:
-                    break
-                wire+=len(part)
-                if wire>limit:
-                    raise FetchError("body_budget")
-                self.budget.add(len(part))
+            if boundary:
+                part=(self.read_exact(resp.fp,int(length)) if length is not None
+                      else self.read_boundary(resp.fp,limit))
+                wire=len(part)
                 if inflater:
                     try:
                         part=inflater.decompress(part,limit+1-len(body))
                     except zlib.error:
                         raise FetchError("invalid_compression") from None
-                    if inflater.unconsumed_tail or inflater.unused_data:
-                        raise FetchError("body_budget" if inflater.unconsumed_tail else "invalid_compression")
-                    self.budget.add(len(part))
+                    # A tail that was not consumed means the decoded body exceeds the
+                    # budget: that is a length problem, not a malformed stream. Only data
+                    # beyond the message boundary is a compression fault.
+                    if inflater.unconsumed_tail:
+                        raise FetchError("body_budget")
+                    if inflater.unused_data:
+                        raise FetchError("invalid_compression")
                 body.extend(part)
-                if len(body)>limit:
-                    raise FetchError("body_budget")
+            else:
+                while True:
+                    sock.settimeout(self.budget.remaining())
+                    part=resp.read1(65536)
+                    if not part:
+                        break
+                    wire+=len(part)
+                    if wire>limit:
+                        raise FetchError("body_budget")
+                    self.budget.add(len(part))
+                    if inflater:
+                        try:
+                            part=inflater.decompress(part,limit+1-len(body))
+                        except zlib.error:
+                            raise FetchError("invalid_compression") from None
+                        if inflater.unconsumed_tail or inflater.unused_data:
+                            raise FetchError("body_budget" if inflater.unconsumed_tail else "invalid_compression")
+                        self.budget.add(len(part))
+                    body.extend(part)
+                    if len(body)>limit:
+                        raise FetchError("body_budget")
             if length is not None and wire!=int(length):
                 raise FetchError("incomplete_body")
             if inflater and not inflater.eof:
                 raise FetchError("invalid_compression")
             return Reply(t.url,resp.status,headers,bytes(body),cache_ttl=cache_ttl)
         finally:
-            if resp is not None:
-                resp.close()
-            conn.close()
+            if pooled and boundary and resp is not None and resp.fp is not None:
+                # Detach the reader from this response before pooling it: HTTPResponse.__del__
+                # closes the file it was built on, which would close the pooled connection
+                # after this call returns. The reader, and any bytes it already holds, belong
+                # to the connection, not to this one response.
+                reader=resp.fp
+                resp.fp=None
+                self.pool.give(self.profile,self.origin(t),reader)
+            else:
+                if resp is not None:
+                    resp.close()
+                conn.close()
     def get(self,url,*,method="GET",resource="document",allow=(),adblock=True,
             follow=True,limit=MAX_BODY):
         if method not in ("GET","HEAD"):

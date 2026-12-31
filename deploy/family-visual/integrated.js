@@ -29,8 +29,6 @@ function referenceDetail(row,channel){
     if(typeof row.similarity==="number"&&row.similarity>=0&&row.similarity<=1)details.push((row.similarity*100).toFixed(1)+"% provider similarity");
     details.push("unverified");return details.join(" · ");
   }
-  if(channel==="contextual_leads"||row.association_quality==="title_only_association")return provider.slice(0,120)+" · title association only · not a verified visual match";
-  if(row.association_quality==="image_url_association")return provider.slice(0,120)+" · linked image URL association · unverified";
   return provider.slice(0,120)+" · "+(typeof row.match_type==="string"?row.match_type.slice(0,40):channel==="image_hints"?"hint":"reference")+" · unverified";
 }
 async function boundedJSON(res){
@@ -79,7 +77,7 @@ async function boundedJSON(res){
     search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>'
   };
   function icon(name){
-    if(!icons[name])return $('span','ts-brand ts-brand-'+name,name==='google'?'G':name==='yandex'?'Y':name==='duckduckgo'?'D':name==='bing'?'b':name==='brave'?'B':name==='yahoo'?'Y!':name==='seznam'?'S':name==='iqdb'?'I':name==='trace'?'T':'W');
+    if(!icons[name])return $('span','ts-brand ts-brand-'+name,name==='google'?'G':name==='duckduckgo'?'D':name==='bing'?'b':name==='brave'?'B':name==='yahoo'?'Y!':name==='seznam'?'S':name==='iqdb'?'I':name==='trace'?'T':'W');
     const el=$('span','ts-icon');el.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[name]+'</svg>';return el;
   }
   function button(label,cls='ts-button',glyph){
@@ -89,7 +87,7 @@ async function boundedJSON(res){
   function storage(key,value){try{if(value===undefined)return sessionStorage.getItem('tethys.'+key);sessionStorage.setItem('tethys.'+key,value);}catch{}return null;}
   const profiles=[['standard','Standard','globe'],['private','Private','shield'],['tor','Tor','tor']];
   let profile=storage('profile')||'standard';if(!profiles.some(x=>x[0]===profile))profile='standard';
-  let engine=storage('engine')||'all', source=null, visualMode='visual_similarity:yandex_cbir',busy=false,objectURL=null;
+  let engine=storage('engine')||'all', source=null, visualMode='visual_similarity:google_lens',busy=false,objectURL=null;
   const nativeCategories={standard:'general',image:'images',video:'videos',wiki:'wiki',news:'news',git:'repos',tech:'it',science:'science',community:'community',packages:'packages'};
   function nativeCategory(){const el=form.querySelector('button.category_button.selected,button.category.selected,[name^="category_"]:checked,input[type=hidden][name^="category_"]');return el?.name?.slice(9)||'general';}
   let privateCategory=Object.keys(nativeCategories).find(k=>nativeCategories[k]===nativeCategory())||'standard';
@@ -97,7 +95,7 @@ async function boundedJSON(res){
   const standardEngines=[['all','All engines','layers'],['google cse','Google','google'],['duckduckgo','DuckDuckGo','duckduckgo'],['seznam','Seznam','seznam'],['yahoo','Yahoo','yahoo'],['bing','Bing','bing'],['brave','Brave','brave']];
   const restrictedEngines=[['all','All engines','layers'],['duckduckgo','DuckDuckGo','duckduckgo'],['bing','Bing','bing'],['brave','Brave','brave'],['wikipedia','Wikipedia','wiki']];
   const imageEngines=[['all','All engines','layers'],['bing images','Bing Images','bing'],['google cse images','Google Images','google']];
-  const visualEngines=[['visual_similarity:yandex_cbir','Yandex','yandex'],['duplicate:yandex_cbir','Yandex · Sources','yandex'],['product:yandex_cbir','Yandex · Products','yandex'],['visual_similarity:iqdb','IQDB','iqdb'],['anime_scene:trace.moe','trace.moe','trace']];
+  const visualEngines=[['visual_similarity:google_lens','Google Lens','google'],['visual_similarity:bing_visual','Bing Visual','bing'],['duplicate:tineye_searxng','Exact copies · Tineye','tineye'],['visual_similarity:iqdb','IQDB','iqdb'],['product:google_lens','Google Lens · Products','google'],['product:bing_visual','Bing Visual · Products','bing'],['anime_scene:trace.moe','trace.moe','trace']];
   function chooser(label,options,onChange){
     const root=$('details','ts-select'),summary=$('summary','ts-chip'),list=$('div','ts-options');summary.setAttribute('aria-label',label);root.append(summary,list);
     function set(value,items){
@@ -270,7 +268,7 @@ async function boundedJSON(res){
   function showMessage(message){output.hidden=false;status.textContent=message;refresh();}
   function display(data,visual){
     results.replaceChildren();let count=0;const seen=new Set();
-    const groups=visual?[['matches','Visual matches'],['contextual_leads','Contextual leads (title only)'],['source_evidence','Sources'],['image_hints','Other hints']]:[['results','']];
+    const groups=visual?[['matches','Visual matches'],['source_evidence','Sources'],['image_hints','Other hints']]:[['results','']];
     for(const [key,heading] of groups){
       const group=$('div','ts-group');if(heading)group.append($('h2','',heading));let groupCount=0;
       for(const row of Array.isArray(data[key])?data[key]:[]){

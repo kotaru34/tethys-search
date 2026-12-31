@@ -33,7 +33,7 @@ class ProviderNotConfigured(ValueError):
 MAX_REPLY=4*1024*1024
 FIELDS={"operation","profile","query","category","language","max_results","max_chars","video_scope","engine"}
 # Optional explicit family engine selection within the installed profile pool.
-# Google CSE and Yandex text are not installed on these isolated workers.
+# Google CSE is the only engine installed on these isolated text workers; Yandex text was removed.
 ENGINE_CHOICES={"standard":("bing","duckduckgo","brave","wikipedia"),
                 "image":("bing images","wikicommons.images"),
                 "video":("bing videos","youtube","sepiasearch"),

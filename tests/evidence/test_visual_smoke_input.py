@@ -15,12 +15,12 @@ class VisualSmokeInputTests(unittest.TestCase):
                      ["--local-photo-stdin","--provider","unknown"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 smoke.parse_args(args)
-        result=smoke.parse_args(["--local-photo-stdin","--provider","yandex_cbir"])
+        result=smoke.parse_args(["--local-photo-stdin","--provider","google_lens"])
         self.assertTrue(result.local_photo_stdin)
-        self.assertEqual(result.provider,["yandex_cbir"])
+        self.assertEqual(result.provider,["google_lens"])
         self.assertIsNone(result.crop)
     def test_crop_and_public_compatibility(self):
-        args=["--local-photo-stdin","--provider","yandex_cbir","--crop"]
+        args=["--local-photo-stdin","--provider","google_lens","--crop"]
         self.assertEqual(smoke.parse_args(args+["10","20","900","950"]).crop,[10,20,900,950])
         for bad in (["--public-photo","--crop","0","0","1000","1000"],args+["0","0","1001","1000"],args+["10","0","10","1000"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -39,7 +39,7 @@ class VisualSmokeInputTests(unittest.TestCase):
              patch.object(smoke.os,"geteuid",return_value=0), \
              patch.object(smoke.sp,"check_output",return_value="fixture\n"), \
              patch.object(smoke,"verify_c005",return_value=True), \
-             patch.object(smoke.sys,"argv",["smoke","--local-photo-stdin","--provider","yandex_cbir"]), \
+             patch.object(smoke.sys,"argv",["smoke","--local-photo-stdin","--provider","google_lens"]), \
              patch.object(smoke.sys,"stdin",stream), \
              patch.object(smoke,"invoke",return_value=({"status":"unavailable","error":"unexpected"},1)) as invoke, \
              contextlib.redirect_stdout(output):

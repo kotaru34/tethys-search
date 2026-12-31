@@ -135,3 +135,71 @@ def network_guard(uid,nic,dns,extra=()):
  }}
 }}
 """
+
+def visual_guard(uid, nic, dns, extra=(), resolvers=()):
+    """The guard for a bound browser: the existing guard, plus the resolver that process reads.
+
+    The existing guard accepts DNS only to the profile's own server, which is right for a job that
+    has no route and is served through the broker. A bound browser resolves for itself, through the
+    nameservers its own process reads, so those must be accepted for the same uid, on the same
+    interface, for DNS only. A stub resolver is a local destination; the guard's local-destination
+    deny would stop the browser from resolving at all, so each resolver exception is placed before
+    that deny. Nothing else is changed: same denied ranges, no IPv6, no ports beyond 80/443.
+    """
+    if type(uid) is not int or uid < 1 or not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", nic):
+        raise FetchError("invalid_guard")
+    dns = public_ipv4(dns, extra)
+    named = []
+    for value in (resolvers or ()):
+        address, local = value if isinstance(value, tuple) else (value, False)
+        if not local:
+            address = public_ipv4(address, extra)
+        named.append((str(address), bool(local)))
+    if not named:
+        raise FetchError("no_resolver_for_bound_browser")
+    denied = ", ".join(str(n) for n in ipaddress.collapse_addresses((*BLOCKED, *extra)))
+    # One line per protocol and per resolver; a transport set in this position is not accepted by
+    # nft and the file fails to load.
+    exceptions = "\n".join(
+        f'  meta skuid {uid} oifname "{nic}" ip daddr {address} {proto} dport 53 accept'
+        for address, _ in dict.fromkeys(named) for proto in ("udp", "tcp"))
+    return f"""table inet tethys_c005 {{
+ chain output {{
+  type filter hook output priority -25; policy accept;
+  meta skuid {uid} meta nfproto ipv6 counter reject with icmpv6 type admin-prohibited
+{exceptions}
+  meta skuid {uid} fib daddr type local counter reject
+  meta skuid {uid} ip daddr {{ {denied} }} counter reject
+  meta skuid {uid} oifname "{nic}" ip daddr {dns} udp dport 53 accept
+  meta skuid {uid} oifname "{nic}" ip daddr {dns} tcp dport 53 accept
+  meta skuid {uid} oifname "{nic}" meta nfproto ipv4 tcp dport {{ 80, 443 }} accept
+  meta skuid {uid} counter reject
+ }}
+}}
+"""
+
+
+def system_resolvers(path="/etc/resolv.conf", extra=()):
+    """The resolver a bound browser actually uses: the nameservers its own process reads, in the
+    order it reads them. A resolved address is not a resolver, so values come from the file,
+    never from an answer. A stub resolver is a local destination; the guard's local-destination
+    deny would stop the browser from resolving at all, so the exception is placed before it.
+    A path that names no resolver cannot be guarded, so nothing is assumed here."""
+    try:
+        text = open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        raise FetchError("no_resolver_for_bound_browser") from None
+    found = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] == "nameserver":
+            for value in parts[1:2]:
+                try:
+                    address = ipaddress.IPv4Address(value)
+                except ValueError:
+                    # An IPv6 nameserver is not part of this path: the guard is IPv4.
+                    continue
+                found.append((str(address), address in ipaddress.IPv4Network("127.0.0.0/8")))
+    if not found:
+        raise FetchError("no_resolver_for_bound_browser")
+    return tuple(dict.fromkeys(found))

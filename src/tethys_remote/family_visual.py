@@ -4,8 +4,10 @@ import re
 
 FAMILY_PATHS={"model":"/reverse-image/search","consent":"/reverse-image/consent"}
 FAMILY_HEADER=b"x-tethys-family-user"
-MODES={"duplicate":("yandex_cbir",),"visual_similarity":("yandex_cbir","iqdb"),
-       "product":("yandex_cbir",),"anime_scene":("trace.moe",)}
+MODES={"duplicate":("tineye_searxng",),
+       "visual_similarity":("bing_visual","google_lens","iqdb"),
+       "product":("bing_visual","google_lens"),
+       "anime_scene":("trace.moe",)}
 ACTIONS={"model":("execute",),"consent":("attachment_add","attachment_grant","attachment_remove","url_grant","image_preview")}
 
 def family_request(role,headers,row):

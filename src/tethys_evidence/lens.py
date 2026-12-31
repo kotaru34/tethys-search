@@ -10,6 +10,10 @@ from .visual_normalize import MAX_HTML,result_row,source_url,clean_text
 UPLOAD="https://lens.google.com/v3/upload"
 TAB={"product":"37","visual_similarity":"44","duplicate":"48"}
 RESULT_HOSTS=("www.google.com","lens.google.com")
+# Phrases, not single words. A page that produced results can contain the word robot in a
+# link or in help text; that is not a gate. Measured 2026-12-28: a page with 60 result
+# cards still carried such text, so a gate must never be claimed over produced results.
+GATE_PHRASES=("unusual traffic","are you a robot","please click here if the page does not load")
 VOID=frozenset(("area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"))
 
 def result_location(base,raw):
@@ -57,6 +61,24 @@ def source(raw):
     if p.path.casefold().endswith((".jpg",".jpeg",".png",".webp",".gif",".avif",".svg")):
         return None
     return url
+
+# An executed page exposes result links as opaque /goto tokens, not plain hrefs, so
+# href scraping finds nothing even when cards are present. A token is decoded by asking
+# the provider through the same profile path, never guessed. Measured 2026-12-28.
+TOKEN_PREFIX='/goto'
+
+def resolve_token(token,profile='standard',resolver=None):
+    if not isinstance(token,str) or not token.startswith(TOKEN_PREFIX):
+        raise FetchError('visual_token_shape')
+    if len(token)>4096:
+        raise FetchError('visual_budget')
+    url='https://www.google.com'+token
+    if resolver is None:
+        return target(url,profile).url
+    value=resolver(url)
+    if not isinstance(value,str):
+        raise FetchError('visual_resolver_shape')
+    return target(value,profile).url
 
 class LensParser(HTMLParser):
     def __init__(self):
@@ -139,6 +161,11 @@ class LensParser(HTMLParser):
         if tag not in VOID:
             self.handle_endtag(tag)
     def handle_data(self,data):
+        low = data.casefold()
+        # Measured live 2026-12-28: the same exit can return an interstitial with no form
+        # action at all, so the text itself is the only signal. A gate is a gate.
+        if any(m in low for m in GATE_PHRASES):
+            self.flags.add("challenge")
         if self.page_title_depth is not None and len(self.page_title)<32:
             self.page_title.append(data[:300])
         if self.anchor is not None and self.title_depth is not None and len(self.title)<64:
@@ -181,7 +208,9 @@ def parse_page(raw,diagnostic=None):
                            "product_tab":TAB["product"] in parser.tabs,"visual_tab":TAB["visual_similarity"] in parser.tabs,
                            "duplicate_tab":TAB["duplicate"] in parser.tabs})
     title=" ".join(parser.page_title).casefold()
-    if "unusual traffic" in title or "captcha" in title or "challenge" in parser.flags:
+    # A gate is claimed only when nothing was produced. A page that answered with result
+    # cards is an answer, even if the session was challenged earlier in the same page.
+    if not parser.rows and not parser.known_cards and ("challenge" in parser.flags or "unusual traffic" in title or "captcha" in title):
         raise FetchError("provider_challenge")
     if "before you continue" in title or "consent" in parser.flags:
         raise FetchError("provider_consent_required")
@@ -189,7 +218,18 @@ def parse_page(raw,diagnostic=None):
         raise FetchError("provider_login_required")
     return parser
 
-def normalize(parser,mode,tab_verified=False):
+def provider_page(url):
+    """A link that comes back to the provider is its own page, not a source. The same rule
+    the plain href path applies through source(); it must also apply after resolution,
+    because a /goto token that is not decoded returns a Google address."""
+    try:
+        host=(urlsplit(url).hostname or "").rstrip(".").lower()
+    except ValueError:
+        return False
+    return host in RESULT_HOSTS or host=="google.com" or host.endswith(".google.com")
+
+
+def normalize(parser,mode,tab_verified=False,profile='standard',resolver=None):
     matches=[]
     hints=[]
     seen=set()
@@ -202,6 +242,18 @@ def normalize(parser,mode,tab_verified=False):
         # verified merchant listing or evidence of exact item identity.
         kind="product" if mode=="product" and tab_verified else kind
         url=source(raw)
+        if not url and raw.startswith(TOKEN_PREFIX) and resolver is not None:
+            # A token is resolved through the provider, never guessed.
+            try:
+                url=resolve_token(raw,profile,resolver)
+            except FetchError:
+                url=None
+            if url is not None and provider_page(url):
+                # Measured 2026-12-29 through the listener: a token that comes back to a
+                # Google page was counted as a source. It is the provider's own page, not a
+                # result, and a token that was not decoded is not a source either. It stays
+                # a hint, the same way an undecoded token already does.
+                url=None
         if not title:
             continue
         if not url:
@@ -292,3 +344,16 @@ def lens(transport,data,mode,trace):
         verified=parse_qs(urlsplit(url).query,max_num_fields=100).get("udm")==[tab]
     diagnostic["requested_tab_verified"]=verified
     return normalize(page,mode,verified)|{"http_status":200}
+
+def state_location(base, location):
+    # The provider issues the state; nothing here is constructed or re-signed.
+    return result_location(base, location)
+
+def page_path(issued_url, page_html, resolver, profile='standard', mode='visual_similarity', max_results=20):
+    # Measured 2026-12-28 on the standard profile: plain HTTP with the transport user-agent
+    # gets no state at all, and a static read of the issued result URL returns a shell with
+    # no cards. The executed page is the only path that produced result rows, and its
+    # result links are opaque /goto tokens. executor and resolver are injectable so the
+    # path is testable offline; nothing here guesses a value.
+    parsed = parse_page(page_html.encode('utf-8', 'replace') if isinstance(page_html, str) else page_html)
+    return normalize(parsed, mode, False, profile, resolver)

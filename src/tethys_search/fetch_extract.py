@@ -8,6 +8,10 @@ MODES=("auto","article","documentation","full","rendered")
 DEFAULT_CHARS=16000
 MAX_CHARS=160000
 MAX_ASSETS=16
+# Causes, not statuses. A challenge gate can be passed by executing the page;
+# a session state cannot, so a browser there only repeats the same answer.
+AUTH_MARKERS=("you signed in with another tab or window","access denied","sign in to continue")
+CHALLENGE_MARKERS=("verify you are human","just a moment","checking your browser","captcha")
 
 def decode(body,content_type):
     m=re.search(r"charset\s*=\s*['\"]?([a-zA-Z0-9._-]{1,40})",content_type,re.I)
@@ -151,6 +155,7 @@ def extract(body,content_type,url,profile,mode="auto",max_chars=DEFAULT_CHARS):
     warnings=[]
     metadata={}
     interstitial=False
+    challenge_gate=False
     if mime in ("text/html","application/xhtml+xml",""):
         from bs4 import BeautifulSoup
         soup=BeautifulSoup(raw,"lxml")
@@ -188,15 +193,15 @@ def extract(body,content_type,url,profile,mode="auto",max_chars=DEFAULT_CHARS):
         # Distinguish access interstitials (not a browser bypass target)
         # from a small JavaScript application shell.
         lowered=(title+" "+visible).casefold()
-        interstitial=useful<1200 and any(x in lowered for x in (
-            "you signed in with another tab or window","verify you are human",
-            "access denied","just a moment","sign in to continue",
-            "checking your browser","captcha"))
+        interstitial=useful<1200 and any(x in lowered for x in (AUTH_MARKERS+CHALLENGE_MARKERS))
+        challenge_gate=interstitial and any(x in lowered for x in CHALLENGE_MARKERS)
         placeholder=any(x in lowered for x in ("loading","enable javascript","please wait"))
         dynamic=not interstitial and (useful<220 and len(visible)<500 or
                      useful<1000 and scripts and (app_root or placeholder))
         if interstitial:
             warnings.append("access_interstitial")
+            if challenge_gate:
+                warnings.append("challenge_gate")
     elif mime=="application/json" or mime.endswith("+json"):
         try:
             md=json.dumps(json.loads(raw),ensure_ascii=False,indent=2)
@@ -212,4 +217,5 @@ def extract(body,content_type,url,profile,mode="auto",max_chars=DEFAULT_CHARS):
         raise FetchError("unsupported_content_type")
     md,truncated=bounded(md,max_chars)
     return {"title":title,"markdown":md,"method":method,"truncated":truncated,
-            "dynamic_candidate":dynamic,"interstitial":interstitial,"warnings":warnings,**metadata}
+            "dynamic_candidate":dynamic,"interstitial":interstitial,
+            "challenge_gate":challenge_gate,"warnings":warnings,**metadata}

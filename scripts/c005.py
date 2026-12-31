@@ -21,12 +21,43 @@ import c004_runtime as c4rt
 
 ROOT=base.ROOT
 sys.path.insert(0,str(ROOT/"src"))
-from tethys_search.fetch_policy import FetchError,PROFILES,target,public_ipv4,network_guard
+from tethys_search import fetch_browser as fb
+from tethys_search.fetch_policy import (FetchError,PROFILES,target,public_ipv4,network_guard,
+                                        visual_guard,system_resolvers)
 from tethys_search.fetch_filters import validate_allow
 from tethys_search.fetch_snapshot import download_snapshot,load_snapshot
 from tethys_search.fetch_job import validate_job
 
 STATE=Path("/etc/tethys-search/c005")
+VISUAL_ROLES=("standard",)
+BOUND_PROVIDERS=("google_lens","bing_visual")
+RESOLVER_FILE="/etc/resolv.conf"
+
+
+def resolver_file():
+    return os.environ.get("TETHYS_RESOLVER_FILE", RESOLVER_FILE)
+
+
+def request_of(row):
+    """A worker is handed either the whole row or the request itself, depending on which unit
+    starts it. Both forms are read the same way, so nothing is assumed about the caller."""
+    if not isinstance(row, dict):
+        return {}
+    request = row.get("request")
+    return request if isinstance(request, dict) else row
+
+
+def visual_job_shape(row):
+    """The shape is read from the request the worker was given, not from intent.
+
+    Only the providers whose path needs a browser to make its own top-level document change the
+    shape. A visual request answered by a plain path (IQDB, trace.moe) resolves through the
+    profile's own DNS server, which the plain guard already accepts; nothing is widened for it.
+    """
+    request = request_of(row)
+    if request.get("operation") != "visual_upload":
+        return False
+    return request.get("provider") in BOUND_PROVIDERS
 LIB=Path("/usr/local/lib/tethys-search-c005")
 RUN=Path("/run/tethys-c005-control")
 RECEIPT=Path("/var/lib/tethys-search/acceptance/C005.json")
@@ -294,9 +325,42 @@ def account_processes(uid):
 def guard_exists():
     return call("nft","list","table","inet",TABLE,check=False).returncode==0
 
-def add_guard(uid,nic,dns,extra):
+def guard_rules_for(row, uid, nic, dns, extra, resolver_path=None):
+    """The rules for one request, decided from the request itself.
+
+    A browser-shape request must make its own top-level document, and it resolves through the
+    nameservers its own process reads; the guard has to accept them for that uid. A plain-path
+    provider (IQDB, trace.moe) resolves through the profile's own DNS server, which the plain
+    guard already accepts, so nothing is widened for it. A job with no route is served through
+    the broker and keeps the plain guard.
+    """
+    if visual_job_shape(row):
+        # The path is the one this process reads when nothing else is named.
+        resolvers = system_resolvers(resolver_path or RESOLVER_FILE, extra)
+        return visual_guard(uid, nic, dns, extra, resolvers)
+    return network_guard(uid, nic, dns, extra)
+
+
+def add_guard_for(row, uid, nic, dns, extra, resolver_file=None):
+    """Install the rules decided above, and nothing else."""
+    require(not guard_exists(), "C005 nft guard remains; inspect before retry")
+    rules = guard_rules_for(row, uid, nic, dns, extra, resolver_file).encode()
+    call("nft", "-c", "-f", "-", data=rules)
+    call("nft", "-f", "-", data=rules)
+    require(guard_exists(), "C005 guard not installed")
+    return rules.decode()
+
+
+def add_guard(uid,nic,dns,extra,resolvers=None):
     require(not guard_exists(),"C005 nft guard remains; inspect before retry")
-    rules=network_guard(uid,nic,dns,extra).encode()
+    # A bound browser resolves through the nameservers its own process reads. A guard that
+    # accepts only the profile's DNS server leaves that browser unable to resolve, which is what
+    # was measured: the same account was refused name resolution while the path itself was fine.
+    # No resolver is added for a job that has no route.
+    if resolvers:
+        rules=visual_guard(uid,nic,dns,extra,resolvers).encode()
+    else:
+        rules=network_guard(uid,nic,dns,extra).encode()
     call("nft","-c","-f","-",data=rules)
     call("nft","-f","-",data=rules)
     require(guard_exists(),"C005 nft guard not installed")
@@ -358,7 +422,8 @@ def job_run(row,allow=(),smoke=False,admission=None):
     python=str(LIB/"venv/bin/python")
     try:
         if role=="standard":
-            add_guard(a["uid"],standard_route(dns),dns,extra)
+            # One decision path: the same function the tests assert.
+            add_guard_for(row, a["uid"], standard_route(dns), dns, extra)
             guard=True
         stage="broker_start"
         check_job_admission(role,smoke,admission)
@@ -384,8 +449,15 @@ def job_run(row,allow=(),smoke=False,admission=None):
         # and all HTML parsing run in a namespace with no external interface.
         stage="offline_job"
         jobdir="tethys-c005-job-"+role
-        jprops=COMMON+["DynamicUser=yes","SupplementaryGroups="+user,"PrivateNetwork=yes",
-                      "RuntimeDirectory="+jobdir,"RuntimeDirectoryMode=0700",
+        # Which shape this job may use is decided by the tested function, not by preference:
+        # a visual job needs the browser to make its own document, so it runs as the account uid
+        # the guard is keyed on and is bound to the profile's exit. Anything else keeps the
+        # existing shape, a namespace with no external interface served through the broker.
+        visual = bool((row.get("request") or {}).get("operation") == "visual_upload") and role in VISUAL_ROLES
+        props = fb.job_properties(role, uid=a["uid"], visual=visual,
+                                  bound_exit=c4cfg.NS.get(role) if visual else None,
+                                  guard_active=bool(guard))
+        jprops=props+["RuntimeDirectory="+jobdir,"RuntimeDirectoryMode=0700",
                       "MemoryMax=768M","TasksMax=192","CPUQuota=150%","RuntimeMaxSec=95",
                       "RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK",
                       "StandardError=null"]

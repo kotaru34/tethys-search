@@ -20,7 +20,7 @@ EXPECTED = {
     "search_videos": ("query", "profile"),
     "read_webpage": ("url", "profile", "offset"),
     "read_pdf": ("attachment_index",),
-    "reverse_image": ("kind", "profile", "url", "attachment_index"),
+    "reverse_image": ("kind", "profile", "url", "attachment_index", "fallback_query"),
 }
 
 class FakeTransport:
@@ -62,7 +62,7 @@ class SimpleNativeTests(unittest.TestCase):
         code, record = build()
         self.assertEqual(json.loads(record)[0]["id"], "tethys_search")
         self.assertEqual(json.loads(record)[0]["content"], code)
-        self.assertIn("version: 0.9.2", code)
+        self.assertIn("version: 0.9.3", code)
         self.mod = types.ModuleType("test_simple_native")
         sys.modules[self.mod.__name__] = self.mod
         self.addCleanup(sys.modules.pop,self.mod.__name__,None)
@@ -259,3 +259,4 @@ class SimpleNativeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -18,7 +18,7 @@ from .search_policy import MARKETS
 
 CATEGORIES=("standard","wiki","git","tech","image","video","science","news","packages","community")
 PROFILES=("standard","private","tor")
-VISUAL_PROVIDERS=("yandex_cbir","bing_visual")
+VISUAL_PROVIDERS=("bing_visual","google_lens","iqdb","tineye_searxng","trace.moe")
 MAX_ATTACHMENTS=16
 MAX_BYTES=32*1024*1024
 ATTACHMENT_TTL=600
@@ -87,20 +87,26 @@ def valid_crop(crop):
     require(0<=x1<x2<=1000 and 0<=y1<y2<=1000,"invalid_crop")
     return tuple(crop)
 
+ROLE_DESTINATIONS={
+    # One explicit destination per role. No implicit fallback, no cross-role combination.
+    "duplicate":("tineye_searxng",),
+    "visual_similarity":("bing_visual","google_lens","iqdb"),
+    "product":("bing_visual","google_lens"),
+    "anime_scene":("trace.moe",),
+}
+
 def admitted_visual(mode,providers):
-    # Exactly one explicit external destination. No implicit fallback.
-    return ((mode in MODES and providers==["yandex_cbir"])
-            or (mode=="anime_scene" and providers==["trace.moe"])
-            or (mode=="visual_similarity" and providers==["iqdb"]))
+    # Exactly one explicit external destination, chosen for its role.
+    return len(providers) == 1 and providers[0] in ROLE_DESTINATIONS.get(mode, ())
 
 def visual_destinations(mode,providers):
     require(mode in (*MODES,"anime_scene"),"invalid_visual_mode")
-    allowed=("trace.moe",) if mode=="anime_scene" else VISUAL_PROVIDERS+(("iqdb",) if mode=="visual_similarity" else ())
-    require(isinstance(providers,list) and 1<=len(providers)<=len(allowed)
-            and all(isinstance(p,str) and p in allowed for p in providers)
-            and len(set(providers))==len(providers),"invalid_providers")
-    require("iqdb" not in providers or providers==["iqdb"],"invalid_providers")
-    return tuple(sorted(providers))
+    # One explicit destination per role; the role table is the single source of truth.
+    # More than one is not a wider choice, it is an implicit fallback.
+    allowed=ROLE_DESTINATIONS.get(mode, ())
+    require(isinstance(providers,list) and len(providers)==1 and providers[0] in allowed,
+            "invalid_providers")
+    return tuple(providers)
 
 class AttachmentVault:
     def __init__(self,clock=time.monotonic):

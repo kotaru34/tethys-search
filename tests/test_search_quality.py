@@ -31,6 +31,24 @@ class QualityTests(unittest.TestCase):
         with self.assertRaises(q.base.GateError):
             q.general_gate({"results": 10, "providers": ["bing", "yahoo"],
                             "unresponsive": 0, "expected_domain": True})
+    def test_the_independence_flag_is_data_not_an_accident(self):
+        # Yahoo answers come from the Bing index. The old gate rejected Bing+Yahoo only
+        # because of set membership; the reason is now a table, so it is testable directly.
+        self.assertEqual(q.INDEPENDENCE_GROUP["yahoo"], q.INDEPENDENCE_GROUP["bing"])
+        row = {"results": 10, "providers": ["bing", "yahoo"], "unresponsive": 0, "expected_domain": True}
+        with self.assertRaises(q.base.GateError):
+            q.general_gate(row)
+        # Two names in different groups are two sources.
+        q.general_gate({"results": 10, "providers": ["bing", "brave"], "unresponsive": 0,
+                        "expected_domain": True})
+
+    def test_an_unlisted_engine_is_not_a_proxy_for_another(self):
+        self.assertEqual(q.distinct_groups(["bing", "startpage"]), ["bing", "startpage"])
+        # One engine cannot satisfy a gate that asks for two sources.
+        with self.assertRaises(q.base.GateError):
+            q.general_gate({"results": 10, "providers": ["brave"], "unresponsive": 0,
+                            "expected_domain": True})
+
     def test_missing_official_source(self):
         with self.assertRaises(q.base.GateError):
             q.general_gate({"results": 10, "providers": ["bing", "brave"],

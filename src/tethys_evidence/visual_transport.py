@@ -8,12 +8,12 @@ import http.client
 import json
 import re
 import secrets
+import ssl
 from urllib.parse import urlencode,urlsplit,urljoin,parse_qs
 from tethys_search.fetch_policy import FetchError,target
 from tethys_search.fetch_filters import blocked
-from .visual_normalize import yandex_results,bing_results,page_state,MODES,MAX_HTML
+from .visual_normalize import bing_results,page_state,MODES,MAX_HTML
 
-YANDEX="https://yandex.com/images/search"
 BING="https://www.bing.com/images/search"
 KNOWLEDGE="https://www.bing.com/images/api/custom/knowledge"
 MAX_IMAGE=4*1024*1024
@@ -114,8 +114,7 @@ def exchange(transport,url,method,body=None,mime=None,trace=None,*,session=None)
         raise FetchError("provider_not_admitted")
     t=target(url,transport.profile,transport.extra)
     path=t.path.split("?",1)[0]
-    allowed=(t.host,path) in (("yandex.com","/images/search"),("www.bing.com","/images/search"),
-                              ("www.bing.com","/images/api/custom/knowledge"))
+    allowed=(t.host,path) in (("www.bing.com","/images/search"),("www.bing.com","/images/api/custom/knowledge"))
     if t.host=="www.bing.com" and path=="/images/detail/search" and method=="GET":
         allowed=True
     if t.host=="lens.google.com" and path=="/v3/upload" and method=="POST":
@@ -252,24 +251,6 @@ def result_page(transport,url,host,body,mime,trace):
         raise FetchError("provider_redirect_blocked")
     return url,typ,raw
 
-def yandex(transport,data,mode,trace):
-    # Use an explicit CBIR tab instead of relying on the overview hydration.
-    params={"rpt":"imageview"}
-    if mode=="duplicate":
-        params["cbir_page"]="sites"
-    elif mode=="visual_similarity":
-        params["cbir_page"]="similar"
-    elif mode=="product":
-        params["cbir_page"]="products"
-    url=YANDEX+"?"+urlencode(params)
-    body,mime=multipart([("prg",b"1",None,None),("upfile",data,"image.jpg","image/jpeg")])
-    _,typ,raw=result_page(transport,url,"yandex.com",body,mime,trace)
-    if typ not in ("text/html","application/xhtml+xml"):
-        raise FetchError("provider_content_type")
-    diagnostic={}
-    trace[-1]["page_schema"]=diagnostic
-    return yandex_results(raw,mode,diagnostic)|{"http_status":200}
-
 def bing(transport,data,mode,trace):
     url=BING+"?view=detailv2&iss=sbiupload"
     body,mime=multipart([("cbir",b"sbi",None,None),("imageBin",base64.b64encode(data),None,None)])
@@ -306,7 +287,9 @@ def visual_upload(row,transport):
     if not isinstance(row,dict) or set(row)!={"operation","provider","profile","consent","image_b64","sha256","mode"}:
         raise FetchError("invalid_request")
     provider=row["provider"]
-    if provider not in ("bing_visual","yandex_cbir","google_lens","iqdb") or transport.profile not in ("standard","private","tor") or row["profile"]!=transport.profile or row["consent"] is not True or (transport.profile!="standard" and provider not in ("yandex_cbir","iqdb")):
+    # Only providers whose own path produced results are admitted here. The duplicate role
+    # is a search-engine path and never reaches an upload.
+    if provider not in ("bing_visual","google_lens","iqdb") or transport.profile not in ("standard","private","tor") or row["profile"]!=transport.profile or row["consent"] is not True or (transport.profile!="standard" and provider!="iqdb"):
         raise FetchError("provider_not_admitted")
     mode=row["mode"]
     if mode not in MODES:
@@ -331,15 +314,20 @@ def visual_upload(row,transport):
             from .iqdb import iqdb
             result=iqdb(transport,data,mode,trace)
         else:
-            result=(yandex if provider=="yandex_cbir" else bing)(transport,data,mode,trace)
+            result=bing(transport,data,mode,trace)
     except FetchError as exc:
         exc.visual_trace=trace
         raise
-    except (ValueError,TypeError,KeyError,RecursionError,OSError,http.client.HTTPException):
-        exc=FetchError("provider_failed")
+    except (ValueError,TypeError,KeyError,RecursionError,OSError,http.client.HTTPException) as cause:
+        code=("timeout" if isinstance(cause,TimeoutError) else
+              "tls_failed" if isinstance(cause,ssl.SSLError) else
+              "transport_failed" if isinstance(cause,(OSError,http.client.HTTPException)) else
+              "provider_failed")
+        exc=FetchError(code)
         exc.visual_trace=trace
         raise exc from None
     # Limit pipe output; merge worker retains only normalized candidates.
     result["matches"]=result["matches"][:60]
     result["http_trace"]=trace
     return result
+

@@ -76,7 +76,7 @@ def product_family_roundtrip(candidate,manifest,data):
         checks["family_authenticated_page"]=True
         checks["family_assets"]=all(call(path)[0]==200 for path in ("/reverse-image.js","/reverse-image.css"))
         checks["family_native_proxy_denial"]=call("/image?url=fixture&h=fixture")[0]==404
-        visual={"profile":"standard","mode":"visual_similarity","providers":["yandex_cbir"]}
+        visual={"profile":"standard","mode":"visual_similarity","providers":["google_lens"]}
         url=visual|{"url":"https://example.org/public-fixture.jpg","crop":[0,0,800,900]}
         grant=request("url_grant",url)
         assert grant["status"]=="ok"

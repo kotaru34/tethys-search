@@ -11,9 +11,9 @@ class Q16Tests(unittest.TestCase):
     def test_explicit_destination_and_scope(self):
         self.assertTrue(admitted_visual("visual_similarity",["iqdb"]))
         self.assertFalse(admitted_visual("product",["iqdb"]))
-        self.assertFalse(admitted_visual("visual_similarity",["iqdb","yandex_cbir"]))
+        self.assertFalse(admitted_visual("visual_similarity",["iqdb","google_lens"]))
         with self.assertRaises(ContractError):
-            visual_destinations("visual_similarity",["iqdb","yandex_cbir"])
+            visual_destinations("visual_similarity",["iqdb","google_lens"])
         with self.assertRaises(ContractError):
             visual_destinations("duplicate",["iqdb"])
         p=Principal("user","chat")

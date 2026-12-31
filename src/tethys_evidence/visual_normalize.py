@@ -1,39 +1,18 @@
 """C006: normalize explicit provider result structures, never infer exact identity."""
 from html.parser import HTMLParser
-import json
-import re
-import unicodedata
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from tethys_search.fetch_policy import FetchError,target
 from .lookup import tokens
 
 MODES=("duplicate","visual_similarity","product")
-PROVIDERS=("bing_visual","yandex_cbir","google_lens","iqdb")
+PROVIDERS=("bing_visual","google_lens","iqdb")
 MAX_HTML=4*1024*1024
 MAX_PER_SECTION=60
-# Fixed public schema vocabulary. Never expose raw page text, keys, URLs,
-# tokens, OCR content or state values in diagnostics.
-SCHEMA_SECTIONS={"cbirPreview":("imageWidth","imageHeight","imageExpired"),
-                 "cbirNavigation":("menuItems",),
-                 "cbirSites":("sites",),"cbirSitesList":("sites",),
-                 "cbirSimilar":("thumbs","similarPageUrl"),
-                 "cbirMarketProducts":("products","relatedProducts","moreButtonUrl"),
-                 "cbirTags":("tags",),"cbirOcr":("plainText","hasText"),
-                 "cbirBarcode":("barcodeDataList",),"cbirOtherSizes":("items",)}
-SCHEMA_ROW_KEYS=("url","pageUrl","siteUrl","hostPageUrl","source","title","name","description","thumb","originalImage","link","product","image","domain",
-                 "href","snippet","serpItem","item","entity","origUrl","imageUrl","thumbnailUrl","preview","origin","sourceUrl","originalUrl","host","site","target","data","images","text","caption","urlInfo","linkInfo","doc","document")
-# Explicit page-link fields, never a generic recursive URL search.
-PAGE_PATHS=(("pageUrl",),("siteUrl",),("hostPageUrl",),("sourceUrl",),
-            ("source","url"),("source","pageUrl"),("site","url"),
-            ("snippet","url"),("snippet","pageUrl"),("snippet","siteUrl"),
-            ("serpItem","pageUrl"),("serpItem","siteUrl"),("serpItem","snippet","url"),
-            ("origin","pageUrl"),("origin","siteUrl"),("linkInfo","pageUrl"),
-            ("urlInfo","pageUrl"),("document","url"),("doc","url"))
-SCHEMA_NESTED_KEYS=("source","site","snippet","serpItem","origin","linkInfo","urlInfo","document","doc","thumb","image","preview","data","item")
-SCHEMA_COUNTS=("body_bytes","state_attributes","state_objects","state_parse_errors","state_without_initial","scripts","forms","images_app_roots")
-SCHEMA_FLAGS=("challenge","login","consent","preview_expired","preview_zero_width","preview_present")
+# Diagnostic vocabulary. Counts and gate flags only: no provider result section, key
+# name, URL or text is reported. No remaining provider emits a structured page section.
+SCHEMA_COUNTS=("body_bytes","scripts","forms")
+SCHEMA_FLAGS=("challenge","login","consent")
 TRACKING={"fbclid","gclid","yclid","msclkid"}
-
 def clean_text(raw,limit=300):
     if not isinstance(raw,str):
         return ""
@@ -73,92 +52,6 @@ def dict_at(obj,*keys):
         obj=obj.get(k)
     return obj
 
-def yandex_page(raw):
-    url=source_url(raw)
-    if not url:
-        return None
-    p=urlsplit(url)
-    domain=p.hostname or ""
-    if domain in ("yandex.com","yandex.ru","www.yandex.com","www.yandex.ru","images.yandex.com","images.yandex.ru","clck.yandex.com","clck.yandex.ru") or domain=="yandex.net" or domain.endswith(".yandex.net"):
-        return None
-    if p.path.lower().endswith((".jpg",".jpeg",".png",".webp",".gif",".avif",".svg")):
-        return None
-    return url
-
-def similar_page(item):
-    for path in PAGE_PATHS:
-        url=yandex_page(dict_at(item,*path))
-        if url:
-            return url
-    return None
-
-def title_key(value):
-    # Compare complete titles, never their truncated display strings.
-    if not isinstance(value,str) or not 1<=len(value)<=1500:
-        return None
-    if any(not c.isprintable() and not c.isspace() for c in value):
-        return None
-    key=" ".join(unicodedata.normalize("NFC",value).casefold().split())
-    return key if len(key)>=12 and len(key.split())>=3 else None
-
-def image_key(value):
-    # Literal URL equality only, including query. No dereference, no
-    # perceptual similarity or removal of potentially meaningful parameters.
-    if not isinstance(value,str) or not 1<=len(value)<=4096:
-        return None
-    try:
-        t=target("https:"+value if value.startswith("//") else value,"standard")
-        if t.literal or t.onion:
-            return None
-        return t.url
-    except (FetchError,ValueError,TypeError):
-        return None
-
-def yandex_source_index(state):
-    by_image={}
-    by_title={}
-    # Work within one state only; include full and abbreviated site lists.
-    # Limit index to a bounded 120 source rows from each known section.
-    for section in ("cbirSites","cbirSitesList"):
-        rows=rows_at(state,section,"sites")
-        for rank,item in enumerate((rows or [])[:120],1):
-            if not isinstance(item,dict):
-                continue
-            url=yandex_page(item.get("url"))
-            if not url or rank>120:
-                continue
-            for key in {image_key(item.get("originalImage")),image_key(dict_at(item,"originalImage","url")),
-                        image_key(dict_at(item,"thumb","url"))}-{None}:
-                dst=by_image.setdefault(key,{})
-                dst[url]=min(rank,dst.get(url,rank))
-            key=title_key(item.get("title"))
-            if key:
-                dst=by_title.setdefault(key,{})
-                dst[url]=min(rank,dst.get(url,rank))
-    return by_image,by_title
-
-def correlate_source(item,index):
-    by_image,by_title=index
-    image=image_key(item.get("imageUrl"))
-    title=title_key(item.get("title"))
-    images=by_image.get(image,{})
-    titles=by_title.get(title,{})
-    # If both keys yield evidence, they must agree on exactly one page.
-    # An ambiguous image or title alone never invents a source association.
-    if images and titles:
-        common=set(images)&set(titles)
-        if len(common)!=1:
-            return None
-        url=next(iter(common))
-        return url,min(images[url],titles[url]),"image_url_and_title_exact"
-    if len(images)==1:
-        url,rank=next(iter(images.items()))
-        return url,rank,"image_url_exact"
-    if len(titles)==1 and not images:
-        url,rank=next(iter(titles.items()))
-        return url,rank,"title_exact"
-    return None
-
 def rows_at(obj,*keys):
     r=dict_at(obj,*keys)
     return r if isinstance(r,list) else None
@@ -166,49 +59,29 @@ def rows_at(obj,*keys):
 class StateParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.states=[]
         self.title_parts=[]
         self.in_title=False
         self.challenge=False
         self.login=False
         self.consent=False
-        self.state_attributes=0
-        self.state_parse_errors=0
-        self.state_without_initial=0
         self.scripts=0
         self.forms=0
-        self.images_app_roots=0
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
         if tag=="script":
             self.scripts+=1
         if tag=="form":
             self.forms+=1
-        if isinstance(a.get("id"),str) and a["id"].startswith("ImagesApp-"):
-            self.images_app_roots+=1
         if tag=="title":
             self.in_title=True
         if tag in ("form","iframe"):
             loc=(a.get("action") or a.get("src") or "").lower()
             if "captcha" in loc or "showcaptcha" in loc or "/sorry/" in loc:
                 self.challenge=True
-            if "/login" in loc or "passport.yandex" in loc or "login.live.com" in loc:
+            if "/login" in loc or "login.live.com" in loc:
                 self.login=True
             if "/consent" in loc or "consent." in loc:
                 self.consent=True
-        if "data-state" in a:
-            self.state_attributes+=1
-        if "data-state" in a and self.state_attributes<=16 and len(self.states)<8:
-            value=a["data-state"]
-            if isinstance(value,str) and len(value)<=MAX_HTML:
-                try:
-                    state=json.loads(value)
-                    if isinstance(state,dict) and isinstance(state.get("initialState"),dict):
-                        self.states.append(state["initialState"])
-                    else:
-                        self.state_without_initial+=1
-                except (ValueError,RecursionError):
-                    self.state_parse_errors+=1
     def handle_endtag(self,tag):
         if tag=="title":
             self.in_title=False
@@ -217,44 +90,9 @@ class StateParser(HTMLParser):
             self.title_parts.append(data[:300])
 
 def schema_summary(parser,body_bytes):
-    info={"body_bytes":body_bytes,"state_attributes":parser.state_attributes,"state_objects":len(parser.states),
-          "state_parse_errors":parser.state_parse_errors,"state_without_initial":parser.state_without_initial,
-          "scripts":parser.scripts,"forms":parser.forms,"images_app_roots":parser.images_app_roots,
+    # Counts and gate flags only; no provider section vocabulary is claimed.
+    info={"body_bytes":body_bytes,"scripts":parser.scripts,"forms":parser.forms,
           "challenge":parser.challenge,"login":parser.login,"consent":parser.consent}
-    sections={}
-    for state in parser.states:
-        preview=state.get("cbirPreview")
-        if isinstance(preview,dict):
-            info["preview_present"]=True
-            if preview.get("imageExpired") is True:
-                info["preview_expired"]=True
-            if preview.get("imageWidth")==0:
-                info["preview_zero_width"]=True
-        for key,fields in SCHEMA_SECTIONS.items():
-            obj=state.get(key)
-            if not isinstance(obj,dict):
-                continue
-            dst=sections.setdefault(key,{})
-            for field in fields:
-                if field not in obj:
-                    continue
-                value=obj[field]
-                if isinstance(value,list):
-                    sample=[row for row in value[:10] if isinstance(row,dict)]
-                    d={"kind":"list","count":min(len(value),100000),"row_fields":[k for k in SCHEMA_ROW_KEYS if any(k in row for row in sample)]}
-                    nested={}
-                    for key2 in SCHEMA_NESTED_KEYS:
-                        children=[row[key2] for row in sample if isinstance(row.get(key2),dict)]
-                        if children:
-                            nested[key2]=[k for k in SCHEMA_ROW_KEYS if any(k in child for child in children)]
-                    if nested:
-                        d["nested_fields"]=nested
-                elif isinstance(value,dict):
-                    d={"kind":"object"}
-                else:
-                    d={"kind":"scalar"}
-                dst[field]=d
-    info["sections"]=sections
     return info
 
 def safe_schema(info):
@@ -262,29 +100,6 @@ def safe_schema(info):
         return {}
     out={k:info[k] for k in SCHEMA_COUNTS if type(info.get(k)) is int and 0<=info[k]<=MAX_HTML}
     out.update({k:info[k] for k in SCHEMA_FLAGS if type(info.get(k)) is bool})
-    sections=info.get("sections")
-    if isinstance(sections,dict):
-        out["sections"]={}
-        for key,fields in SCHEMA_SECTIONS.items():
-            obj=sections.get(key)
-            if not isinstance(obj,dict):
-                continue
-            dst={}
-            for field in fields:
-                d=obj.get(field)
-                if not isinstance(d,dict) or d.get("kind") not in ("list","object","scalar"):
-                    continue
-                row={"kind":d["kind"]}
-                if type(d.get("count")) is int and 0<=d["count"]<=100000:
-                    row["count"]=d["count"]
-                if isinstance(d.get("row_fields"),list):
-                    row["row_fields"]=[k for k in SCHEMA_ROW_KEYS if k in d["row_fields"]]
-                nested=d.get("nested_fields")
-                if isinstance(nested,dict):
-                    row["nested_fields"]={k:[x for x in SCHEMA_ROW_KEYS if x in nested[k]]
-                                          for k in SCHEMA_NESTED_KEYS if isinstance(nested.get(k),list)}
-                dst[field]=row
-            out["sections"][key]=dst
     return out
 
 def page_state(body,diagnostic=None):
@@ -304,93 +119,7 @@ def page_state(body,diagnostic=None):
         raise FetchError("provider_login_required")
     if parser.consent:
         raise FetchError("provider_consent_required")
-    return parser.states
-
-def yandex_results(body,mode,diagnostic=None):
-    states=page_state(body,diagnostic)
-    if not states:
-        raise FetchError("visual_schema_changed")
-    matches=[]
-    source_evidence=[]
-    image_hints=[]
-    seen_hints=set()
-    section_seen=False
-    malformed=0
-    direct_count=0
-    similar_count=0
-    source_count=0
-    linked_count=0
-    for state in states:
-        index=yandex_source_index(state) if mode in ("product","visual_similarity") else ({},{})
-        preview=state.get("cbirPreview")
-        if isinstance(preview,dict) and (preview.get("imageExpired") is True or preview.get("imageWidth")==0):
-            raise FetchError("provider_image_unavailable")
-        sections=[]
-        if mode=="duplicate":
-            sections=[("duplicate","cbirSites","sites"),("duplicate","cbirSitesList","sites")]
-        elif mode=="visual_similarity":
-            sections=[("visual_similarity","cbirSimilar","thumbs"),("duplicate","cbirSites","sites"),("duplicate","cbirSitesList","sites")]
-        elif mode=="product":
-            sections=[("product","cbirMarketProducts","products"),("visual_similarity","cbirSimilar","thumbs"),
-                      ("duplicate","cbirSites","sites"),("duplicate","cbirSitesList","sites")]
-        else:
-            raise FetchError("invalid_visual_mode")
-        for kind,k1,k2 in sections:
-            values=rows_at(state,k1,k2)
-            if values is None:
-                continue
-            if kind!="duplicate" or mode=="duplicate":
-                section_seen=True
-            if kind=="product":
-                direct_count+=len(values)
-            elif kind=="visual_similarity":
-                similar_count+=len(values)
-            elif k1=="cbirSites":
-                source_count+=len(values)
-            for i,item in enumerate(values[:MAX_PER_SECTION],1):
-                if not isinstance(item,dict):
-                    malformed+=1
-                    continue
-                # Explicit page links only. Titles without page URLs are
-                # retained separately as discovery hints, not fake matches.
-                link=yandex_page(item.get("url")) if kind=="duplicate" else similar_page(item)
-                if kind=="product" and not link:
-                    link=yandex_page(item.get("url"))
-                name=item.get("title") or item.get("name") or dict_at(item,"source","title")
-                association=None
-                if kind=="visual_similarity" and not link:
-                    association=correlate_source(item,index)
-                    if association:
-                        link=association[0]
-                r=result_row("yandex_cbir",kind,i,link,name,item.get("description",""))
-                if r:
-                    if association:
-                        r["link_basis"]=association[2]
-                        r["source_rank"]=association[1]
-                        linked_count+=1
-                    if kind=="duplicate" and mode!="duplicate":
-                        source_evidence.append(r)
-                    else:
-                        matches.append(r)
-                else:
-                    malformed+=1
-                    title=clean_text(name)
-                    if kind=="visual_similarity" and title and title.casefold() not in seen_hints and len(image_hints)<20:
-                        seen_hints.add(title.casefold())
-                        image_hints.append({"provider":"yandex_cbir","match_type":"visual_similarity",
-                                            "provider_rank":i,"title":title,"identity_verified":False})
-    if not section_seen and not source_evidence:
-        raise FetchError("visual_schema_changed")
-    if not matches and malformed and not source_evidence and not image_hints:
-        raise FetchError("visual_schema_changed")
-    # Partial means usable evidence exists but some requested visual rows
-    # were unparsed or there are only source pages / unlinked title hints.
-    status=("partial" if malformed else "ok") if matches else ("partial" if source_evidence or image_hints else "no_results")
-    return {"status":status,"provider":"yandex_cbir","matches":matches,
-            "source_evidence":source_evidence[:60],"image_hints":image_hints,
-            "direct_product_count":direct_count,"similar_count":similar_count,"source_count":source_count,
-            "linked_visual_count":linked_count,
-            "unparsed_items":malformed}
+    return None
 
 def bing_results(payload,mode):
     if not isinstance(payload,dict) or not isinstance(payload.get("tags"),list):
@@ -429,12 +158,6 @@ def bing_results(payload,mode):
     if not seen or (not matches and malformed):
         raise FetchError("visual_schema_changed")
     return {"status":"ok" if matches else "no_results","provider":"bing_visual","matches":matches,"unparsed_items":malformed}
-
-def association_tier(evidence):
-    # This ranks page associations, not image identity. A title equality
-    # association is only a textual lead even if provider rank is high.
-    basis=evidence.get("link_basis")
-    return 0 if basis=="title_exact" else 1 if basis in ("image_url_exact","image_url_and_title_exact") else 2
 
 def merge_visual(results,mode,hint="",max_results=10):
     """Reciprocal-rank fusion, explicit product vs similar semantics. No LLM."""
@@ -539,43 +262,27 @@ def merge_visual(results,mode,hint="",max_results=10):
             if kind=="product":
                 obj["match_type"]="product"
             prev=obj["evidence"].get(provider)
-            basis=row.get("link_basis")
-            source_rank=row.get("source_rank")
             evidence={"rank":rank,"match_type":kind}
             sim=row.get("provider_similarity_percent")
             if provider=="iqdb" and type(sim) in (float,int) and 0<=sim<=100:
                 evidence["provider_similarity_percent"]=sim
-            if provider=="yandex_cbir" and kind=="visual_similarity" and basis in ("image_url_exact","title_exact","image_url_and_title_exact") and type(source_rank) is int and 1<=source_rank<=120:
-                evidence["link_basis"]=basis
-                evidence["source_rank"]=source_rank
-            # Keep the strongest source association for a repeated page
-            # from the same provider, even if a title-only row ranks first.
+            # Keep the strongest evidence for a repeated page from the same provider:
+            # product semantics win, otherwise the best provider rank.
             if prev is None or (kind=="product" and prev["match_type"]!="product") or (
-                kind==prev["match_type"] and (-association_tier(evidence),rank)<(-association_tier(prev),prev["rank"])) or (
+                kind==prev["match_type"] and rank<prev["rank"]) or (
                 kind!=prev["match_type"] and prev["match_type"]!="product" and rank<prev["rank"]):
                 obj["evidence"][provider]=evidence
     for obj in candidates.values():
         hits=query&set(tokens(obj["title"]+" "+obj["description"]))
-        tier=max(association_tier(x) for x in obj["evidence"].values())
-        obj["association_quality"]=("title_only_association","image_url_association","provider_page_reference")[tier]
-        obj["rank_score"]=round(sum((0.4 if association_tier(x)==0 else 0.95 if association_tier(x)==1 else 1)/(20+x["rank"]) for x in obj["evidence"].values())+
-                                (0.025 if obj["match_type"]=="product" else 0)+(0.005 if tier==0 else 0.02)*len(hits)/max(1,len(query)),6)
+        obj["rank_score"]=round(sum(1/(20+x["rank"]) for x in obj["evidence"].values())+
+                                (0.025 if obj["match_type"]=="product" else 0)+0.02*len(hits)/max(1,len(query)),6)
         obj["evidence"]=[{"provider":p,**e} for p,e in sorted(obj["evidence"].items())]
-    # Do not let a text match outrank a provider-linked visual page even
-    # if the text match has a much better provider rank or exact hint.
-    ordered=sorted(candidates.values(),key=lambda x:(x["association_quality"]=="title_only_association",-x["rank_score"],x["source_url"]))
-    strong=[x for x in ordered if x["association_quality"]!="title_only_association"]
-    weak=[x for x in ordered if x["association_quality"]=="title_only_association"]
-    # Keep contextual leads out of the rerankable primary result list when
-    # stronger references exist; the existing native client preserves
-    # unknown top-level fields. The combined result budget is unchanged.
-    ranked=(strong or weak)[:max_results]
-    contextual=weak[:max(0,min(3,max_results-len(ranked)))] if strong else []
-    weak_only=bool(ranked) and not strong
+    ordered=sorted(candidates.values(),key=lambda x:(-x["rank_score"],x["source_url"]))
+    ranked=ordered[:max_results]
     failed=any(x.get("status") not in ("ok","no_results") for x in statuses)
     source_rows=sorted(sources.values(),key=lambda x:(x["provider_rank"],x["source_url"]))[:max_results]
     hint_rows=sorted(hints.values(),key=lambda x:(x["provider_rank"],x["provider"],x["title"]))[:max_results]
-    status=("partial" if failed or weak_only else "ok") if ranked else ("partial" if source_rows or hint_rows else ("unavailable" if failed or not statuses else "no_results"))
+    status=("partial" if failed else "ok") if ranked else ("partial" if source_rows or hint_rows else ("unavailable" if failed or not statuses else "no_results"))
     return {"status":status,"mode":mode,"matches":ranked,"source_evidence":source_rows,"image_hints":hint_rows,
             "providers":statuses,"identity_verified":False,"score_semantics":"rank_heuristic_not_probability",
-            "title_only_association_count":sum(x["association_quality"]=="title_only_association" for x in ranked)+len(contextual)}|({"contextual_leads":contextual} if contextual else {})
+            "providers":statuses,"identity_verified":False,"score_semantics":"rank_heuristic_not_probability"}

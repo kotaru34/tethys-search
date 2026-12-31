@@ -10,6 +10,7 @@ import threading
 
 from tethys_evidence.gateway_wire import unique_pairs,bad_constant
 
+_CLIENT_DEADLINE=threading.local()
 MAX_REPLY=256*1024
 MAX_INPUT=8*1024*1024
 ROLE={"model":("c008-model","/v1/tool",65536,("execute",)),
@@ -78,14 +79,18 @@ class RemoteClient:
                 result["client_queue_ms"]=round((dispatched-began)*1000)
                 result["client_transport_ms"]=round((time.monotonic()-dispatched)*1000)
             return result
-        conn=http.client.HTTPSConnection(self.host,18444,timeout=10,context=self.context)
-        end=time.monotonic()+395
+        end=min(time.monotonic()+ (15 if action!="execute" else 395),
+                getattr(_CLIENT_DEADLINE,"end",float("inf")))
+        if end<=time.monotonic():
+            return timing({"status":"unavailable","error":"timeout_budget"})
+        conn=http.client.HTTPSConnection(self.host,18444,timeout=min(10,end-time.monotonic()),context=self.context)
         try:
             conn.connect()
+            conn.sock.settimeout(max(0.001,end-time.monotonic()))
             conn.request("POST",path,body=body,headers={"Authorization":self._authorization,
                          "Content-Type":"application/json","Accept-Encoding":"identity","Connection":"close"})
             tls_sock=conn.sock
-            tls_sock.settimeout(max(1,end-time.monotonic()))
+            tls_sock.settimeout(max(0.001,end-time.monotonic()))
             response=conn.getresponse()
             if response.status!=200:
                 return timing({"status":"rate_limited" if response.status==429 else "blocked" if response.status in (401,403) else "unavailable",
@@ -115,6 +120,10 @@ class RemoteClient:
             if not isinstance(result,dict) or not isinstance(result.get("status"),str):
                 raise ValueError("response_schema")
             return timing(result)
+        except TimeoutError:
+            return timing({"status":"unavailable","error":"remote_timeout"})
+        except ssl.SSLError:
+            return timing({"status":"unavailable","error":"remote_tls_failed"})
         except (OSError,ValueError,TypeError,AttributeError,RecursionError,http.client.HTTPException):
             return timing({"status":"unavailable","error":"remote_transport_failed"})
         finally:
@@ -143,3 +152,4 @@ class RemoteClient:
 
     def remove_attachment(self,user,chat,attachment_id,profile="standard"):
         return self.request(user,chat,"attachment_remove",{"profile":profile,"attachment_id":attachment_id})
+

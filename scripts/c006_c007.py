@@ -19,6 +19,44 @@ MAX_IN=12*1024*1024
 MAX_REPLY=6*1024*1024
 c=None
 
+def ensure_visual_cache(profile, cache_path, uid=None):
+    """Create the account's own cache path, and refuse a path that belongs to someone else.
+
+    A shared root is not a profile path; a directory owned by another account is not this job's
+    write path, and that is what raised the permission error inside the browser launch. The uid is
+    taken from the operator's own account state when it is available, and passed by the caller when
+    it is not, so the ownership check is the same check either way.
+
+    A root-owned path is refused for the job, because creating a directory under a root-owned parent
+    is a write the job cannot perform.
+    """
+    from tethys_search.fetch_policy import PROFILES
+    if profile not in PROFILES:
+        raise RuntimeError("profile_scope")
+    path = Path(cache_path)
+    if path != Path(VISUAL_CACHE) / profile:
+        raise RuntimeError("visual_cache_scope")
+    expected = uid if uid is not None else (c.account_state()[profile]["uid"] if c else None)
+    try:
+        if not path.exists():
+            # The operator runs as root, so a directory it creates would be root-owned and the
+            # job could not write in it. The path is created for the account, not merely checked.
+            path.mkdir(parents=True, exist_ok=False)
+            if expected is not None:
+                # Path.chown is not available on the interpreter the operator runs under; os.chown
+                # is, and the call is the same operation either way.
+                os.chown(str(path), expected, expected)
+        else:
+            # An existing path belongs to whoever created it. A path owned by another account is
+            # not this job's write path.
+            require(path.stat().st_uid == expected, "visual_cache_owner_mismatch")
+    except OSError:
+        raise RuntimeError("visual_cache_not_writable")
+    if expected is not None:
+        require(path.stat().st_uid == expected, "visual_cache_owner_mismatch")
+    return str(path)
+
+
 def require(ok,code):
     if not ok:
         raise RuntimeError(code)
@@ -44,19 +82,47 @@ def preflight():
     c.accepted_runtime(c.installed())
     c.c004_state()
 
-def unit(unit,props,python,module,row,timeout):
+VISUAL_CACHE="/var/lib/tethys-search-c005-cache"
+VISUAL_RUN="tethys-c006-visual"
+
+
+def visual_account(profile):
+    """The paths belong to the account that runs the job, not to whoever created them. A shared
+    cache root was refused for a write the browser performs itself, so each profile has its own
+    path under the service cache root. The segment is the profile itself; nothing is invented and
+    no other profile's path is used."""
+    from tethys_search.fetch_policy import PROFILES
+    if profile not in PROFILES:
+        raise RuntimeError("profile_scope")
+    return {"home": "/run/" + VISUAL_RUN, "cache": VISUAL_CACHE + "/" + profile}
+
+
+def unit(unit, props, python, module, row, timeout, visual=False):
     env=str(ROOT/"src")
     args=["systemd-run","--quiet","--collect","--wait","--pipe","--service-type=exec",
           "--unit="+unit,"--setenv=PYTHONPATH="+env,"--setenv=PYTHONDONTWRITEBYTECODE=1",
           "--setenv=PYTHONUNBUFFERED=1","--setenv=LANG=C.UTF-8"]
-    args+=["--property="+p for p in props]
-    args += [str(python),"-m",module]
-    p=sp.run(args,input=json.dumps(row,ensure_ascii=True,separators=(",",":")).encode(),
-             stdout=sp.PIPE,stderr=sp.PIPE,timeout=timeout)
-    require(p.returncode==0 and 0<len(p.stdout)<=MAX_REPLY,"worker_runtime_failed")
-    value=json.loads(p.stdout)
-    require(isinstance(value,dict) and isinstance(value.get("status"),str),"worker_schema")
+    args+=["--property="+x for x in props]
+    if visual:
+        # One decision path: the same functions the tests assert. The operator runs with -I, which
+        # ignores PYTHONPATH, so the source tree is reached only after the paths this module sets.
+        from tethys_search import fetch_browser as fb
+        profile = c.request_of(row).get("profile")
+        paths = fb.job_runtime_paths(profile, visual_account(profile)["home"],
+                                    visual_account(profile)["cache"])
+        # The path must exist and belong to the account before the job starts; the browser writes
+        # inside its own cache path, and that is where a root-owned cache failed. The existing
+        # common properties already allow AF_INET, which covers a loopback stub resolver, so no
+        # family list is changed here.
+        ensure_visual_cache(profile, paths["XDG_CACHE_HOME"])
+        args += ["--setenv=HOME=" + paths["HOME"], "--setenv=XDG_CACHE_HOME=" + paths["XDG_CACHE_HOME"]]
+    p = sp.run(args, input=json.dumps(row, ensure_ascii=True, separators=(",", ":")).encode(),
+               stdout=sp.PIPE, stderr=sp.PIPE, timeout=timeout)
+    require(p.returncode == 0 and 0 < len(p.stdout) <= MAX_REPLY, "worker_runtime_failed")
+    value = json.loads(p.stdout)
+    require(isinstance(value, dict) and isinstance(value.get("status"), str), "worker_schema")
     return value
+
 
 def common():
     # Keep C005 hardening; additionally block local search and runtime control
@@ -88,14 +154,17 @@ def network(row):
     dns=v["dns"]
     name="tethys-c006-upload-"+secrets.token_hex(8)+".service"
     guard=False
+    visual = c.visual_job_shape(row)
     try:
-        c.add_guard(uid,c.standard_route(dns),dns,extra)
+        # The same decision function as the C005 job, so the rules a visual unit gets and the
+        # rules a job gets cannot disagree.
+        c.add_guard_for(row, uid, c.standard_route(dns), dns, extra)
         guard=True
-        props=common()+["User="+c.ACCOUNT["standard"],"Group="+c.ACCOUNT["standard"],
-                        "MemoryMax=128M","TasksMax=16","CPUQuota=100%","RuntimeMaxSec=50",
-                        "TimeoutStopSec=5"]
-        return unit(name,props,C005_LIB/"venv/bin/python","tethys_evidence.upload",
-                    {"request":row,"dns":dns,"extra":[str(n) for n in extra]},65)
+        props=["User="+c.ACCOUNT["standard"],"Group="+c.ACCOUNT["standard"],
+               "MemoryMax=128M","TasksMax=16","CPUQuota=100%","RuntimeMaxSec=50",
+               "TimeoutStopSec=5"]
+        request={"request":row,"dns":dns,"extra":[str(n) for n in extra]}
+        return unit(name,props,C005_LIB/"venv/bin/python","tethys_evidence.upload",request,65,visual)
     finally:
         c.stop_unit(name)
         require(not c.account_processes(uid),"upload_process_remains_guard_retained")
@@ -132,7 +201,7 @@ def reverse(row,*,network_call=None):
     if image.get("status")!="ok":
         return image|{"stage":"image_normalization"}
     return network_call({"provider":row["provider"],"profile":profile,"consent":True,
-                    "image_b64":image["data_b64"],"sha256":image["sha256"],"api_key":row["api_key"]})
+                    "image_b64":image["data_b64"],"sha256":image["sha256"],"api_key":row["api_key"]})|{"stage":"visual_providers","provider":row["provider"]}
 
 def visual_search(row,*,network_call=None):
     profile=row.get("profile")
@@ -149,7 +218,7 @@ def visual_search(row,*,network_call=None):
     hint=row.get("hint","")
     count=row.get("max_results",10)
     require(isinstance(providers,list) and 1<=len(providers)<=2 and
-            all(isinstance(p,str) and p in (("yandex_cbir","iqdb") if scoped else ("bing_visual","yandex_cbir","google_lens","iqdb")) for p in providers)
+            all(isinstance(p,str) and p in (("iqdb",) if scoped else ("bing_visual","google_lens","iqdb")) for p in providers)
             and len(set(providers))==len(providers) and mode in ("duplicate","visual_similarity","product")
             and isinstance(hint,str) and len(hint)<=500 and type(count) is int and 1<=count<=20,"visual_limits")
     require(not scoped or len(providers)==1,"visual_limits")
@@ -445,3 +514,4 @@ def main():
 
 if __name__=="__main__":
     sys.exit(main())
+

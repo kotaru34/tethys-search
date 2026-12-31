@@ -6,7 +6,7 @@ from tethys_evidence.gateway_backend import validate_backend
 from tethys_remote.search_web import SearchWeb
 
 URL="https://example.org/picture.jpg"
-REQ={"profile":"standard","url":URL,"mode":"visual_similarity","providers":["yandex_cbir"]}
+REQ={"profile":"standard","url":URL,"mode":"visual_similarity","providers":["google_lens"]}
 
 class UrlVisualTests(unittest.TestCase):
     def test_public_url_constraints(self):
@@ -16,17 +16,17 @@ class UrlVisualTests(unittest.TestCase):
                 public_image_url(url)
     def test_url_grant_is_bound_and_one_use(self):
         now=[0.0];v=AttachmentVault(clock=lambda:now[0]);p=Principal("user","chat")
-        gid=v.grant_url(p,URL,"standard","visual_similarity",["yandex_cbir"])
-        for principal,url,providers in ((Principal("other","chat"),URL,["yandex_cbir"]),(p,URL+"2",["yandex_cbir"]),(p,URL,["iqdb"])):
+        gid=v.grant_url(p,URL,"standard","visual_similarity",["google_lens"])
+        for principal,url,providers in ((Principal("other","chat"),URL,["google_lens"]),(p,URL+"2",["google_lens"]),(p,URL,["iqdb"])):
             with self.assertRaises(ContractError):
                 v.consume_url(principal,url,"standard","visual_similarity",providers,None,gid)
-        self.assertEqual(v.consume_url(p,URL,"standard","visual_similarity",["yandex_cbir"],None,gid),URL)
+        self.assertEqual(v.consume_url(p,URL,"standard","visual_similarity",["google_lens"],None,gid),URL)
         with self.assertRaises(ContractError):
-            v.consume_url(p,URL,"standard","visual_similarity",["yandex_cbir"],None,gid)
-        gid=v.grant_url(p,URL,"standard","visual_similarity",["yandex_cbir"])
+            v.consume_url(p,URL,"standard","visual_similarity",["google_lens"],None,gid)
+        gid=v.grant_url(p,URL,"standard","visual_similarity",["google_lens"])
         now[0]+=121
         with self.assertRaises(ContractError):
-            v.consume_url(p,URL,"standard","visual_similarity",["yandex_cbir"],None,gid)
+            v.consume_url(p,URL,"standard","visual_similarity",["google_lens"],None,gid)
     def test_end_to_end_url_grant_and_projection(self):
         backend=Mock(return_value={"status":"ok","matches":[{"title":"Fixture","source_url":"https://example.org/source","data_b64":"never_return"}]})
         g=LocalGateway(backend)

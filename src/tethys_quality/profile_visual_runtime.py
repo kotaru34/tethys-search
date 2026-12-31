@@ -20,7 +20,7 @@ def network(c,row,profile,admission,unit,common,python):
         require(set(row)=={"operation","url"},"invalid_request")
     else:
         require(row.get("profile")==profile and row.get("consent") is True
-                and row.get("provider") in ("trace.moe","yandex_cbir","iqdb"),"provider_not_admitted")
+                and row.get("provider") in ("trace.moe","iqdb"),"provider_not_admitted")
     v,cid,fingerprint=c.c004_state()
     require(c.mem_available()>=700 and not c.guard_exists(),"network_preflight")
     a=c.account_state()[profile]

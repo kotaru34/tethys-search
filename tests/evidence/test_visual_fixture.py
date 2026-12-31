@@ -9,7 +9,7 @@ SPEC=importlib.util.spec_from_file_location("candidate_operator",ROOT/"scripts/c
 operator=importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(operator)
 
-BASE={"operation":"visual_search","profile":"standard","providers":["yandex_cbir","bing_visual"],
+BASE={"operation":"visual_search","profile":"standard","providers":["google_lens","bing_visual"],
       "consent":True,"mode":"product","fixture":"nalgene_public","crop":[240,405,480,955]}
 
 class VisualFixtureTests(unittest.TestCase):

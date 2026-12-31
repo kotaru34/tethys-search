@@ -23,7 +23,7 @@ elif op=="search_live":
 elif op=="quick_lookup_live":
     result={"status":"ok","profile":"standard","evidence":[{"title":"fixture","url":"https://example.com/","excerpt":"fixture"}],"structured_sources":1}
 elif op=="visual_search":
-    result={"status":"ok","profile":"standard","mode":row["mode"],"matches":[{"source_url":"https://example.org/fixture-source","title":"Synthetic fixture"}],"providers":[{"provider":"yandex_cbir","status":"ok"}]}
+    result={"status":"ok","profile":"standard","mode":row["mode"],"matches":[{"source_url":"https://example.org/fixture-source","title":"Synthetic fixture"}],"providers":[{"provider":"google_lens","status":"ok"}]}
 elif op=="thumbnail_live":
     data=b"\\xff\\xd8synthetic fixture\\xff\\xd9"
     result={"status":"ok","mime":"image/jpeg","data_b64":base64.b64encode(data).decode(),"bytes":len(data),"cache_ttl_seconds":20}

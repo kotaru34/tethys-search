@@ -83,17 +83,19 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(self.backend.call_args.args[0],{"operation":"pdf_text","data_b64":"JVBERg=="})
     def test_attachment_one_shot(self):
         a=self.v.add(self.p,"standard","image/jpeg",b"fixture")
-        grant=self.v.grant(self.p,a,"standard","product",["yandex_cbir"])
-        row={"operation":"reverse_image","profile":"standard","attachment_id":a,"mode":"product","providers":["yandex_cbir"],"consent_id":grant}
+        grant=self.v.grant(self.p,a,"standard","product",["google_lens"])
+        row={"operation":"reverse_image","profile":"standard","attachment_id":a,"mode":"product","providers":["google_lens"],"consent_id":grant}
         self.assertEqual(self.g.execute(row,self.p)["status"],"ok")
         self.assertEqual(self.backend.call_args.args[0]["data_b64"],"Zml4dHVyZQ==")
         self.assertEqual(self.backend.call_args.args[0]["operation"],"visual_search")
         self.assertEqual(self.g.execute(row,self.p)["status"],"invalid_request")
         self.backend.assert_called_once()
-    def test_bing_not_admitted(self):
+    def test_provider_outside_its_role_is_refused(self):
+        # Admission is by role. Bing Visual is admitted for product; IQDB is not,
+        # so it is refused rather than reassigned to another provider.
         a=self.v.add(self.p,"standard","image/jpeg",b"fixture")
-        grant=self.v.grant(self.p,a,"standard","product",["bing_visual"])
-        row={"operation":"reverse_image","profile":"standard","attachment_id":a,"mode":"product","providers":["bing_visual"],"consent_id":grant}
+        grant=self.v.grant(self.p,a,"standard","visual_similarity",["iqdb"])
+        row={"operation":"reverse_image","profile":"standard","attachment_id":a,"mode":"product","providers":["iqdb"],"consent_id":grant}
         self.assertEqual(self.g.execute(row,self.p)["status"],"unsupported")
         self.assertIn(grant,self.v.grants)
         self.backend.assert_not_called()

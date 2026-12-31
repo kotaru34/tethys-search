@@ -14,8 +14,42 @@ import sys
 from .reverse import trace_results
 from tethys_search.fetch_policy import FetchError,target
 from tethys_search.fetch_transport import Transport,Budget
-from tethys_search.fetch_filters import blocked,DOMAINS
+from tethys_search.fetch_filters import blocked,DOMAINS,validate_allow
 from tethys_search.fetch_snapshot import load_snapshot
+from . import visual_path
+
+BOUND_PROVIDERS=("google_lens","bing_visual")
+
+
+def worker_result(request, transport, plain=None, executing=None):
+    """Which path this worker uses for one request.
+
+    Providers whose own plain path produced results are never routed to the executing path. The
+    executing path is used only when this process can make its own top-level document; a worker in
+    a namespace with no route cannot, so the plain path is kept and nothing is claimed for it.
+
+    The paths are passed in so the decision is testable without a browser or a network; the real
+    calls are used when they are not.
+    """
+    provider = request.get("provider")
+    if plain is None:
+        plain = lambda: visual_upload(request, transport)
+    if executing is None:
+        # Every argument named, so a positional call cannot shift the parameters.
+        executing = lambda: visual_path.rows_for_provider(provider=provider,
+                                                          image=request.get("url"),
+                                                          profile=transport.profile,
+                                                          mode=request.get("mode"),
+                                                          allow=validate_allow([]),
+                                                          max_results=request.get("max_results") or 20,
+                                                          interfaces=visual_path.has_route())
+    if provider not in BOUND_PROVIDERS:
+        return plain()
+    out = executing()
+    if out is None:
+        return plain()
+    return out | {"http_status": None, "http_trace": []}
+
 
 ENDPOINTS={"trace.moe":"https://api.trace.moe/search?anilistInfo",
            "tineye":"https://api.tineye.com/rest/search/"}
@@ -208,7 +242,7 @@ def worker_transport(row,domains):
         raise FetchError("invalid_request")
     if request.get("operation")!="fetch_public_image" and request.get("profile")!=profile:
         raise FetchError("provider_not_admitted")
-    if profile!="standard" and request.get("provider") not in (None,"trace.moe","yandex_cbir","iqdb"):
+    if profile!="standard" and request.get("provider") not in (None,"trace.moe","iqdb"):
         raise FetchError("provider_not_admitted")
     return Transport(profile,row["dns"],tuple(ipaddress.IPv4Network(x) for x in row["extra"]),
                      tor_proxy=proxy,budget=Budget(35),domains=domains)
@@ -235,7 +269,7 @@ def main():
                 from .visual_transport import visual_upload
             except (ImportError,SyntaxError):
                 raise FetchError("visual_module_import_failed") from None
-            result=visual_upload(request,transport)
+            result=worker_result(request,transport)
         else:
             from .provider_policy import require_live_upload
             if not isinstance(request,dict):
@@ -248,7 +282,13 @@ def main():
             result["http_trace"]=exc.visual_trace
             if exc.visual_trace:
                 result["http_status"]=exc.visual_trace[-1]["http_status"]
-    except (ValueError,TypeError,KeyError,RecursionError,ssl.SSLError,OSError,http.client.HTTPException):
+    except TimeoutError:
+        result={"status":"unavailable","error":"timeout"}
+    except ssl.SSLError:
+        result={"status":"unavailable","error":"tls_failed"}
+    except (OSError,http.client.HTTPException):
+        result={"status":"unavailable","error":"transport_failed"}
+    except (ValueError,TypeError,KeyError,RecursionError):
         result={"status":"unavailable","error":"provider_failed"}
     except Exception:
         result={"status":"unavailable","error":"worker_failed"}
@@ -257,3 +297,4 @@ def main():
 
 if __name__=="__main__":
     sys.exit(main())
+

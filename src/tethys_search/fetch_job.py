@@ -44,8 +44,12 @@ def fetch_job(row,path,executable=None):
         content_type=initial["headers"].get("content-type","")
         static=extract(initial["body"],content_type,initial["url"],profile,mode,row["max_chars"])
         ttl=initial.get("cache_ttl",0)
-        use_browser=not static.get("interstitial") and (mode=="rendered" or (mode=="auto" and static["dynamic_candidate"]))
+        # Cause-gated escalation. A challenge gate is executable, so it reaches the browser
+        # lane even when the text is too short to look like an app shell. A session-state
+        # interstitial does not: rendering there repeats the same answer.
+        use_browser=mode=="rendered" or (mode=="auto" and (static["dynamic_candidate"] or static.get("challenge_gate")))
         if use_browser:
+            started_with_challenge_gate=bool(static.get("challenge_gate"))
             try:
                 raw,stats=render(initial,profile,path,executable)
                 rendered=extract(raw,"text/html; charset=utf-8",initial["url"],profile,"auto",row["max_chars"])
@@ -65,6 +69,11 @@ def fetch_job(row,path,executable=None):
                         result["status"]="partial"
                 else:
                     static=rendered
+                    if started_with_challenge_gate:
+                        # The gate flag can be dropped when the render produced clean text, so
+                        # the escalation fact is carried as a marker, not only as a warning.
+                        static["warnings"].append("challenge_gate_solved")
+                        static["escalated_gate"] = True
             except FetchError as exc:
                 if mode=="rendered" or not static["markdown"]:
                     result.update(error=exc.code,status="unavailable")
@@ -78,6 +87,7 @@ def fetch_job(row,path,executable=None):
                 static["warnings"].append("chromium_failed")
                 result["status"]="partial"
         static.pop("dynamic_candidate",None)
+        static.pop("challenge_gate",None)
         result.update(static,content_type=content_type.split(";",1)[0].lower()[:100],
                       cache_ttl_seconds=ttl if type(ttl) is int and 0<=ttl<=120 else 0)
         if static.get("interstitial"):
